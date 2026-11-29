@@ -1,0 +1,25 @@
+# Dependencies & Environments
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Build & Logs
+dist/
+build/
+.DS_Store
+Thumbs.db
+*.log
+
+# Generated Project Media & Local Settings
+projects/
+outputs/
+temp/
+settings.json
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.blend

@@ -1,0 +1,39 @@
+{
+  "project_id": "proj_001",
+  "title": "Untitled OpenAuteur Production",
+  "aspect_ratio": "16:9",
+  "fps": 24,
+  "gpu_config": {
+    "mode": "auto",
+    "primary_visual_device": "cuda:0",
+    "secondary_audio_llm_device": "cuda:1"
+  },
+  "tracks": {
+    "overlay_text": [],
+    "b_roll": [],
+    "video_main": [
+      {
+        "id": "clip_01",
+        "type": "ai_video",
+        "start_sec": 0.0,
+        "duration_sec": 4.0,
+        "source_path": null,
+        "prompt": "",
+        "requires_3d": false,
+        "requires_sim": false,
+        "status": "planned",
+        "transform": { "x": 0, "y": 0, "scale": 1.0, "rotation": 0 },
+        "transition_in": "none",
+        "keyframes": []
+      }
+    ],
+    "voiceover": [],
+    "sfx": [],
+    "music": []
+  },
+  "thumbnail": {
+    "prompt": "",
+    "source_path": null,
+    "status": "planned"
+  }
+}
