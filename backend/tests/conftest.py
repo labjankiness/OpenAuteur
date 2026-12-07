@@ -9,6 +9,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 _tmp = Path(tempfile.mkdtemp(prefix="openauteur_test_"))
 os.environ["OPENAUTEUR_MEDIA_ROOT"] = str(_tmp / "projects")
 os.environ["OPENAUTEUR_SETTINGS"] = str(_tmp / "settings.json")
+os.environ["OPENAUTEUR_MOCK_DELAY"] = "0"
 
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))

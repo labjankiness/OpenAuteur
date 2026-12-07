@@ -1,0 +1,391 @@
+"""Lane B tests: scheduler DAG/lanes, workers (no models needed), FFmpeg graph builder."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from core import binaries, gpu_scheduler
+from core.gpu_scheduler import GPUScheduler, TaskContext, build_dag, resolve_lanes, retime_captions
+from core.paths import MEDIA_ROOT
+from models.timeline import Clip, Keyframe, Timeline
+from renderer import ffmpeg_compiler
+from workers import audio_worker, blender_3d_worker, visual_worker
+
+SHARED = Path(__file__).resolve().parents[2] / "shared"
+
+
+def make_timeline(**overrides) -> Timeline:
+    tl = Timeline(project_id="lane_b_test")
+    tl.tracks.video_main = [
+        Clip(id="v1", type="ai_video", start_sec=0, duration_sec=4, prompt="city. Camera: slow dolly in"),
+        Clip(id="v2", type="ai_video", start_sec=4, duration_sec=4, prompt="rocks fall", requires_sim=True,
+             transition_in="crossfade"),
+    ]
+    tl.tracks.voiceover = [Clip(id="vo1", type="tts", start_sec=0, duration_sec=4, text="Hello there, city of lights.")]
+    tl.tracks.overlay_text = [Clip(id="cap_a", type="caption", start_sec=0, duration_sec=4, text="Hello there")]
+    tl.tracks.music = [Clip(id="m1", type="music", start_sec=0, duration_sec=8, prompt="ambient", volume_db=-18)]
+    tl.thumbnail.prompt = "poster"
+    for k, v in overrides.items():
+        setattr(tl, k, v)
+    return tl
+
+
+class Recorder:
+    def __init__(self):
+        self.events = []
+
+    async def __call__(self, event):
+        self.events.append(event)
+
+
+# --------------------------------------------------------------------------- detection & lanes
+def test_detect_compute_backend_shape():
+    info = gpu_scheduler.detect_compute_backend()
+    assert info["backend"] in {"cuda", "mps", "cpu"}
+    assert info["devices"] and "id" in info["devices"][0]
+
+
+def test_resolve_lanes():
+    two = {"backend": "cuda", "devices": [{"id": "cuda:0"}, {"id": "cuda:1"}]}
+    one = {"backend": "cuda", "devices": [{"id": "cuda:0"}]}
+    mps = {"backend": "mps", "devices": [{"id": "mps"}]}
+    assert resolve_lanes({"mode": "auto"}, two) == ("multi", "cuda:0", "cuda:1")
+    assert resolve_lanes({"mode": "single"}, two) == ("single", "cuda:0", "cuda:0")
+    assert resolve_lanes({"mode": "multi"}, one) == ("single", "cuda:0", "cuda:0")
+    assert resolve_lanes({"mode": "multi", "primary_visual_device": "cuda:1", "secondary_audio_llm_device": "cuda:1"}, two) == (
+        "multi", "cuda:1", "cuda:0")
+    assert resolve_lanes({"mode": "auto"}, mps) == ("single", "mps", "mps")
+
+
+# --------------------------------------------------------------------------- DAG
+def test_build_dag_order_and_deps():
+    tasks = build_dag(make_timeline())
+    ids = [t.id for t in tasks]
+    assert ids.index("audio_vo1") < ids.index("captions_vo1") < ids.index("sim_v2") < ids.index("visual_v1") < ids.index("thumbnail")
+    caps = next(t for t in tasks if t.id == "captions_vo1")
+    assert caps.deps == {"audio_vo1"} and caps.covers == ["cap_a"]
+    assert next(t for t in tasks if t.id == "visual_v2").deps == {"sim_v2"}
+
+
+def test_build_dag_regenerate_single_clip():
+    tl = make_timeline()
+    for _, clips in tl.tracks.by_name():
+        for c in clips:
+            c.status = "ready"
+    tl.thumbnail.status = "ready"
+    assert build_dag(tl) == []
+    assert [t.id for t in build_dag(tl, ["v1"])] == ["visual_v1"]
+    assert [t.id for t in build_dag(tl, ["vo1"])] == ["audio_vo1", "captions_vo1"]
+
+
+# --------------------------------------------------------------------------- scheduler execution
+class FakeWorkers:
+    def __init__(self, fail=(), delay=0.0):
+        self.fail = set(fail)
+        self.delay = delay
+        self.calls = []
+        self.releases = []
+
+    async def _do(self, name, clip_id, ctx, suffix):
+        self.calls.append((name, clip_id, ctx.device))
+        await asyncio.sleep(self.delay)
+        if clip_id in self.fail:
+            raise RuntimeError(f"boom {clip_id}")
+        path = ctx.out_dir / f"{clip_id}{suffix}"
+        path.write_bytes(b"x")
+        return path
+
+    async def audio(self, clip, ctx):
+        return await self._do("audio", clip.id, ctx, ".wav"), 2.5
+
+    async def transcribe(self, vo, audio_path, ctx):
+        self.calls.append(("transcribe", vo.id, ctx.device))
+        return [{"word": "Hello", "start": 0.0, "end": 0.4}, {"word": "there,", "start": 0.4, "end": 0.8},
+                {"word": "city", "start": 1.0, "end": 1.4}]
+
+    async def passes(self, clip, kind, ctx):
+        p = await self._do(kind, clip.id, ctx, "")
+        return p
+
+    async def visual(self, clip, ctx, condition_dir):
+        assert clip.id != "v2" or condition_dir is not None
+        return await self._do("visual", clip.id, ctx, ".mp4")
+
+    async def thumbnail(self, ctx):
+        return await self._do("thumbnail", "thumb", ctx, ".png")
+
+    async def release(self, lane, device):
+        self.releases.append((lane, device))
+
+
+CPU = {"backend": "cpu", "devices": [{"id": "cpu"}]}
+TWO_GPUS = {"backend": "cuda", "devices": [{"id": "cuda:0"}, {"id": "cuda:1"}]}
+
+
+def test_single_mode_runs_sequentially_with_cleanup():
+    workers = FakeWorkers()
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=CPU)
+    rec = Recorder()
+    out = asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec))
+    tl = Timeline.model_validate(out)
+    assert all(c.status == "ready" for _, clips in tl.tracks.by_name() for c in clips)
+    vo = tl.tracks.voiceover[0]
+    assert vo.source_path == "lane_b_test/generated/vo1.wav" and vo.duration_sec == 2.5
+    assert tl.tracks.video_main[0].source_path == "lane_b_test/generated/v1.mp4"
+    assert tl.thumbnail.status == "ready" and tl.thumbnail.source_path.endswith("thumb.png")
+    # Captions were retimed from word timings: "Hello there," | "city"
+    assert [c.text for c in tl.tracks.overlay_text] == ["Hello there,", "city"]
+    # cleanup between every stage change on the single lane
+    assert len(workers.releases) >= 4 and all(dev == "cpu" for _, dev in workers.releases)
+    assert {c[2] for c in workers.calls} == {"cpu"}
+    assert rec.events[-1]["progress"] == 1.0
+
+
+def test_multi_mode_runs_lanes_concurrently_on_separate_devices():
+    workers = FakeWorkers(delay=0.05)
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=TWO_GPUS, gpu_config={"mode": "auto"})
+    asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), Recorder()))
+    devices = {name: dev for name, _, dev in workers.calls}
+    assert devices["audio"] == "cuda:1" and devices["visual"] == "cuda:0"
+    order = [name for name, _, _ in workers.calls]
+    # visual lane starts before the audio lane finishes -> concurrent
+    assert order.index("sim") < order.index("transcribe")
+
+
+def test_failure_skips_dependents_but_not_siblings():
+    workers = FakeWorkers(fail={"v2"})  # sim pass for v2 fails
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=CPU)
+    rec = Recorder()
+    tl = Timeline.model_validate(asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec)))
+    assert tl.find_clip("v2")[1].status == "failed"
+    assert tl.find_clip("v1")[1].status == "ready"
+    assert any(e.get("task_id") == "visual_v2" and "Skipped" in e["message"] for e in rec.events)
+
+
+def test_mock_mode_without_ffmpeg_marks_ready(monkeypatch):
+    sched = GPUScheduler(mock_mode=True, compute=CPU)
+    sched.workers = gpu_scheduler.MockWorkers(None, 0.0)
+    tl = Timeline.model_validate(asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), Recorder())))
+    assert all(c.status == "ready" for _, clips in tl.tracks.by_name() for c in clips)
+
+
+def test_retime_captions_keeps_window():
+    tl = make_timeline()
+    vo = tl.tracks.voiceover[0]
+    vo.start_sec, vo.source_in_sec, vo.duration_sec = 10, 1.0, 2.0
+    words = [{"word": "skip", "start": 0.2, "end": 0.5}, {"word": "keep.", "start": 1.2, "end": 1.6},
+             {"word": "late", "start": 3.5, "end": 3.9}]
+    new = retime_captions(tl, vo, words, ["cap_a"])
+    caps = [c for c in tl.tracks.overlay_text if c.id in new]
+    assert [c.text for c in caps] == ["keep."] and caps[0].start_sec == pytest.approx(10.2)
+
+
+# --------------------------------------------------------------------------- workers
+def test_chunk_words_breaks_on_punctuation_and_length():
+    words = audio_worker.even_word_timings("one two three. four five six seven eight nine", 9)
+    lines = [text for text, _, _ in audio_worker.chunk_words(words, max_words=4, max_seconds=10)]
+    assert lines == ["one two three.", "four five six seven", "eight nine"]
+
+
+def test_missing_tts_package_reports_install_hint():
+    from workers.base import WorkerUnavailable
+
+    try:
+        import kokoro  # noqa: F401
+        pytest.skip("kokoro installed")
+    except ImportError:
+        pass
+    with pytest.raises(WorkerUnavailable, match="pip install kokoro"):
+        audio_worker.synthesize_speech("hi", "af_heart", MEDIA_ROOT / "x", "cpu")
+
+
+def test_blender_command_is_argument_list():
+    cmd = blender_3d_worker.build_command("blender", Path("out dir"), "sim", 2.0, "9:16", "rocks. Camera: orbit left", "v2")
+    assert cmd[:5] == ["blender", "-b", "--factory-startup", "-P", str(blender_3d_worker.SCRIPT_PATH)]
+    assert cmd[cmd.index("--kind") + 1] == "sim"
+    assert cmd[cmd.index("--frames") + 1] == "32"
+    assert cmd[cmd.index("--camera") + 1] == "orbit left"
+    w, h = int(cmd[cmd.index("--width") + 1]), int(cmd[cmd.index("--height") + 1])
+    assert h > w and w % 2 == 0
+    assert blender_3d_worker.SCRIPT_PATH.is_file()
+
+
+def test_bundled_workflows_are_api_format_with_placeholders():
+    for path in (visual_worker.DEFAULT_VIDEO_WORKFLOW, visual_worker.DEFAULT_IMAGE_WORKFLOW):
+        wf = visual_worker.load_workflow(None, path)
+        text = json.dumps(wf)
+        assert "{{PROMPT}}" in text and "{{SEED}}" in text and "{{FILENAME_PREFIX}}" in text
+    filled = visual_worker.fill_workflow({"a": {"inputs": {"w": "{{WIDTH}}", "t": "x {{PROMPT}} y"}}}, {"WIDTH": 832, "PROMPT": "cat"})
+    assert filled == {"a": {"inputs": {"w": 832, "t": "x cat y"}}}
+    assert visual_worker.wan_length(4.0) == 65
+
+
+def test_comfyui_round_trip_with_mock_transport(tmp_path):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/system_stats":
+            return httpx.Response(200, json={})
+        if request.url.path == "/prompt":
+            seen["workflow"] = json.loads(request.content)["prompt"]
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if request.url.path == "/history/p1":
+            return httpx.Response(200, json={"p1": {"status": {"completed": True, "status_str": "success"},
+                                                    "outputs": {"51": {"images": [{"filename": "clip_00001.mp4", "subfolder": "openauteur", "type": "output"}]}}}})
+        if request.url.path == "/view":
+            assert request.url.params["filename"] == "clip_00001.mp4"
+            return httpx.Response(200, content=b"MP4DATA")
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    media = asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v1", "http://comfy", client=client, seed=7))
+    assert media.path == tmp_path / "v1.mp4" and media.path.read_bytes() == b"MP4DATA"
+    assert seen["workflow"]["3"]["inputs"]["seed"] == 7
+    assert seen["workflow"]["40"]["inputs"]["width"] == 832
+    assert seen["workflow"]["6"]["inputs"]["text"] == "a cat"
+
+
+def test_comfyui_unreachable_without_provider_is_worker_unavailable(tmp_path):
+    from workers.base import WorkerUnavailable
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    with pytest.raises(WorkerUnavailable, match="ComfyUI"):
+        asyncio.run(visual_worker.generate_image("x", "1:1", tmp_path / "t", "http://comfy", client=client))
+
+
+# --------------------------------------------------------------------------- encoders & compiler
+def test_encoder_preference_per_platform():
+    assert binaries.preferred_encoder(["libx264", "h264_videotoolbox"], "mps", "Darwin") == "h264_videotoolbox"
+    assert binaries.preferred_encoder(["libx264", "h264_nvenc", "h264_amf"], "cuda", "Windows") == "h264_nvenc"
+    assert binaries.preferred_encoder(["libx264", "h264_amf"], "cpu", "Windows") == "h264_amf"
+    assert binaries.preferred_encoder(["libx264", "h264_vaapi"], "cpu", "Linux") == "h264_vaapi"
+    assert binaries.preferred_encoder([], "cpu", "Linux") == "libx264"
+
+
+def _media_timeline(tmp_path: Path) -> Timeline:
+    tl = make_timeline()
+    for clip_id, name in (("v1", "v1.mp4"), ("v2", "v2.png"), ("vo1", "vo.wav"), ("m1", "music.wav")):
+        (tmp_path / name).write_bytes(b"x")
+        tl.find_clip(clip_id)[1].source_path = name
+    v1 = tl.find_clip("v1")[1]
+    v1.keyframes = [Keyframe(time_sec=0, x=0, y=0), Keyframe(time_sec=4, x=100, y=-50, rotation=10, easing="ease_in_out")]
+    v1.source_in_sec = 1.5
+    return tl
+
+
+def test_build_ffmpeg_command_graph(tmp_path):
+    tl = _media_timeline(tmp_path)
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "out.mp4", "ffmpeg", "libx264", tmp_path, tmp_path,
+                                                Path("C:/Windows/Fonts/arial.ttf"), None)
+    g = plan.filter_script
+    assert plan.duration_sec == 8
+    assert "-ss" in plan.args and plan.args[plan.args.index("-ss") + 1] == "1.5"  # trim in
+    assert "-/filter_complex" in plan.args and "-c:v" in plan.args and "libx264" in plan.args
+    assert "fade=t=in:st=0:d=0.5:alpha=1" in g  # crossfade on v2
+    assert "tpad=stop_mode=clone:stop_duration=4.5" in g  # v1 held for the crossfade
+    assert "rotate=" in g and "eval=frame" in g
+    assert "sidechaincompress" in g  # music ducked under voiceover
+    assert "volume=-18dB" in g and "adelay=0:all=1" in g
+    assert "-stream_loop" in plan.args  # music bed loops
+    assert "fontfile='C\\:/Windows/Fonts/arial.ttf'" in g
+    assert list(plan.text_files.values()) == ["Hello there"]
+    assert g.rstrip().endswith("[aout]") and "[vout]" in g
+
+
+def test_build_ffmpeg_command_respects_mute_solo_and_missing(tmp_path):
+    tl = _media_timeline(tmp_path)
+    tl.track_state["music"].muted = True
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "h264_nvenc", tmp_path, tmp_path)
+    assert "sidechaincompress" not in plan.filter_script and "-stream_loop" not in plan.args
+    assert "-cq" in plan.args
+    tl.track_state["music"].muted = False
+    tl.track_state["voiceover"].solo = True
+    assert ffmpeg_compiler.active_tracks(tl) == {"voiceover"}
+    tl.find_clip("vo1")[1].source_path = "missing.wav"
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path)
+    assert plan.missing_media == ["vo1"]
+
+
+def test_keyframe_expr():
+    kfs = [Keyframe(time_sec=0, x=0), Keyframe(time_sec=2, x=10)]
+    expr = ffmpeg_compiler.keyframe_expr(kfs, "x", 0, "T")
+    # evaluate with python to sanity-check the piecewise expression
+    py = expr.replace("if(", "_if(").replace("lt(", "_lt(")
+    env = {"_if": lambda c, a, b: a if c else b, "_lt": lambda a, b: a < b}
+    assert eval(py, env, {"T": 1.0}) == pytest.approx(5.0)
+    assert eval(py, env, {"T": 5.0}) == pytest.approx(10.0)
+    assert ffmpeg_compiler.keyframe_expr([], "x", 3, "T") == "3"
+
+
+def test_compile_without_ffmpeg_raises_clear_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(ffmpeg_compiler, "resolve_ffmpeg", lambda configured=None: binaries.ResolvedBinary())
+    with pytest.raises(RuntimeError, match="FFmpeg not found"):
+        asyncio.run(ffmpeg_compiler.compile_timeline(make_timeline().model_dump(mode="json"), tmp_path / "o.mp4", Recorder()))
+
+
+def test_no_font_on_windows_skips_text_instead_of_crashing(tmp_path, monkeypatch):
+    monkeypatch.setattr(ffmpeg_compiler.platform, "system", lambda: "Windows")
+    tl = _media_timeline(tmp_path)
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path, None)
+    assert "drawtext" not in plan.filter_script and plan.warnings
+
+
+def test_drawtext_disables_expansion(tmp_path):
+    tl = _media_timeline(tmp_path)
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path, Path("f.ttf"))
+    assert "expansion=none" in plan.filter_script
+
+
+# --------------------------------------------------------------------------- mixed-vendor dual GPU
+MIXED = {"backend": "cuda", "torch_available": False, "devices": [
+    {"id": "cuda:0", "name": "RTX", "vendor": "nvidia", "runtime": "cuda"},
+    {"id": "dml:1", "name": "RX 580", "vendor": "amd", "runtime": "none"},
+]}
+
+
+def test_mixed_vendor_rig_runs_multi_with_amd_audio_lane():
+    assert resolve_lanes({"mode": "auto"}, MIXED) == ("multi", "cuda:0", "dml:1")
+    assert resolve_lanes({"mode": "single"}, MIXED) == ("single", "cuda:0", "cuda:0")
+    # stale default "cuda:1" from settings falls back to the AMD card
+    assert resolve_lanes({"mode": "multi", "secondary_audio_llm_device": "cuda:1"}, MIXED)[2] == "dml:1"
+    assert gpu_scheduler.torch_device("dml:1") in ("cpu",) or "privateuseone" in str(gpu_scheduler.torch_device("dml:1"))
+    assert "CPU" in gpu_scheduler.device_label("dml:1", MIXED)
+
+
+def test_mixed_vendor_scheduler_uses_both_lanes():
+    workers = FakeWorkers(delay=0.02)
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=MIXED, gpu_config={"mode": "auto"})
+    asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), Recorder()))
+    devices = {name: dev for name, _, dev in workers.calls}
+    assert devices["audio"] == "dml:1" and devices["visual"] == "cuda:0"
+
+
+def test_export_encodes_on_secondary_amd_gpu(monkeypatch):
+    from core import binaries as b
+    from models.settings import AppSettings
+
+    monkeypatch.setattr(b, "encoder_works", lambda ffmpeg, enc: enc in {"h264_amf", "h264_nvenc"})
+    monkeypatch.setattr(ffmpeg_compiler, "select_working_encoder", lambda ffmpeg, backend: "h264_nvenc")
+    assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings()) == "h264_amf"
+    assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings(gpu_mode="single")) == "h264_nvenc"
+
+
+def test_hardware_api_reports_mixed_rig(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import hardware
+    from main import app
+
+    client = TestClient(app)
+    settings = client.get("/api/settings").json()
+    settings["gpu_mode"] = "auto"
+    client.put("/api/settings", json=settings)
+    monkeypatch.setattr(hardware, "detect_compute", lambda: hardware._from_scheduler(MIXED))
+    body = client.get("/api/hardware").json()
+    eff = body["effective_gpu_config"]
+    assert (eff["mode"], eff["primary_visual_device"], eff["secondary_audio_llm_device"]) == ("multi", "cuda:0", "dml:1")
+    assert any("torch-directml" in w for w in eff["warnings"])
+    assert body["compute"]["devices"][1]["vendor"] == "amd"

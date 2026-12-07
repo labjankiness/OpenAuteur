@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-BACKEND_ROOT: Path = Path(__file__).resolve().parent.parent
-SETTINGS_PATH: Path = Path(os.environ.get("OPENAUTEUR_SETTINGS", BACKEND_ROOT / "settings.json"))
-MEDIA_ROOT: Path = Path(os.environ.get("OPENAUTEUR_MEDIA_ROOT", BACKEND_ROOT / "projects"))
+from core.paths import BACKEND_ROOT, MEDIA_ROOT, SETTINGS_PATH
+
+__all__ = ["BACKEND_ROOT", "MEDIA_ROOT", "SETTINGS_PATH"]
 MEDIA_URL_PREFIX = "/media"
 
 

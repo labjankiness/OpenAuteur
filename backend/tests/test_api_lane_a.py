@@ -55,8 +55,8 @@ def test_settings_multi_mode_downgrades_without_two_gpus(client):
     settings["gpu_mode"] = "multi"
     client.put("/api/settings", json=settings)
     hw = client.get("/api/hardware").json()
-    cuda = [d for d in hw["compute"]["devices"] if d["id"].startswith("cuda")]
-    if len(cuda) < 2:
+    gpus = [d for d in hw["compute"]["devices"] if d["id"].startswith(("cuda", "dml"))]
+    if hw["compute"]["backend"] != "cuda" or len(gpus) < 2:
         assert hw["effective_gpu_config"]["mode"] == "single"
         assert hw["effective_gpu_config"]["warnings"]
 
@@ -99,6 +99,9 @@ def _drain(ws):
 
 
 def test_approve_streams_progress_and_completes(client):
+    settings = client.get("/api/settings").json()
+    settings["gpu_mode"] = "single"  # sequential stage order is what this test checks
+    client.put("/api/settings", json=settings)
     plan = client.post("/api/plan/generate", json={"concept": "Ocean at night", "scene_count": 2}).json()["plan"]
     plan["scenes"][0]["narration"] = "The tide returns."
     plan["scenes"][1]["requires_sim"] = True
@@ -127,14 +130,19 @@ def test_regenerate_and_404(client):
     assert clip["status"] == "ready" and clip["prompt"] == "new"
 
 
-def test_export_reports_missing_compiler(client):
-    if scheduler_bridge.compiler_available():
-        pytest.skip("Lane B compiler present")
+def test_export_job_reports_failure_cleanly(client, monkeypatch):
+    """No ffmpeg in CI: the export job must fail with an actionable message, not crash."""
+    from core import binaries
+    from renderer import ffmpeg_compiler
+
+    monkeypatch.setattr(ffmpeg_compiler, "resolve_ffmpeg", lambda configured=None: binaries.ResolvedBinary())
+    monkeypatch.setattr("api.hardware.binaries.resolve_ffmpeg", lambda configured=None: binaries.ResolvedBinary())
+    assert scheduler_bridge.compiler_available() and scheduler_bridge.scheduler_available()
     tl = json.loads((SHARED / "timeline_schema.json").read_text(encoding="utf-8"))
     started = client.post("/api/export", json={"timeline": tl}).json()
     with client.websocket_connect(started["ws_url"]) as ws:
         final = _drain(ws)[-1]
-    assert final["status"] == "failed" and "ffmpeg_compiler" in final["message"]
+    assert final["status"] == "failed" and "FFmpeg not found" in final["message"]
 
 
 def test_media_upload_and_list(client):

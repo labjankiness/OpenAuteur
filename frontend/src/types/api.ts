@@ -34,12 +34,19 @@ export interface AppSettings {
   ollama_url: string;
   ollama_model: string;
   comfyui_url: string;
+  comfy_video_workflow: string | null;
+  comfy_image_workflow: string | null;
+  caption_font_path: string | null;
+  cloud_provider: string | null;
 }
 
 export interface ComputeDevice {
   id: string;
   name: string;
   memory_gb: number | null;
+  vendor?: string | null;
+  /** "cuda" | "mps" | "directml" | "cpu" | "none" (GPU present, no usable PyTorch runtime) */
+  runtime?: string | null;
 }
 
 export interface BinaryInfo {

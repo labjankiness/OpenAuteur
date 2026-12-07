@@ -1,0 +1,613 @@
+"""Hardware-aware compute scheduler (CLAUDE.md rule 3).
+
+* :func:`detect_compute_backend` -> CUDA devices, Apple Silicon ``mps`` or ``cpu``.
+* :class:`GPUScheduler` turns a Timeline into a task DAG and executes it:
+
+  - **single** (1 CUDA GPU, MPS, CPU): one lane, stages in order
+    ``audio -> captions -> 3d -> sim -> visual -> thumbnail`` with explicit model unload +
+    ``torch.cuda/mps.empty_cache()`` between stages.
+  - **multi** (2+ CUDA GPUs): two concurrent lanes - audio/captions on
+    ``secondary_audio_llm_device`` and 3d/sim/visual/thumbnail on ``primary_visual_device``.
+
+``mock_mode=True`` skips model inference. If ffmpeg is available it writes cheap placeholder
+media (test pattern / tones) so the rest of the pipeline - preview, export - still works.
+
+Interface used by ``backend/api/scheduler_bridge.py``::
+
+    GPUScheduler(mock_mode: bool = True, gpu_config: dict | None = None)
+    await scheduler.run_timeline(timeline: dict, emit, clip_ids: list[str] | None = None) -> dict
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import logging
+import os
+import platform
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Literal, Optional, Protocol
+
+from models.settings import AppSettings
+from models.timeline import Clip, Timeline, Transform
+
+from . import gpu_detect, paths
+from .binaries import resolve_ffmpeg, resolve_ffprobe
+from .settings import load_settings
+
+log = logging.getLogger(__name__)
+
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+Stage = Literal["audio", "captions", "3d", "sim", "visual", "thumbnail"]
+Lane = Literal["audio", "visual"]
+
+STAGE_ORDER: tuple[Stage, ...] = ("audio", "captions", "3d", "sim", "visual", "thumbnail")
+AUDIO_STAGES: frozenset[str] = frozenset({"audio", "captions"})
+GENERATED_AUDIO_TYPES = {"tts", "music", "sfx"}
+GENERATED_VISUAL_TYPES = {"ai_video", "ai_image"}
+
+
+# =========================================================================== compute detection
+def detect_compute_backend() -> dict[str, Any]:
+    """``{"backend": "cuda"|"mps"|"cpu", "devices": [{"id", "name", "memory_gb", "vendor", "runtime"}],
+    "torch_available": bool}``.
+
+    CUDA devices come from torch, or from ``nvidia-smi`` when torch isn't installed yet. Non-NVIDIA
+    GPUs on Windows (e.g. an AMD card next to an NVIDIA one) are appended as ``dml:N`` so they can
+    host the audio lane / export encoder in mixed-vendor dual-GPU mode.
+    """
+    cpu = {"id": "cpu", "name": platform.processor() or platform.machine() or "CPU", "memory_gb": None,
+           "vendor": "cpu", "runtime": "cpu"}
+    torch_available = True
+    cuda_devices: list[dict[str, Any]] = []
+    try:
+        import torch  # type: ignore[import-not-found]
+    except Exception:  # noqa: BLE001 - missing or broken torch install
+        torch = None
+        torch_available = False
+    try:
+        if torch is not None and torch.cuda.is_available():
+            for idx in range(torch.cuda.device_count()):
+                props = torch.cuda.get_device_properties(idx)
+                cuda_devices.append({"id": f"cuda:{idx}", "name": props.name,
+                                     "memory_gb": round(props.total_memory / 1024**3, 1), "vendor": "nvidia", "runtime": "cuda"})
+        elif torch is not None and getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+            return {
+                "backend": "mps",
+                "devices": [{"id": "mps", "name": "Apple Silicon (unified memory)", "memory_gb": None,
+                             "vendor": "apple", "runtime": "mps"}],
+                "torch_available": True,
+            }
+    except Exception as exc:  # noqa: BLE001 - driver errors shouldn't crash detection
+        log.warning("GPU probe failed: %s", exc)
+    if not cuda_devices and torch is None:
+        cuda_devices = gpu_detect.nvidia_smi_devices()  # visible before torch is installed
+    aux = gpu_detect.secondary_gpus()
+    if cuda_devices:
+        return {"backend": "cuda", "devices": cuda_devices + aux, "torch_available": torch_available}
+    return {"backend": "cpu", "devices": [cpu] + aux, "torch_available": torch_available}
+
+
+def torch_device(device: str) -> Any:
+    """Map a lane device id to something torch accepts. ``dml:N`` -> DirectML, or ``"cpu"`` if unavailable."""
+    if device.startswith("dml"):
+        try:
+            import torch_directml  # type: ignore[import-not-found]
+
+            return torch_directml.device(int(device.split(":")[1]) if ":" in device else 0)
+        except Exception:  # noqa: BLE001
+            return "cpu"
+    return device
+
+
+def device_label(device: str, compute: dict[str, Any]) -> str:
+    dev = next((d for d in compute.get("devices", []) if d.get("id") == device), None)
+    if dev is None:
+        return device
+    name = dev.get("name") or device
+    if device.startswith("dml") and dev.get("runtime") != "directml":
+        return f"{name} -> CPU (torch-directml not installed)"
+    return f"{name} ({device})"
+
+
+def free_device_memory(device: str) -> None:
+    """Release cached allocator memory. Only touches torch if a worker already imported it."""
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
+    try:
+        if device.startswith("cuda") and torch.cuda.is_available():
+            with torch.cuda.device(device):
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+        elif device == "mps" and hasattr(torch, "mps"):
+            torch.mps.empty_cache()
+    except Exception as exc:  # noqa: BLE001
+        log.debug("empty_cache on %s failed: %s", device, exc)
+
+
+def resolve_lanes(gpu_config: dict[str, Any] | None, compute: dict[str, Any]) -> tuple[str, str, str]:
+    """Return ``(mode, visual_device, audio_device)`` for this machine.
+
+    Multi-GPU mode needs a CUDA card for the visual lane plus a second GPU for the audio lane:
+    either another CUDA card, or a non-NVIDIA GPU (``dml:N``, mixed-vendor rigs).
+    """
+    cfg = gpu_config or {}
+    ids = [str(d.get("id", "")) for d in compute.get("devices", [])]
+    cuda = [d for d in ids if d.startswith("cuda")]
+    aux = [d for d in ids if d.startswith("dml")]
+    if compute.get("backend") != "cuda" or not cuda:
+        dev = compute.get("backend", "cpu")
+        return "single", dev, dev
+    requested = cfg.get("mode", "auto")
+    can_multi = len(cuda) >= 2 or bool(aux)
+    mode = "multi" if requested in ("multi", "auto") and can_multi else "single"
+    primary = cfg.get("primary_visual_device") if cfg.get("primary_visual_device") in cuda else cuda[0]
+    if mode == "single":
+        return mode, primary, primary
+    secondary = cfg.get("secondary_audio_llm_device")
+    if secondary not in cuda + aux or secondary == primary:
+        secondary = next((d for d in cuda if d != primary), aux[0] if aux else primary)
+    return mode, primary, secondary
+
+
+# =========================================================================== DAG
+@dataclass
+class Task:
+    id: str
+    stage: Stage
+    clip_id: Optional[str] = None
+    deps: set[str] = field(default_factory=set)
+    covers: list[str] = field(default_factory=list)  # caption clip ids handled by a captions task
+
+    @property
+    def lane(self) -> Lane:
+        return "audio" if self.stage in AUDIO_STAGES else "visual"
+
+
+def _needs_generation(clip: Clip, explicit: Optional[set[str]]) -> bool:
+    if explicit is not None:
+        return clip.id in explicit
+    return clip.status != "ready"
+
+
+def _overlaps(a: Clip, b: Clip) -> bool:
+    return a.start_sec < b.end_sec and b.start_sec < a.end_sec
+
+
+def build_dag(timeline: Timeline, clip_ids: Optional[list[str]] = None) -> list[Task]:
+    explicit = set(clip_ids) if clip_ids is not None else None
+    tasks: list[Task] = []
+    audio_ids: dict[str, str] = {}
+
+    for track in ("voiceover", "sfx", "music"):
+        for clip in getattr(timeline.tracks, track):
+            if clip.type in GENERATED_AUDIO_TYPES and _needs_generation(clip, explicit):
+                task = Task(f"audio_{clip.id}", "audio", clip.id)
+                audio_ids[clip.id] = task.id
+                tasks.append(task)
+
+    captions = [c for c in timeline.tracks.overlay_text if c.type == "caption"]
+    covered: set[str] = set()
+    for vo in timeline.tracks.voiceover:
+        if vo.type != "tts":
+            continue
+        mine = [c for c in captions if _overlaps(c, vo)]
+        regenerate = vo.id in audio_ids or any(_needs_generation(c, explicit) for c in mine)
+        if mine and regenerate:
+            deps = {audio_ids[vo.id]} if vo.id in audio_ids else set()
+            tasks.append(Task(f"captions_{vo.id}", "captions", vo.id, deps, [c.id for c in mine]))
+            covered.update(c.id for c in mine)
+    leftovers = [c.id for c in captions if c.id not in covered and _needs_generation(c, explicit)]
+    if leftovers:
+        tasks.append(Task("captions_static", "captions", None, set(), leftovers))
+
+    for track in ("video_main", "b_roll"):
+        for clip in getattr(timeline.tracks, track):
+            if clip.type not in GENERATED_VISUAL_TYPES or not _needs_generation(clip, explicit):
+                continue
+            deps: set[str] = set()
+            if clip.type == "ai_video" and (clip.requires_3d or clip.requires_sim):
+                stage: Stage = "sim" if clip.requires_sim else "3d"
+                pass_task = Task(f"{stage}_{clip.id}", stage, clip.id)
+                tasks.append(pass_task)
+                deps.add(pass_task.id)
+            tasks.append(Task(f"visual_{clip.id}", "visual", clip.id, deps))
+
+    if explicit is None and timeline.thumbnail.status != "ready" and timeline.thumbnail.prompt.strip():
+        tasks.append(Task("thumbnail", "thumbnail"))
+
+    tasks.sort(key=lambda t: STAGE_ORDER.index(t.stage))  # stable within a stage
+    return tasks
+
+
+# =========================================================================== workers
+@dataclass
+class TaskContext:
+    timeline: Timeline
+    device: str
+    out_dir: Path
+    pass_dirs: dict[str, Path]
+
+
+class Workers(Protocol):
+    async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]: ...
+    async def transcribe(self, vo: Clip, audio_path: Optional[Path], ctx: TaskContext) -> list[dict[str, Any]]: ...
+    async def passes(self, clip: Clip, kind: Literal["3d", "sim"], ctx: TaskContext) -> Optional[Path]: ...
+    async def visual(self, clip: Clip, ctx: TaskContext, condition_dir: Optional[Path]) -> Optional[Path]: ...
+    async def thumbnail(self, ctx: TaskContext) -> Optional[Path]: ...
+    async def release(self, lane: Lane, device: str) -> None: ...
+
+
+class LocalWorkers:
+    """Real inference via backend/workers/* (imports are lazy so missing packages only fail their task)."""
+
+    def __init__(self, settings: AppSettings) -> None:
+        self.settings = settings
+        self.ffprobe = resolve_ffprobe(resolve_ffmpeg(settings.ffmpeg_path).path).path
+
+    async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
+        from workers import audio_worker
+
+        stem = ctx.out_dir / f"{clip.id}_{uuid.uuid4().hex[:6]}"
+        if clip.type == "tts":
+            media = await asyncio.to_thread(audio_worker.synthesize_speech, clip.text or "", clip.prompt, stem, ctx.device)
+        elif clip.type == "music":
+            media = await asyncio.to_thread(audio_worker.generate_music, clip.prompt, clip.duration_sec, stem, ctx.device)
+        else:
+            media = await asyncio.to_thread(audio_worker.generate_sfx, clip.prompt, clip.duration_sec, stem, ctx.device)
+        return media.path, media.duration_sec
+
+    async def transcribe(self, vo: Clip, audio_path: Optional[Path], ctx: TaskContext) -> list[dict[str, Any]]:
+        from workers import audio_worker
+        from workers.base import WorkerUnavailable
+
+        if audio_path is None or not audio_path.is_file():
+            return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
+        try:
+            return list(await asyncio.to_thread(audio_worker.transcribe_words, audio_path, ctx.device))
+        except WorkerUnavailable as exc:
+            log.warning("%s - falling back to evenly spaced captions", exc)
+            return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
+
+    async def passes(self, clip: Clip, kind: Literal["3d", "sim"], ctx: TaskContext) -> Optional[Path]:
+        from workers import blender_3d_worker
+
+        out = ctx.out_dir / f"{clip.id}_{kind}_passes_{uuid.uuid4().hex[:6]}"
+        return await asyncio.to_thread(
+            blender_3d_worker.render_passes,
+            clip.id,
+            clip.prompt,
+            kind,
+            clip.duration_sec,
+            ctx.timeline.aspect_ratio,
+            out,
+            self.settings.blender_path,
+        )
+
+    async def visual(self, clip: Clip, ctx: TaskContext, condition_dir: Optional[Path]) -> Optional[Path]:
+        from workers import blender_3d_worker, visual_worker
+
+        stem = ctx.out_dir / f"{clip.id}_{uuid.uuid4().hex[:6]}"
+        if clip.type == "ai_image":
+            media = await visual_worker.generate_image(
+                clip.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
+                self.settings.comfy_image_workflow, self.settings.cloud_provider,
+            )
+        else:
+            condition = blender_3d_worker.middle_frame(condition_dir) if condition_dir else None
+            media = await visual_worker.generate_video(
+                clip.prompt, clip.duration_sec, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
+                self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
+            )
+        return media.path
+
+    async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
+        from workers import visual_worker
+
+        stem = ctx.out_dir / f"thumbnail_{uuid.uuid4().hex[:6]}"
+        media = await visual_worker.generate_image(
+            ctx.timeline.thumbnail.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
+            self.settings.comfy_image_workflow, self.settings.cloud_provider,
+        )
+        return media.path
+
+    async def release(self, lane: Lane, device: str) -> None:
+        if lane == "audio":
+            from workers import audio_worker
+
+            audio_worker.unload()
+        else:
+            from workers import visual_worker
+
+            await visual_worker.free_comfy_memory(self.settings.comfyui_url)
+        free_device_memory(device)
+
+
+MOCK_SIZES = {"16:9": (640, 360), "9:16": (360, 640), "1:1": (480, 480)}
+
+
+class MockWorkers:
+    """No inference. With ffmpeg available, writes placeholder media so preview/export work end-to-end."""
+
+    def __init__(self, ffmpeg_path: Optional[str], delay_sec: float, fps: int = 24) -> None:
+        self.ffmpeg = ffmpeg_path
+        self.delay = delay_sec
+        self.fps = fps
+
+    async def _ffmpeg(self, args: list[str], out: Path) -> Optional[Path]:
+        if not self.ffmpeg:
+            return None
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *args, str(out)]
+        proc = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=120, check=False)
+        if proc.returncode != 0:
+            log.warning("Mock placeholder failed: %s", proc.stderr[-300:])
+            return None
+        return out
+
+    async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
+        await asyncio.sleep(self.delay)
+        dur = f"{clip.duration_sec:.3f}"
+        source = {
+            "tts": f"sine=frequency=220:duration={dur},volume=0.15",
+            "music": f"sine=frequency=330:duration={dur},volume=0.08",
+            "sfx": f"anoisesrc=d={dur}:a=0.05",
+        }.get(clip.type, f"anullsrc=r=44100:cl=mono,atrim=0:{dur}")
+        out = await self._ffmpeg(["-f", "lavfi", "-i", source, "-ar", "44100", "-c:a", "pcm_s16le"],
+                                 ctx.out_dir / f"{clip.id}_mock.wav")
+        return out, clip.duration_sec if out else None
+
+    async def transcribe(self, vo: Clip, audio_path: Optional[Path], ctx: TaskContext) -> list[dict[str, Any]]:
+        from workers.audio_worker import even_word_timings
+
+        await asyncio.sleep(self.delay)
+        return list(even_word_timings(vo.text or "", vo.duration_sec))
+
+    async def passes(self, clip: Clip, kind: Literal["3d", "sim"], ctx: TaskContext) -> Optional[Path]:
+        await asyncio.sleep(self.delay)
+        return None
+
+    async def visual(self, clip: Clip, ctx: TaskContext, condition_dir: Optional[Path]) -> Optional[Path]:
+        await asyncio.sleep(self.delay)
+        w, h = MOCK_SIZES.get(ctx.timeline.aspect_ratio, MOCK_SIZES["16:9"])
+        if clip.type == "ai_image":
+            return await self._ffmpeg(["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}", "-frames:v", "1"],
+                                      ctx.out_dir / f"{clip.id}_mock.png")
+        return await self._ffmpeg(
+            ["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}:r={self.fps}:d={clip.duration_sec:.3f}",
+             "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast"],
+            ctx.out_dir / f"{clip.id}_mock.mp4",
+        )
+
+    async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
+        await asyncio.sleep(self.delay)
+        w, h = MOCK_SIZES.get(ctx.timeline.aspect_ratio, MOCK_SIZES["16:9"])
+        return await self._ffmpeg(["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}", "-frames:v", "1"],
+                                  ctx.out_dir / "thumbnail_mock.png")
+
+    async def release(self, lane: Lane, device: str) -> None:
+        free_device_memory(device)
+
+
+# =========================================================================== captions
+def retime_captions(timeline: Timeline, vo: Clip, words: list[dict[str, Any]], replace_ids: list[str]) -> list[str]:
+    """Replace the given caption clips with word-timed captions for ``vo``. Returns the new clip ids."""
+    from workers.audio_worker import chunk_words
+
+    old = [c for c in timeline.tracks.overlay_text if c.id in set(replace_ids)]
+    template = old[0] if old else None
+    offset = vo.start_sec - vo.source_in_sec
+    window_start, window_end = vo.source_in_sec, vo.source_in_sec + vo.duration_sec
+    in_window = [w for w in words if w["end"] > window_start and w["start"] < window_end]
+    new_clips: list[Clip] = []
+    for n, (text, start, end) in enumerate(chunk_words(in_window)):  # type: ignore[arg-type]
+        t0 = max(vo.start_sec, start + offset)
+        t1 = min(vo.end_sec, max(end + offset, t0 + 0.2))
+        new_clips.append(
+            Clip(
+                id=f"cap_{vo.id}_{n:02d}",
+                type="caption",
+                start_sec=round(t0, 3),
+                duration_sec=round(max(0.1, t1 - t0), 3),
+                text=text,
+                status="ready",
+                transform=template.transform.model_copy() if template else Transform(),
+            )
+        )
+    keep = [c for c in timeline.tracks.overlay_text if c.id not in set(replace_ids)]
+    timeline.tracks.overlay_text = sorted(keep + new_clips, key=lambda c: c.start_sec)
+    return [c.id for c in new_clips]
+
+
+# =========================================================================== scheduler
+def _mock_delay() -> float:
+    try:
+        return float(os.environ.get("OPENAUTEUR_MOCK_DELAY", "0.25"))
+    except ValueError:
+        return 0.25
+
+
+class GPUScheduler:
+    def __init__(
+        self,
+        mock_mode: bool = True,
+        gpu_config: dict[str, Any] | None = None,
+        settings: AppSettings | None = None,
+        workers: Workers | None = None,
+        compute: dict[str, Any] | None = None,
+    ) -> None:
+        self.mock_mode = mock_mode
+        self.settings = settings or load_settings()
+        self.compute = compute or detect_compute_backend()
+        self.mode, self.visual_device, self.audio_device = resolve_lanes(gpu_config, self.compute)
+        if workers is not None:
+            self.workers: Workers = workers
+        elif mock_mode:
+            self.workers = MockWorkers(resolve_ffmpeg(self.settings.ffmpeg_path).path, _mock_delay())
+        else:
+            self.workers = LocalWorkers(self.settings)
+
+    # ------------------------------------------------------------------ public
+    async def run_timeline(
+        self, timeline: dict[str, Any], emit: Emit, clip_ids: Optional[list[str]] = None
+    ) -> dict[str, Any]:
+        tl = Timeline.model_validate(timeline)
+        tasks = build_dag(tl, clip_ids)
+        if isinstance(self.workers, MockWorkers):
+            self.workers.fps = tl.fps
+        out_dir = paths.MEDIA_ROOT / tl.project_id / "generated"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        state = _RunState(tl, emit, len(tasks), out_dir)
+
+        await emit({
+            "stage": "queued", "status": "running", "progress": 0.0,
+            "message": f"{len(tasks)} task(s) · {self.mode} mode · visual: {device_label(self.visual_device, self.compute)} · "
+                       f"audio: {device_label(self.audio_device, self.compute)}{' · mock' if self.mock_mode else ''}",
+        })
+        for task in tasks:
+            for cid in self._clip_ids(task, tl):
+                self._set_status(tl, cid, "queued")
+
+        if self.mode == "multi":
+            audio = [t for t in tasks if t.lane == "audio"]
+            visual = [t for t in tasks if t.lane == "visual"]
+            await asyncio.gather(self._run_lane(audio, self.audio_device, state), self._run_lane(visual, self.visual_device, state))
+        else:
+            await self._run_lane(tasks, self.visual_device, state)
+        return tl.model_dump(mode="json")
+
+    # ------------------------------------------------------------------ internals
+    async def _run_lane(self, tasks: list[Task], device: str, state: "_RunState") -> None:
+        previous: Optional[Stage] = None
+        for task in tasks:
+            if previous is not None and task.stage != previous:
+                # Explicit memory hand-off between stages (single-GPU / unified memory safety).
+                await self.workers.release("audio" if previous in AUDIO_STAGES else "visual", device)
+            previous = task.stage
+            await self._run_task(task, device, state)
+        if previous is not None:
+            await self.workers.release("audio" if previous in AUDIO_STAGES else "visual", device)
+
+    def _clip_ids(self, task: Task, tl: Timeline) -> list[str]:
+        if task.stage == "captions":
+            return list(task.covers)
+        if task.stage in ("3d", "sim"):
+            return []  # the visual task owns the clip status
+        return [task.clip_id] if task.clip_id else []
+
+    @staticmethod
+    def _set_status(tl: Timeline, clip_id: str, status: str) -> None:
+        found = tl.find_clip(clip_id)
+        if found:
+            found[1].status = status  # type: ignore[assignment]
+
+    async def _run_task(self, task: Task, device: str, state: "_RunState") -> None:
+        tl = state.timeline
+        failed_dep = next((d for d in task.deps if d in state.failed), None)
+        clip_ids = self._clip_ids(task, tl)
+        base = {"stage": task.stage, "task_id": task.id, "clip_id": task.clip_id if task.stage != "captions" else None,
+                "device": device}
+        if failed_dep:
+            state.failed.add(task.id)
+            for cid in clip_ids:
+                self._set_status(tl, cid, "failed")
+            await state.finish({**base, "status": "failed", "message": f"Skipped: {failed_dep} failed"})
+            return
+
+        for cid in clip_ids:
+            self._set_status(tl, cid, "generating")
+        await state.emit({**base, "status": "running", "progress": state.progress(),
+                          "message": self._describe(task, tl)})
+        ctx = TaskContext(tl, device, state.out_dir, state.pass_dirs)
+        try:
+            await self._execute(task, ctx, state)
+        except Exception as exc:  # noqa: BLE001 - one failed clip must not stop the render
+            log.exception("Task %s failed", task.id)
+            state.failed.add(task.id)
+            for cid in self._clip_ids(task, tl):
+                self._set_status(tl, cid, "failed")
+            if task.stage == "thumbnail":
+                tl.thumbnail.status = "failed"
+            await state.finish({**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
+            return
+        await state.finish({**base, "status": "completed", "message": f"{task.id} done"})
+
+    def _describe(self, task: Task, tl: Timeline) -> str:
+        found = tl.find_clip(task.clip_id) if task.clip_id else None
+        label = (found[1].text or found[1].prompt) if found else tl.thumbnail.prompt
+        return f"{task.stage}: {label}"[:200]
+
+    async def _execute(self, task: Task, ctx: TaskContext, state: "_RunState") -> None:
+        tl = ctx.timeline
+        if task.stage == "thumbnail":
+            tl.thumbnail.status = "generating"
+            path = await self.workers.thumbnail(ctx)
+            tl.thumbnail.source_path = paths.relative_media_path(path) if path else tl.thumbnail.source_path
+            tl.thumbnail.status = "ready"
+            return
+
+        if task.stage == "captions":
+            if task.clip_id is None:  # static captions without narration: nothing to time
+                for cid in task.covers:
+                    self._set_status(tl, cid, "ready")
+                return
+            found = tl.find_clip(task.clip_id)
+            if not found:
+                raise LookupError(f"voiceover clip {task.clip_id} vanished")
+            vo = found[1]
+            audio_path = paths.resolve_media_path(vo.source_path) if vo.source_path else None
+            words = await self.workers.transcribe(vo, audio_path, ctx)
+            if words:
+                retime_captions(tl, vo, words, task.covers)
+            else:
+                for cid in task.covers:
+                    self._set_status(tl, cid, "ready")
+            return
+
+        found = tl.find_clip(task.clip_id or "")
+        if not found:
+            raise LookupError(f"clip {task.clip_id} not in timeline")
+        clip = found[1]
+
+        if task.stage == "audio":
+            path, duration = await self.workers.audio(clip, ctx)
+            if path:
+                clip.source_path = paths.relative_media_path(path)
+                clip.source_in_sec = 0.0
+                if clip.type == "tts" and duration:
+                    clip.duration_sec = round(duration, 3)  # narration length is authoritative
+            clip.status = "ready"
+        elif task.stage in ("3d", "sim"):
+            pass_dir = await self.workers.passes(clip, task.stage, ctx)  # type: ignore[arg-type]
+            if pass_dir:
+                state.pass_dirs[clip.id] = pass_dir
+        else:  # visual
+            path = await self.workers.visual(clip, ctx, state.pass_dirs.get(clip.id))
+            if path:
+                clip.source_path = paths.relative_media_path(path)
+                clip.source_in_sec = 0.0
+            clip.status = "ready"
+
+
+@dataclass
+class _RunState:
+    timeline: Timeline
+    emit: Emit
+    total: int
+    out_dir: Path
+    done: int = 0
+    failed: set[str] = field(default_factory=set)
+    pass_dirs: dict[str, Path] = field(default_factory=dict)
+
+    def progress(self) -> float:
+        return min(1.0, self.done / max(self.total, 1))
+
+    async def finish(self, event: dict[str, Any]) -> None:
+        self.done += 1
+        await self.emit({**event, "progress": self.progress()})

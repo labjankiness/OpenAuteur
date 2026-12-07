@@ -9,7 +9,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
   const hardwareError = useShowrunnerStore((s) => s.hardwareError);
   const loadHardware = useShowrunnerStore((s) => s.loadHardware);
-  const [draft, setDraft] = useState<AppSettings | null>(hardware?.settings ?? null);
+  const [draft, setDraft] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,12 +17,27 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     void loadHardware(true);
   }, [loadHardware]);
   useEffect(() => {
-    if (hardware && !draft) setDraft(hardware.settings);
+    if (!hardware || draft) return;
+    // Show the devices actually in use when the saved ids don't exist on this machine
+    // (e.g. the default "cuda:1" on a single-NVIDIA + AMD rig).
+    const ids = new Set(hardware.compute.devices.map((d) => d.id));
+    const eff = hardware.effective_gpu_config;
+    setDraft({
+      ...hardware.settings,
+      primary_visual_device: ids.has(hardware.settings.primary_visual_device)
+        ? hardware.settings.primary_visual_device
+        : eff.primary_visual_device,
+      secondary_audio_llm_device: ids.has(hardware.settings.secondary_audio_llm_device)
+        ? hardware.settings.secondary_audio_llm_device
+        : eff.secondary_audio_llm_device,
+    });
   }, [hardware, draft]);
 
   const set = (patch: Partial<AppSettings>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const devices = hardware?.compute.devices ?? [];
   const cudaDevices = devices.filter((d) => d.id.startsWith('cuda'));
+  // The audio lane can use another CUDA card or a non-NVIDIA GPU (dml:N) in mixed-vendor rigs.
+  const laneDevices = devices.filter((d) => d.id.startsWith('cuda') || d.id.startsWith('dml'));
 
   const save = async () => {
     if (!draft) return;
@@ -38,12 +53,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const deviceSelect = (value: string, onChange: (v: string) => void, disabled: boolean) => (
+  const deviceSelect = (
+    value: string,
+    onChange: (v: string) => void,
+    disabled: boolean,
+    options: typeof devices,
+  ) => (
     <select className={inputClass} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      {(cudaDevices.length ? cudaDevices : [{ id: value, name: value, memory_gb: null }]).map((d) => (
+      {(options.some((d) => d.id === value) ? options : [{ id: value, name: value, memory_gb: null }, ...options]).map((d) => (
         <option key={d.id} value={d.id}>
           {d.id} — {d.name}
           {d.memory_gb ? ` (${d.memory_gb} GB)` : ''}
+          {d.id.startsWith('dml') && d.runtime !== 'directml' ? ' · models on CPU, encoder on GPU' : ''}
         </option>
       ))}
     </select>
@@ -94,7 +115,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                 </div>
               ))}
               <div>
-                Encoders: {hardware.encoders.available.join(', ') || 'none detected'} → <b>{hardware.encoders.preferred}</b>
+                Encoders: {hardware.encoders.available.join(', ') || 'none detected'} → export uses <b>{hardware.encoders.preferred}</b>
               </div>
             </div>
           </Section>
@@ -105,20 +126,21 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <Section title="GPU Lane Assignment">
               <Field label="Mode">
                 <select className={inputClass} value={draft.gpu_mode} onChange={(e) => set({ gpu_mode: e.target.value as GpuMode })}>
-                  <option value="auto">Auto (multi if 2+ CUDA GPUs)</option>
+                  <option value="auto">Auto (multi when a second GPU is present)</option>
                   <option value="single">Single-GPU / Unified memory (sequential + cleanup)</option>
                   <option value="multi">Dual/Multi-GPU (visual ∥ audio/LLM)</option>
                 </select>
               </Field>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Primary visual device">
-                  {deviceSelect(draft.primary_visual_device, (v) => set({ primary_visual_device: v }), cudaDevices.length === 0)}
+                  {deviceSelect(draft.primary_visual_device, (v) => set({ primary_visual_device: v }), cudaDevices.length === 0, cudaDevices)}
                 </Field>
                 <Field label="Secondary audio/LLM device">
                   {deviceSelect(
                     draft.secondary_audio_llm_device,
                     (v) => set({ secondary_audio_llm_device: v }),
-                    cudaDevices.length < 2 || draft.gpu_mode === 'single',
+                    laneDevices.length < 2 || draft.gpu_mode === 'single',
+                    laneDevices.filter((d) => d.id !== draft.primary_visual_device),
                   )}
                 </Field>
               </div>
@@ -158,6 +180,32 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
               </div>
               <Field label="ComfyUI URL">
                 <input className={inputClass} value={draft.comfyui_url} onChange={(e) => set({ comfyui_url: e.target.value })} />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="ComfyUI video workflow (API JSON)">
+                  <input
+                    className={inputClass}
+                    placeholder="Bundled Wan 2.1 template"
+                    value={draft.comfy_video_workflow ?? ''}
+                    onChange={(e) => set({ comfy_video_workflow: e.target.value.trim() || null })}
+                  />
+                </Field>
+                <Field label="ComfyUI image workflow (API JSON)">
+                  <input
+                    className={inputClass}
+                    placeholder="Bundled Flux template"
+                    value={draft.comfy_image_workflow ?? ''}
+                    onChange={(e) => set({ comfy_image_workflow: e.target.value.trim() || null })}
+                  />
+                </Field>
+              </div>
+              <Field label="Caption font file (TTF/OTF)">
+                <input
+                  className={inputClass}
+                  placeholder="OS default"
+                  value={draft.caption_font_path ?? ''}
+                  onChange={(e) => set({ caption_font_path: e.target.value.trim() || null })}
+                />
               </Field>
             </Section>
           </>

@@ -22,14 +22,13 @@
 - [x] React NLE Workspace: Bottom Panel (Multi-track Zustand timeline, Playhead, Zoom, Snap, Mute/Solo/Lock, Razor/Split, Trim, Export button)
 - [x] Repo moved off Google Drive to a local disk. `npm ci` works in place now, and the Drive blocker is resolved
 - [x] Prompt A2: preview audio playback (voiceover/SFX/music, honours mute/solo + `volume_db`), project save/load (`GET /api/projects`, `GET/PUT /api/projects/{id}`; New/Open/Save menu, Ctrl+S, unsaved marker, reopen-last-project, auto-save on approve), WebSocket reconnect with exponential backoff + resume of running jobs after a page reload
+- [x] `scheduler_bridge.py` now uses Lane B's `GPUScheduler` / `compile_timeline` (mock only as fallback); Whisper-retimed captions flow back into the UI via `mergeServerTimeline`
 - [x] Frontend verified (Node 26.13.1 LTS): `tsc --noEmit` clean, 12/12 vitest, `vite build` OK. Browser click-test against the mock backend passed: concept → template plan → Approve & Render → WS progress → all clips `ready`; Inspector, razor `C` + Ctrl+Z, Export (expected Lane B missing error), and Settings all work, with no console errors. `frontend/package-lock.json` committed
 
 ### In Progress / Remaining
 - [ ] Preview rendering of `transition_in` (shown as a marker on the timeline only)
 - [ ] Git refuses to run in the new location ("dubious ownership" on `R:`). Run `git config --global --add safe.directory "R:/Personal Projects/OpenSourceProject/OpenAuteur"` once (user action)
 - [ ] Jobs live in backend memory: a backend restart drops running jobs (the UI then forgets them). Consider persisting job state if long renders need to survive restarts
-- [ ] Swap `backend/api/scheduler_bridge.py` mock for Lane B's `GPUScheduler.run_timeline` / `compile_timeline` once they land (interface in `PROMPTS.md` → "Lane B Interface Contract")
-- [ ] Use Whisper word timings (Lane B) to retime the placeholder `caption` clips that `plan_builder.py` creates
 
 ### Latest Update Log (Claude)
 - **[Init]:** Baseline files created. Ready to scaffold types, API routes, and NLE UI.
@@ -45,13 +44,26 @@
 
 ### Completed
 - [x] Initial repository contract (`CLAUDE.md`, `GEMINI.md`, `shared/timeline_schema.json`, `PROGRESS.md`)
+- [x] `backend/core/gpu_scheduler.py`: `detect_compute_backend()` (CUDA multi-GPU, macOS MPS, CPU) + async DAG queue with `mock_mode=True`. Single lane (audio → captions → 3d → sim → visual → thumbnail) with model unload + `empty_cache()` between stages, or two concurrent lanes in multi-GPU mode (visual on `primary_visual_device`, audio/captions on `secondary_audio_llm_device`). Failed tasks skip their dependents only. Mock mode writes ffmpeg placeholder media when ffmpeg exists
+- [x] `backend/workers/audio_worker.py`: Kokoro TTS narration, MusicGen/AudioGen stems, `faster-whisper` word timings → caption chunking (scheduler retimes `overlay_text` captions per voiceover)
+- [x] `backend/workers/blender_3d_worker.py` + `blender_scripts/render_passes.py`: cross-platform Blender resolver + headless camera-tracked depth/normal passes and rigid-body sim (emission-material passes, so no dependency on the compositor API that changed in Blender 5.x)
+- [x] `backend/workers/visual_worker.py`: async ComfyUI client (queue/poll/download/upload) with placeholder workflow templating, bundled Wan 2.1 T2V + Flux Schnell API workflows, Blender depth frame as `{{CONDITION_IMAGE}}`, and a `CloudProvider` fallback (`backend/providers/`)
+- [x] `backend/renderer/ffmpeg_compiler.py`: verified hardware encoder pick (`nvenc`/`amf`/`qsv`/`vaapi`/`videotoolbox` → `libx264`), filter-graph timeline renderer (trims, fit/transform, keyframed x/y/rotation, crossfade/fade/dip/slide transitions, burned-in captions, clip gain, looped music bed side-chain ducked under voiceover, mute/solo), live `-progress` reporting
+- [x] Shared `core/paths.py`, `core/settings.py`, `core/binaries.py`; the API now uses them (no duplicate resolvers). Settings contract +`comfy_video_workflow`, `comfy_image_workflow`, `caption_font_path`, `cloud_provider` (shared + Pydantic + TS + Settings UI)
+- [x] **Real FFmpeg 9.1 export verified** (libx264, NVENC, AMF): 12 s 1080p H.264 + AAC with keyframed/rotated clips, PiP B-roll, crossfade, fade-from-black, dip-to-white, slide-in, re-timed captions and a Unicode/`%` title, all checked frame by frame. Fixes: `-/filter_complex` (FFmpeg ≥ 7.1 removed `-filter_complex_script`), `drawtext expansion=none`, skip text instead of crashing when Windows has no font, real error lines surfaced, winget package-folder lookup
+- [x] **Real Blender 5.3 passes verified**: depth/normal for 3D camera moves and rigid-body sim (needed an explicit point-cache bake in headless mode; framing tuned so short clips show impacts)
+- [x] **Mixed-vendor dual GPU** (RTX 5060 Ti + RX 580): torch-free detection (`core/gpu_detect.py`: nvidia-smi + DXGI via ctypes → `cuda:N` / `dml:N`). `auto`/`multi` runs visual on CUDA and audio/captions in parallel on the second GPU (DirectML if installed, else CPU), and exports are encoded on the AMD card (`h264_amf`) to keep the CUDA GPU free. API/Settings show the same lane resolution and the actual export encoder, with warnings. Verified in the UI end to end (dual-lane render → AMF export)
+- [x] Tests: `backend/tests/test_lane_b.py` (20 tests: lanes, DAG, sequential vs concurrent execution, failure propagation, caption retiming, ComfyUI round trip via mock transport, Blender command, encoder preference, filter graph, keyframe expressions). Backend total 33/33
 
 ### In Progress / Remaining
-- [ ] `backend/core/gpu_scheduler.py`: `detect_compute_backend()` (CUDA multi-GPU, macOS MPS, CPU) + async DAG queue with `mock_mode=True`
-- [ ] `backend/workers/audio_worker.py`: Local TTS (Kokoro/F5), BGM/SFX stems, and `faster-whisper` word-level captions
-- [ ] `backend/workers/blender_3d_worker.py`: Cross-platform Blender binary resolver + headless `bpy` camera depth/sim pass generator
-- [ ] `backend/workers/visual_worker.py`: ComfyUI async API client (Flux thumbnail + Wan 2.1/LTX video) + `CloudProvider` fallback interface
-- [ ] `backend/renderer/ffmpeg_compiler.py`: Cross-platform encoder resolver (`nvenc`/`amf`/`vaapi`/`videotoolbox`/`libx264`) + timeline MP4 renderer
+- [ ] Run the bundled ComfyUI workflows on a real ComfyUI with the Wan 2.1 / Flux models (node names like `CreateVideo`/`SaveVideo` are unverified)
+- [ ] Install PyTorch (cu128 for the RTX 5060 Ti) so local models can use the GPUs. GPUs are currently detected via nvidia-smi/DXGI only
+- [ ] Real-model smoke test with `mock_mode=false` (Kokoro, faster-whisper; AudioCraft pins an old torch and may need its own venv)
+- [ ] Keyframed *scale* is static in export (first keyframe); `wipe_left` is rendered as a slide-in
+- [ ] F5-TTS alternative to Kokoro not wired yet; no cloud adapters ship (interface only)
+- [ ] Per-job cancellation should propagate into running workers (ComfyUI `/interrupt`, kill Blender/ffmpeg)
 
 ### Latest Update Log (Claude — Lane B)
 - **[Init]:** Baseline files created. Waiting for `backend/models/timeline.py` from Lane A before wiring workers.
+- **[2026-12-07] Prompt B:** Built `backend/core/{gpu_scheduler,binaries,paths,settings}.py`, `backend/workers/{base,audio_worker,blender_3d_worker,visual_worker}.py` (+ `blender_scripts/`, `comfy_workflows/`), `backend/providers/`, `backend/renderer/ffmpeg_compiler.py`, `backend/requirements-ai.txt`, and `backend/tests/test_lane_b.py`. `scheduler_bridge.py` now picks up the real scheduler and compiler automatically. Lane A follow-ups: `mergeServerTimeline` adopts retimed captions + real narration length (+ test), and Settings UI shows the new fields. Backend 33/33, frontend 14/14, tsc + build clean. Next: install FFmpeg and run a real export, then real-model smoke tests.
+- **[2026-12-07] FFmpeg + dual GPU:** FFmpeg 9.1 was already installed via winget (not on PATH; resolver now checks the winget package folder). First real export failed (`-filter_complex_script` removed in FFmpeg 8+, `%` in drawtext); fixed and verified with libx264/NVENC/AMF. Blender 5.3 found and verified (sim needed explicit bake). Per the user's request to use both GPUs: added `core/gpu_detect.py`, mixed-vendor lanes in `resolve_lanes`, `torch_device()` DirectML mapping in the audio worker, `choose_encoder()` (AMF on the RX 580 in dual mode), and API/Settings updates (`ComputeDevice.vendor/runtime`, effective lane + export encoder shown). Backend 39/39, frontend 14/14. Next: PyTorch cu128 + real models, ComfyUI workflow verification.

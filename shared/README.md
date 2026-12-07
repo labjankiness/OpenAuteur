@@ -63,6 +63,14 @@ Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
 
 ## Settings (`settings.example.json`)
 
-Persisted at `backend/settings.json` (git-ignored). Read by the API and available to Lane B
+Persisted at `backend/settings.json` (git-ignored). Device ids: `cuda:N` (NVIDIA), `mps` (Apple Silicon),
+`cpu`, and `dml:N` (a non-NVIDIA GPU on Windows, N = DXGI adapter index). `gpu_mode` `auto`/`multi` runs two
+lanes when there is a CUDA GPU plus a second GPU: visual on `primary_visual_device`, audio/captions on
+`secondary_audio_llm_device`. A `dml:N` audio lane runs models through torch-directml when installed (else
+on the CPU, still in parallel), and exports are encoded on that GPU (AMF / QSV). Read by the API and available to Lane B
 workers for binary/device resolution. `ffmpeg_path` / `blender_path` of `null` mean "auto-resolve"
-(`shutil.which` → standard per-OS install paths).
+(`shutil.which` → standard per-OS install paths). `comfy_video_workflow` / `comfy_image_workflow` point
+to ComfyUI workflows exported via *Save (API Format)*; `null` uses the bundled templates in
+`backend/workers/comfy_workflows/`. `caption_font_path` (`null` = OS default font) is used for burned-in
+captions. `cloud_provider` names an adapter in `backend/providers/` that is tried when local ComfyUI is
+unreachable (`null` = local only).

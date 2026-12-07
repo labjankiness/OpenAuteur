@@ -9,17 +9,14 @@ from __future__ import annotations
 
 import functools
 import logging
-import os
 import platform
-import shutil
-import subprocess
 import sys
-from pathlib import Path
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from core import binaries
 from models.settings import AppSettings
 
 from .settings_store import load_settings, save_settings
@@ -27,7 +24,6 @@ from .settings_store import load_settings, save_settings
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["hardware"])
 
-H264_ENCODERS = ("h264_nvenc", "h264_amf", "h264_qsv", "h264_vaapi", "h264_videotoolbox", "libx264")
 
 
 # --------------------------------------------------------------------------- compute
@@ -35,6 +31,9 @@ class ComputeDevice(BaseModel):
     id: str
     name: str
     memory_gb: Optional[float] = None
+    vendor: Optional[str] = None
+    # "cuda" | "mps" | "directml" | "cpu" | "none" (GPU present but no usable PyTorch runtime)
+    runtime: Optional[str] = None
 
 
 class ComputeInfo(BaseModel):
@@ -95,6 +94,8 @@ def _from_scheduler(raw: Any) -> ComputeInfo | None:
                     id=str(d.get("id") or d.get("device") or "cpu"),
                     name=str(d.get("name") or d.get("id") or "device"),
                     memory_gb=d.get("memory_gb") or d.get("vram_gb"),
+                    vendor=d.get("vendor"),
+                    runtime=d.get("runtime"),
                 )
                 if isinstance(d, dict)
                 else ComputeDevice(id=str(d), name=str(d))
@@ -126,109 +127,48 @@ def detect_compute() -> ComputeInfo:
 
 
 def effective_gpu_config(settings: AppSettings, compute: ComputeInfo) -> dict[str, Any]:
-    cuda_count = sum(1 for d in compute.devices if d.id.startswith("cuda"))
-    warnings: list[str] = []
-    mode = settings.gpu_mode
-    if mode == "auto":
-        mode = "multi" if cuda_count >= 2 else "single"
-    elif mode == "multi" and cuda_count < 2:
-        warnings.append(f"Multi-GPU mode requested but only {cuda_count} CUDA device(s) found; running single-GPU.")
-        mode = "single"
+    """Same lane resolution the scheduler uses (core.gpu_scheduler.resolve_lanes), plus user-facing warnings."""
+    from core.gpu_scheduler import resolve_lanes
 
-    if compute.backend == "cuda":
-        primary = settings.primary_visual_device
-        secondary = settings.secondary_audio_llm_device if mode == "multi" else primary
-    else:
-        primary = secondary = compute.backend  # "mps" or "cpu"
-    return {
-        "mode": mode,
-        "primary_visual_device": primary,
-        "secondary_audio_llm_device": secondary,
-        "warnings": warnings,
-    }
+    info = compute.model_dump()
+    mode, primary, secondary = resolve_lanes(
+        {
+            "mode": settings.gpu_mode,
+            "primary_visual_device": settings.primary_visual_device,
+            "secondary_audio_llm_device": settings.secondary_audio_llm_device,
+        },
+        info,
+    )
+    warnings: list[str] = []
+    if settings.gpu_mode == "multi" and mode == "single":
+        warnings.append("Multi-GPU mode needs a CUDA GPU plus a second GPU; running single-GPU.")
+    second = next((d for d in compute.devices if d.id == secondary), None)
+    if mode == "multi" and second is not None and second.id.startswith("dml") and second.runtime != "directml":
+        warnings.append(
+            f"Audio lane on {second.name}: torch-directml isn't installed, so audio models run on the CPU "
+            "(still in parallel with video). Exports use this GPU's hardware encoder."
+        )
+    if compute.backend == "cuda" and not compute.torch_available:
+        warnings.append("PyTorch isn't installed: GPUs were found via nvidia-smi, but local models can't use them yet.")
+    return {"mode": mode, "primary_visual_device": primary, "secondary_audio_llm_device": secondary, "warnings": warnings}
+
+
+def _export_encoder(ffmpeg_path: Optional[str], compute: ComputeInfo, settings: AppSettings) -> str:
+    """The encoder an export would actually use (same choice as renderer.ffmpeg_compiler)."""
+    if not ffmpeg_path:
+        return "libx264"
+    from renderer.ffmpeg_compiler import choose_encoder
+
+    return choose_encoder(ffmpeg_path, compute.model_dump(), settings)
 
 
 # --------------------------------------------------------------------------- binaries
-class BinaryInfo(BaseModel):
-    path: Optional[str] = None
-    source: Literal["settings", "path", "standard_location", "not_found"] = "not_found"
+def resolve_ffmpeg(settings: AppSettings) -> binaries.ResolvedBinary:
+    return binaries.resolve_ffmpeg(settings.ffmpeg_path)
 
 
-def _standard_ffmpeg_paths() -> list[Path]:
-    system = platform.system()
-    if system == "Windows":
-        program_files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
-        return [
-            program_files / "ffmpeg" / "bin" / "ffmpeg.exe",
-            Path("C:/ffmpeg/bin/ffmpeg.exe"),
-            Path.home() / "scoop" / "shims" / "ffmpeg.exe",
-        ]
-    if system == "Darwin":
-        return [Path("/opt/homebrew/bin/ffmpeg"), Path("/usr/local/bin/ffmpeg")]
-    return [Path("/usr/bin/ffmpeg"), Path("/usr/local/bin/ffmpeg"), Path("/snap/bin/ffmpeg")]
-
-
-def _standard_blender_paths() -> list[Path]:
-    system = platform.system()
-    if system == "Windows":
-        root = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Blender Foundation"
-        found = sorted(root.glob("Blender*/blender.exe"), reverse=True) if root.is_dir() else []
-        return found
-    if system == "Darwin":
-        return [Path("/Applications/Blender.app/Contents/MacOS/Blender")]
-    return [Path("/usr/bin/blender"), Path("/usr/local/bin/blender"), Path("/snap/bin/blender")]
-
-
-def resolve_binary(name: str, configured: Optional[str], standard: list[Path]) -> BinaryInfo:
-    if configured:
-        configured_path = Path(configured).expanduser()
-        if configured_path.is_file():
-            return BinaryInfo(path=configured_path.as_posix(), source="settings")
-    found = shutil.which(name)
-    if found:
-        return BinaryInfo(path=Path(found).as_posix(), source="path")
-    for candidate in standard:
-        if candidate.is_file():
-            return BinaryInfo(path=candidate.as_posix(), source="standard_location")
-    return BinaryInfo()
-
-
-def resolve_ffmpeg(settings: AppSettings) -> BinaryInfo:
-    return resolve_binary("ffmpeg", settings.ffmpeg_path, _standard_ffmpeg_paths())
-
-
-def resolve_blender(settings: AppSettings) -> BinaryInfo:
-    return resolve_binary("blender", settings.blender_path, _standard_blender_paths())
-
-
-@functools.lru_cache(maxsize=4)
-def _compiled_encoders(ffmpeg_path: str) -> tuple[str, ...]:
-    try:
-        proc = subprocess.run(
-            [ffmpeg_path, "-hide_banner", "-encoders"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("Could not list ffmpeg encoders: %s", exc)
-        return ()
-    tokens = {line.split()[1] for line in proc.stdout.splitlines() if len(line.split()) >= 2}
-    return tuple(enc for enc in H264_ENCODERS if enc in tokens)
-
-
-def preferred_encoder(available: tuple[str, ...], compute: ComputeInfo) -> str:
-    system = platform.system()
-    if system == "Darwin":
-        order = ["h264_videotoolbox", "libx264"]
-    elif compute.backend == "cuda":
-        order = ["h264_nvenc", "h264_amf", "h264_qsv", "h264_vaapi", "libx264"]
-    elif system == "Windows":
-        order = ["h264_amf", "h264_qsv", "libx264"]
-    else:
-        order = ["h264_vaapi", "h264_qsv", "libx264"]
-    return next((enc for enc in order if enc in available), "libx264")
+def resolve_blender(settings: AppSettings) -> binaries.ResolvedBinary:
+    return binaries.resolve_blender(settings.blender_path)
 
 
 # --------------------------------------------------------------------------- routes
@@ -236,12 +176,12 @@ def preferred_encoder(available: tuple[str, ...], compute: ComputeInfo) -> str:
 def get_hardware(refresh: bool = False) -> dict[str, Any]:
     if refresh:
         detect_compute.cache_clear()
-        _compiled_encoders.cache_clear()
+        binaries.clear_caches()
     settings = load_settings()
     compute = detect_compute()
     ffmpeg = resolve_ffmpeg(settings)
     blender = resolve_blender(settings)
-    encoders = _compiled_encoders(ffmpeg.path) if ffmpeg.path else ()
+    encoders = binaries.compiled_h264_encoders(ffmpeg.path) if ffmpeg.path else ()
     return {
         "platform": {
             "system": platform.system(),
@@ -252,7 +192,7 @@ def get_hardware(refresh: bool = False) -> dict[str, Any]:
         "compute": compute.model_dump(),
         "effective_gpu_config": effective_gpu_config(settings, compute),
         "binaries": {"ffmpeg": ffmpeg.model_dump(), "blender": blender.model_dump()},
-        "encoders": {"available": list(encoders), "preferred": preferred_encoder(encoders, compute)},
+        "encoders": {"available": list(encoders), "preferred": _export_encoder(ffmpeg.path, compute, settings)},
         "settings": settings.model_dump(mode="json"),
     }
 
@@ -266,5 +206,5 @@ def get_settings() -> AppSettings:
 def put_settings(settings: AppSettings) -> AppSettings:
     saved = save_settings(settings)
     detect_compute.cache_clear()
-    _compiled_encoders.cache_clear()
+    binaries.clear_caches()
     return saved

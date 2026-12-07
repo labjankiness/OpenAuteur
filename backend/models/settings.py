@@ -24,3 +24,10 @@ class AppSettings(BaseModel):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
     comfyui_url: str = "http://127.0.0.1:8188"
+    # ComfyUI workflows exported with "Save (API Format)"; null = bundled templates in backend/workers/comfy_workflows/
+    comfy_video_workflow: Optional[str] = None
+    comfy_image_workflow: Optional[str] = None
+    # TTF/OTF used for burned-in captions; null = OS default font
+    caption_font_path: Optional[str] = None
+    # Registered name in backend/providers/ used when local ComfyUI is unreachable; null = local only
+    cloud_provider: Optional[str] = None

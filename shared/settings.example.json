@@ -7,5 +7,9 @@
   "blender_path": null,
   "ollama_url": "http://127.0.0.1:11434",
   "ollama_model": "qwen2.5:7b",
-  "comfyui_url": "http://127.0.0.1:8188"
+  "comfyui_url": "http://127.0.0.1:8188",
+  "comfy_video_workflow": null,
+  "comfy_image_workflow": null,
+  "caption_font_path": null,
+  "cloud_provider": null
 }

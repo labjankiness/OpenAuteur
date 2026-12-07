@@ -305,20 +305,37 @@ export function upsertKeyframe(clip: Clip, localTime: number, transform?: Transf
   return [...others, { ...value, time_sec: t, easing: 'linear' as Easing }].sort((a, b) => a.time_sec - b.time_sec);
 }
 
-/** Merge per-clip statuses from a server timeline without discarding local edits to other fields. */
+/**
+ * Merge generation results from a server timeline without discarding local edits:
+ * - matched clips take the server's status/source_path/source_in_sec (and duration for narration,
+ *   whose real length is only known after TTS);
+ * - caption clips are owned by the scheduler (Whisper retiming replaces them), so the server's
+ *   caption set wins; other clips the server added are appended.
+ */
 export function mergeServerTimeline(local: Timeline, server: Timeline): Timeline {
-  let next: Timeline = { ...local, gpu_config: server.gpu_config, thumbnail: server.thumbnail };
+  const tracks = { ...local.tracks };
   for (const track of TRACK_NAMES) {
-    for (const sClip of server.tracks[track]) {
-      const hit = findClip(next, sClip.id);
-      if (!hit) continue;
-      const clips = next.tracks[hit.track].map((c) =>
-        c.id === sClip.id ? { ...c, status: sClip.status, source_path: sClip.source_path ?? c.source_path } : c,
-      );
-      next = { ...next, tracks: { ...next.tracks, [hit.track]: clips } };
-    }
+    const serverById = new Map(server.tracks[track].map((c) => [c.id, c]));
+    const localIds = new Set(local.tracks[track].map((c) => c.id));
+    const merged = local.tracks[track]
+      .filter((c) => c.type !== 'caption' || serverById.has(c.id))
+      .map((c) => {
+        const s = serverById.get(c.id);
+        if (!s) return c;
+        return {
+          ...c,
+          status: s.status,
+          source_path: s.source_path ?? c.source_path,
+          source_in_sec: s.source_path ? s.source_in_sec : c.source_in_sec,
+          duration_sec: c.type === 'tts' || c.type === 'caption' ? s.duration_sec : c.duration_sec,
+          start_sec: c.type === 'caption' ? s.start_sec : c.start_sec,
+          text: c.type === 'caption' ? s.text : c.text,
+        };
+      });
+    const added = server.tracks[track].filter((c) => !localIds.has(c.id));
+    tracks[track] = [...merged, ...added].sort((a, b) => a.start_sec - b.start_sec);
   }
-  return next;
+  return { ...local, gpu_config: server.gpu_config, thumbnail: server.thumbnail, tracks };
 }
 
 export function mediaClipType(kind: 'video' | 'image' | 'audio'): ClipType {

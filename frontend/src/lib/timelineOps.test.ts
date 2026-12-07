@@ -121,6 +121,18 @@ describe('timelineOps', () => {
     expect(a).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
   });
 
+  it('adopts scheduler-retimed captions and narration length', () => {
+    const local = withClip();
+    local.tracks.voiceover = [makeClip({ id: 'vo', type: 'tts', start_sec: 0, duration_sec: 4, text: 'hi there' })];
+    local.tracks.overlay_text = [makeClip({ id: 'cap_old', type: 'caption', start_sec: 0, duration_sec: 4, text: 'hi there' })];
+    const server = structuredClone(local);
+    server.tracks.voiceover[0] = { ...server.tracks.voiceover[0], duration_sec: 2.5, status: 'ready', source_path: 'p/vo.wav' };
+    server.tracks.overlay_text = [makeClip({ id: 'cap_vo_00', type: 'caption', start_sec: 0.1, duration_sec: 2, text: 'hi there', status: 'ready' })];
+    const merged = mergeServerTimeline(local, server);
+    expect(merged.tracks.voiceover[0]).toMatchObject({ duration_sec: 2.5, source_path: 'p/vo.wav' });
+    expect(merged.tracks.overlay_text.map((c) => c.id)).toEqual(['cap_vo_00']);
+  });
+
   it('computes duration', () => {
     expect(timelineDuration(withClip())).toBe(6);
   });

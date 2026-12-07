@@ -1,0 +1,17 @@
+# Optional local AI stack for Lane B workers (install what you need; missing packages only fail their task).
+# Install PyTorch first with the right build for your GPU: https://pytorch.org/get-started/locally/
+#   e.g. NVIDIA (Windows/Linux): pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+#        (RTX 50-series / Blackwell cards need torch >= 2.7 with CUDA 12.8 wheels)
+#        macOS (Apple Silicon):  pip install torch torchaudio
+-r requirements.txt
+soundfile>=0.12
+kokoro>=0.9          # narration (Kokoro TTS)
+faster-whisper>=1.0  # word-level caption timing
+# audiocraft         # MusicGen / AudioGen stems - pins old torch; install in its own venv if it conflicts
+#
+# Mixed-vendor dual GPU (NVIDIA + AMD/Intel on Windows): the second GPU hosts the audio lane via
+# DirectML (`pip install torch-directml`) and encodes exports (AMF/QSV). torch-directml pins an older
+# torch than RTX 50-series cards need, so on such rigs leave it out: audio models then run on the CPU
+# in parallel with video, and the second GPU still does export encoding. To run Ollama on an AMD
+# card, start the Ollama server with its Vulkan backend (OLLAMA_VULKAN=1) and, if needed, restrict it
+# to that GPU (GGML_VK_VISIBLE_DEVICES=<index>) - see Ollama's GPU docs.
