@@ -1,0 +1,242 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { mediaUrl } from '../../lib/api';
+import { clipsAt, dbToGain, findClip, formatTimecode, isTrackActive, timelineDuration, transformAt } from '../../lib/timelineOps';
+import { useTimelineStore } from '../../store/timelineStore';
+import { ASPECT_RATIOS, AUDIO_TRACKS, OUTPUT_RESOLUTION, VISUAL_TRACKS, type Clip, type TrackName, type Transform } from '../../types/timeline';
+import { Button, NumberInput, ToggleButton } from '../ui';
+
+/** Fit a box of the given aspect inside the container. */
+function useFittedStage(aspect: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const { clientWidth: w, clientHeight: h } = el;
+      const width = Math.min(w, h * aspect);
+      setSize({ width, height: width / aspect });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [aspect]);
+  return { ref, ...size };
+}
+
+/** Keep an <audio>/<video> element in sync with the playhead, play state, mute/solo and clip gain. */
+function useMediaSync(ref: RefObject<HTMLMediaElement | null>, clip: Clip, track: TrackName) {
+  const playhead = useTimelineStore((s) => s.playhead);
+  const isPlaying = useTimelineStore((s) => s.isPlaying);
+  const muted = useTimelineStore((s) => !isTrackActive(s.timeline, track));
+  const local = playhead - clip.start_sec;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const desired = clip.source_in_sec + local;
+    // Only seek on drift so normal playback isn't interrupted every frame.
+    if (Math.abs(el.currentTime - desired) > 0.25) el.currentTime = desired;
+    el.muted = muted;
+    el.volume = Math.min(1, dbToGain(clip.volume_db));
+    if (isPlaying && el.paused) void el.play().catch(() => undefined);
+    if (!isPlaying && !el.paused) el.pause();
+  }, [ref, local, isPlaying, muted, clip.source_in_sec, clip.volume_db]);
+}
+
+function AudioLayer({ clip, track }: { clip: Clip; track: TrackName }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useMediaSync(ref, clip, track);
+  const url = mediaUrl(clip.source_path);
+  return url ? <audio ref={ref} src={url} preload="auto" /> : null;
+}
+
+/** Plays every audio-track clip under the playhead (voiceover, SFX, music). */
+function AudioEngine() {
+  const timeline = useTimelineStore((s) => s.timeline);
+  const playhead = useTimelineStore((s) => s.playhead);
+  return (
+    <>
+      {AUDIO_TRACKS.flatMap((track) =>
+        clipsAt(timeline, track, playhead)
+          .filter((clip) => clip.source_path)
+          .map((clip) => <AudioLayer key={clip.id} clip={clip} track={track} />),
+      )}
+    </>
+  );
+}
+
+function VisualLayer({ clip, track, pxPerUnit }: { clip: Clip; track: TrackName; pxPerUnit: number }) {
+  const playhead = useTimelineStore((s) => s.playhead);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useMediaSync(videoRef, clip, track);
+  const local = playhead - clip.start_sec;
+  const t = transformAt(clip, local);
+  const url = mediaUrl(clip.source_path);
+  const isVideo = url && (clip.type === 'media_video' || clip.type === 'ai_video');
+
+  const style = {
+    transform: `translate(${t.x * pxPerUnit}px, ${t.y * pxPerUnit}px) scale(${t.scale}) rotate(${t.rotation}deg)`,
+  };
+
+  if (clip.type === 'text' || clip.type === 'caption') {
+    return (
+      <div className="pointer-events-none absolute inset-0 flex items-end justify-center" style={style}>
+        <span
+          className="mb-[8%] rounded bg-black/55 px-2 py-1 text-center font-semibold text-white"
+          style={{ fontSize: Math.max(10, 56 * pxPerUnit) }}
+        >
+          {clip.text}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center" style={style}>
+      {isVideo ? (
+        <video ref={videoRef} src={url ?? undefined} className="h-full w-full object-contain" playsInline preload="auto" />
+      ) : url ? (
+        <img src={url} alt="" className="h-full w-full object-contain" />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-zinc-800 to-zinc-900 p-4 text-center">
+          <span className="text-[10px] uppercase tracking-widest text-zinc-500">
+            {clip.type} · {clip.status}
+          </span>
+          <span className="line-clamp-3 text-xs text-zinc-300">{clip.prompt || clip.id}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SafeZones({ aspect }: { aspect: string }) {
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {/* action safe 90% / title safe 80% */}
+      <div className="absolute inset-[5%] border border-dashed border-cyan-400/50" />
+      <div className="absolute inset-[10%] border border-dashed border-amber-400/50" />
+      <div className="absolute left-1/2 top-1/2 h-4 w-px -translate-x-1/2 -translate-y-1/2 bg-white/40" />
+      <div className="absolute left-1/2 top-1/2 h-px w-4 -translate-x-1/2 -translate-y-1/2 bg-white/40" />
+      {aspect === '9:16' && (
+        <>
+          {/* Typical short-form platform UI: top bar, bottom caption/CTA area, right action rail */}
+          <div className="absolute inset-x-0 top-0 h-[8%] bg-rose-500/15" />
+          <div className="absolute inset-x-0 bottom-0 h-[20%] bg-rose-500/15" />
+          <div className="absolute bottom-[20%] right-0 top-[45%] w-[14%] bg-rose-500/15" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function TransformControls() {
+  const selectedId = useTimelineStore((s) => s.selectedClipId);
+  const timeline = useTimelineStore((s) => s.timeline);
+  const clip = selectedId ? findClip(timeline, selectedId) : null;
+  const updateClip = useTimelineStore((s) => s.updateClip);
+  if (!clip || !VISUAL_TRACKS.includes(clip.track)) {
+    return <span className="text-[11px] text-zinc-500">Select a visual clip to transform</span>;
+  }
+  const tf = clip.clip.transform;
+  const clipId = clip.clip.id;
+  const set = (patch: Partial<Transform>) => updateClip(clipId, { transform: { ...tf, ...patch } });
+  const disabled = clip.clip.keyframes.length > 0;
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-zinc-400" title={disabled ? 'Keyframes override static transform — edit keyframes in the Inspector' : ''}>
+      {(
+        [
+          ['X', 'x', 1],
+          ['Y', 'y', 1],
+          ['Scale', 'scale', 0.05],
+          ['Rot', 'rotation', 1],
+        ] as const
+      ).map(([label, key, step]) => (
+        <label key={key} className="flex items-center gap-1">
+          {label}
+          <div className="w-16">
+            <NumberInput value={tf[key]} step={step} disabled={disabled} onChange={(n) => {
+                const patch: Partial<Transform> = {};
+                patch[key] = n;
+                set(patch);
+              }} />
+          </div>
+        </label>
+      ))}
+      <Button variant="ghost" disabled={disabled} onClick={() => set({ x: 0, y: 0, scale: 1, rotation: 0 })}>
+        Reset
+      </Button>
+    </div>
+  );
+}
+
+export function PreviewMonitor() {
+  const timeline = useTimelineStore((s) => s.timeline);
+  const playhead = useTimelineStore((s) => s.playhead);
+  const isPlaying = useTimelineStore((s) => s.isPlaying);
+  const safeZones = useTimelineStore((s) => s.safeZones);
+  const { setAspect, togglePlay, setPlayhead, toggleSafeZones } = useTimelineStore.getState();
+
+  const res = OUTPUT_RESOLUTION[timeline.aspect_ratio];
+  const stage = useFittedStage(res.width / res.height);
+  const pxPerUnit = stage.width / res.width;
+  const duration = timelineDuration(timeline);
+
+  // Bottom → top compositing order: video_main, b_roll, overlay_text.
+  const layers: { track: TrackName; clip: Clip }[] = (['video_main', 'b_roll', 'overlay_text'] as const).flatMap((track) =>
+    isTrackActive(timeline, track) ? clipsAt(timeline, track, playhead).map((clip) => ({ track, clip })) : [],
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
+        <span className="text-[11px] uppercase tracking-wider text-zinc-400">Preview</span>
+        <div className="flex gap-1">
+          {ASPECT_RATIOS.map((ar) => (
+            <ToggleButton key={ar} active={timeline.aspect_ratio === ar} onClick={() => setAspect(ar)}>
+              {ar}
+            </ToggleButton>
+          ))}
+        </div>
+        <ToggleButton active={safeZones} activeClass="bg-cyan-700 text-white" onClick={toggleSafeZones}>
+          Safe zones
+        </ToggleButton>
+        <span className="ml-auto text-[11px] text-zinc-500">
+          {res.width}×{res.height} · {timeline.fps} fps
+        </span>
+      </div>
+
+      <div ref={stage.ref} className="flex min-h-0 flex-1 items-center justify-center bg-black/60 p-3">
+        <div className="relative overflow-hidden bg-black shadow-2xl" style={{ width: stage.width, height: stage.height }}>
+          {layers.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">No clip at playhead</div>
+          )}
+          {layers.map(({ track, clip }) => (
+            <VisualLayer key={clip.id} clip={clip} track={track} pxPerUnit={pxPerUnit} />
+          ))}
+          {safeZones && <SafeZones aspect={timeline.aspect_ratio} />}
+          <AudioEngine />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 border-t border-zinc-800 px-3 py-1.5">
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" onClick={() => setPlayhead(0)} title="Go to start (Home)">
+            ⏮
+          </Button>
+          <Button variant="primary" onClick={togglePlay} title="Play / Pause (Space)" className="w-14">
+            {isPlaying ? '❚❚' : '▶'}
+          </Button>
+          <Button variant="ghost" onClick={() => setPlayhead(duration)} title="Go to end (End)">
+            ⏭
+          </Button>
+        </div>
+        <span className="font-mono text-xs text-zinc-300">
+          {formatTimecode(playhead, timeline.fps)} / {formatTimecode(duration, timeline.fps)}
+        </span>
+        <div className="ml-auto">
+          <TransformControls />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,119 @@
+/**
+ * API payloads. ProgressEvent mirrors `shared/progress_event_schema.json`;
+ * AppSettings mirrors `shared/settings.example.json`.
+ */
+import type { AspectRatio, GpuMode, Timeline } from './timeline';
+import type { PlanSource, ProductionPlan } from './plan';
+
+export type JobKind = 'render' | 'regenerate' | 'export';
+export type JobStage = 'queued' | 'audio' | 'captions' | '3d' | 'sim' | 'visual' | 'thumbnail' | 'export' | 'done';
+export type TaskStatus = 'pending' | 'running' | 'completed' | 'failed';
+
+export interface ProgressEvent {
+  schema_version: string;
+  job_id: string;
+  kind: JobKind;
+  stage: JobStage;
+  task_id: string | null;
+  clip_id: string | null;
+  status: TaskStatus;
+  progress: number;
+  device: string | null;
+  message: string;
+  result: { timeline?: Timeline; output_url?: string | null; output_path?: string | null; engine?: string } | null;
+  timestamp: string;
+}
+
+export interface AppSettings {
+  gpu_mode: GpuMode;
+  primary_visual_device: string;
+  secondary_audio_llm_device: string;
+  mock_mode: boolean;
+  ffmpeg_path: string | null;
+  blender_path: string | null;
+  ollama_url: string;
+  ollama_model: string;
+  comfyui_url: string;
+}
+
+export interface ComputeDevice {
+  id: string;
+  name: string;
+  memory_gb: number | null;
+}
+
+export interface BinaryInfo {
+  path: string | null;
+  source: 'settings' | 'path' | 'standard_location' | 'not_found';
+}
+
+export interface HardwareInfo {
+  platform: { system: string; release: string; machine: string; python: string };
+  compute: {
+    backend: 'cuda' | 'mps' | 'cpu';
+    devices: ComputeDevice[];
+    torch_available: boolean;
+    source: 'gpu_scheduler' | 'api_fallback';
+  };
+  effective_gpu_config: {
+    mode: 'single' | 'multi';
+    primary_visual_device: string;
+    secondary_audio_llm_device: string;
+    warnings: string[];
+  };
+  binaries: { ffmpeg: BinaryInfo; blender: BinaryInfo };
+  encoders: { available: string[]; preferred: string };
+  settings: AppSettings;
+}
+
+export interface GeneratePlanRequest {
+  concept: string;
+  project_id?: string;
+  aspect_ratio?: AspectRatio;
+  target_duration_sec?: number;
+  scene_count?: number | null;
+  allow_mock?: boolean;
+  history?: { role: 'user' | 'assistant'; content: string }[];
+}
+
+export interface GeneratePlanResponse {
+  plan: ProductionPlan;
+  source: PlanSource;
+  model: string | null;
+  warning: string | null;
+}
+
+export interface JobStarted {
+  job_id: string;
+  kind: JobKind;
+  ws_url: string;
+}
+
+export interface ApproveResponse extends JobStarted {
+  plan: ProductionPlan;
+  timeline: Timeline;
+}
+
+export interface MediaItem {
+  name: string;
+  kind: 'video' | 'image' | 'audio';
+  source_path: string;
+  url: string;
+  size_bytes: number;
+}
+
+export interface JobSummary {
+  job_id: string;
+  kind: JobKind;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  progress: number;
+  error: string | null;
+  result: ProgressEvent['result'];
+  event_count: number;
+}
+
+export interface ProjectSummary {
+  project_id: string;
+  title: string;
+  updated_at: string;
+}

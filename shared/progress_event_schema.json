@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0.0",
+  "job_id": "job_8f2c1a",
+  "kind": "render",
+  "stage": "audio",
+  "task_id": "tts_scene_01",
+  "clip_id": "vo_scene_01",
+  "status": "running",
+  "progress": 0.5,
+  "device": "cuda:1",
+  "message": "Synthesizing narration for scene_01",
+  "result": null,
+  "timestamp": "2026-11-29T12:00:00Z"
+}

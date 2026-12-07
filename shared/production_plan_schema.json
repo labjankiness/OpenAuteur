@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "plan_id": "plan_001",
+  "project_id": "proj_001",
+  "status": "draft",
+  "source": "ollama",
+  "concept": "A 12-second teaser about a lighthouse keeper at dawn.",
+  "title": "The Last Light",
+  "aspect_ratio": "16:9",
+  "scenes": [
+    {
+      "id": "scene_01",
+      "order": 1,
+      "duration_sec": 4.0,
+      "visual_prompt": "Wide shot of a lonely lighthouse on a cliff at dawn, mist, cinematic",
+      "camera": "slow dolly in",
+      "narration": "Every morning, he lit the way home.",
+      "on_screen_text": null,
+      "requires_3d": false,
+      "requires_sim": false,
+      "sim_notes": null,
+      "sfx": ["ocean waves", "gulls"]
+    }
+  ],
+  "audio": {
+    "voice": "af_heart",
+    "music_prompt": "Warm ambient piano, slow build",
+    "generate_captions": true
+  },
+  "thumbnail": {
+    "prompt": "Lighthouse silhouette against orange dawn sky, bold title space"
+  }
+}

@@ -1,0 +1,277 @@
+import { create } from 'zustand';
+import { api, subscribeProgress } from '../lib/api';
+import { timelineDuration } from '../lib/timelineOps';
+import type { HardwareInfo, JobKind, ProgressEvent } from '../types/api';
+import type { ProductionPlan, Scene } from '../types/plan';
+import { useTimelineStore } from './timelineStore';
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface JobState {
+  job_id: string;
+  kind: JobKind;
+  status: 'running' | 'completed' | 'failed';
+  progress: number;
+  lastMessage: string;
+  events: ProgressEvent[];
+  outputUrl: string | null;
+}
+
+interface ShowrunnerStore {
+  messages: ChatMessage[];
+  draftPlan: ProductionPlan | null;
+  isGenerating: boolean;
+  isApproving: boolean;
+  jobs: Record<string, JobState>;
+  activeRenderJobId: string | null;
+  activeExportJobId: string | null;
+  hardware: HardwareInfo | null;
+  hardwareError: string | null;
+
+  loadHardware: (refresh?: boolean) => Promise<void>;
+  sendConcept: (concept: string, opts: { targetDuration: number; sceneCount: number | null }) => Promise<void>;
+  updatePlan: (patch: Partial<ProductionPlan>) => void;
+  updateScene: (sceneId: string, patch: Partial<Scene>) => void;
+  removeScene: (sceneId: string) => void;
+  discardPlan: () => void;
+  approvePlan: () => Promise<void>;
+  regenerateClip: (clipId: string) => Promise<void>;
+  exportTimeline: () => Promise<void>;
+  /** Re-attach to jobs that were running before a page reload. */
+  resumeJobs: () => Promise<void>;
+}
+
+const ACTIVE_JOBS_KEY = 'openauteur.activeJobs';
+type StoredJob = { job_id: string; kind: JobKind };
+
+function readStoredJobs(): StoredJob[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ACTIVE_JOBS_KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? (raw as StoredJob[]).filter((j) => typeof j?.job_id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function rememberJob(job: StoredJob) {
+  const jobs = readStoredJobs().filter((j) => j.job_id !== job.job_id);
+  localStorage.setItem(ACTIVE_JOBS_KEY, JSON.stringify([...jobs, job].slice(-10)));
+}
+function forgetJob(jobId: string) {
+  localStorage.setItem(ACTIVE_JOBS_KEY, JSON.stringify(readStoredJobs().filter((j) => j.job_id !== jobId)));
+}
+
+let msgCounter = 0;
+const msg = (role: ChatMessage['role'], content: string): ChatMessage => ({ id: `m${++msgCounter}`, role, content });
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const MAX_EVENTS = 300;
+
+export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
+  const pushMessage = (m: ChatMessage) => set((s) => ({ messages: [...s.messages, m] }));
+
+  /** Track a backend job over WebSocket and reflect clip statuses into the timeline store. */
+  const trackJob = (job_id: string, kind: JobKind, wsUrl: string) => {
+    rememberJob({ job_id, kind });
+    set((s) => ({
+      jobs: {
+        ...s.jobs,
+        [job_id]: { job_id, kind, status: 'running', progress: 0, lastMessage: 'Queued', events: [], outputUrl: null },
+      },
+    }));
+    const seen = new Set<string>();
+    const sub = subscribeProgress(
+      wsUrl,
+      (event) => {
+      const key = `${event.timestamp}|${event.task_id}|${event.status}|${event.stage}`;
+      if (seen.has(key)) return; // replay + live overlap
+      seen.add(key);
+
+      const tl = useTimelineStore.getState();
+      if (event.clip_id) {
+        if (event.status === 'running') tl.setClipStatus(event.clip_id, 'generating');
+        else if (event.status === 'completed') tl.setClipStatus(event.clip_id, 'ready');
+        else if (event.status === 'failed') tl.setClipStatus(event.clip_id, 'failed');
+      }
+      const done = event.stage === 'done';
+      const serverTimeline = done && event.status === 'completed' ? event.result?.timeline : undefined;
+      if (serverTimeline) {
+        // After a reload the local timeline may be empty or another project: adopt the server's.
+        if (tl.timeline.project_id !== serverTimeline.project_id || timelineDuration(tl.timeline) === 0) {
+          tl.setTimeline(serverTimeline, false);
+        } else {
+          tl.mergeServerTimeline(serverTimeline);
+        }
+      }
+      set((s) => {
+        const prev = s.jobs[job_id];
+        if (!prev) return s;
+        return {
+          jobs: {
+            ...s.jobs,
+            [job_id]: {
+              ...prev,
+              progress: event.progress,
+              lastMessage: event.message || prev.lastMessage,
+              events: [...prev.events, event].slice(-MAX_EVENTS),
+              status: done ? (event.status === 'completed' ? 'completed' : 'failed') : 'running',
+              outputUrl: event.result?.output_url ?? prev.outputUrl,
+            },
+          },
+        };
+      });
+      if (done) {
+        sub.close();
+        forgetJob(job_id);
+        if (kind === 'render') {
+          pushMessage(
+            msg(
+              event.status === 'completed' ? 'assistant' : 'system',
+              event.status === 'completed' ? 'Render finished — clips are on the timeline.' : `Render failed: ${event.message}`,
+            ),
+          );
+        }
+      }
+      },
+      () => {
+        forgetJob(job_id);
+        set((s) => {
+          const prev = s.jobs[job_id];
+          if (!prev || prev.status !== 'running') return s;
+          return { jobs: { ...s.jobs, [job_id]: { ...prev, status: 'failed', lastMessage: 'Lost connection to backend' } } };
+        });
+      },
+    );
+  };
+
+  return {
+    messages: [
+      msg(
+        'assistant',
+        'Describe your video. I will draft a Production Plan you can edit before anything renders.',
+      ),
+    ],
+    draftPlan: null,
+    isGenerating: false,
+    isApproving: false,
+    jobs: {},
+    activeRenderJobId: null,
+    activeExportJobId: null,
+    hardware: null,
+    hardwareError: null,
+
+    loadHardware: async (refresh = false) => {
+      try {
+        set({ hardware: await api.hardware(refresh), hardwareError: null });
+      } catch (e) {
+        set({ hardwareError: errorText(e) });
+      }
+    },
+
+    sendConcept: async (concept, { targetDuration, sceneCount }) => {
+      const text = concept.trim();
+      if (!text || get().isGenerating) return;
+      const history = get()
+        .messages.filter((m) => m.role !== 'system')
+        .slice(-8)
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+      pushMessage(msg('user', text));
+      set({ isGenerating: true });
+      try {
+        const { timeline } = useTimelineStore.getState();
+        const res = await api.generatePlan({
+          concept: text,
+          project_id: timeline.project_id,
+          aspect_ratio: timeline.aspect_ratio,
+          target_duration_sec: targetDuration,
+          scene_count: sceneCount,
+          history,
+        });
+        set({ draftPlan: res.plan });
+        const summary = `Drafted “${res.plan.title}” — ${res.plan.scenes.length} scenes. Review and edit the plan below, then approve to render.`;
+        pushMessage(msg('assistant', res.source === 'mock' ? `${summary}\n(Template plan: ${res.warning ?? 'Ollama unavailable'})` : summary));
+      } catch (e) {
+        pushMessage(msg('system', `Plan generation failed: ${errorText(e)}`));
+      } finally {
+        set({ isGenerating: false });
+      }
+    },
+
+    updatePlan: (patch) => set((s) => (s.draftPlan ? { draftPlan: { ...s.draftPlan, ...patch } } : s)),
+    updateScene: (sceneId, patch) =>
+      set((s) =>
+        s.draftPlan
+          ? { draftPlan: { ...s.draftPlan, scenes: s.draftPlan.scenes.map((sc) => (sc.id === sceneId ? { ...sc, ...patch } : sc)) } }
+          : s,
+      ),
+    removeScene: (sceneId) =>
+      set((s) => {
+        if (!s.draftPlan || s.draftPlan.scenes.length <= 1) return s;
+        const scenes = s.draftPlan.scenes.filter((sc) => sc.id !== sceneId).map((sc, i) => ({ ...sc, order: i + 1 }));
+        return { draftPlan: { ...s.draftPlan, scenes } };
+      }),
+    discardPlan: () => set({ draftPlan: null }),
+
+    approvePlan: async () => {
+      const plan = get().draftPlan;
+      if (!plan || get().isApproving) return;
+      set({ isApproving: true });
+      try {
+        const res = await api.approvePlan(plan);
+        useTimelineStore.getState().setTimeline(res.timeline);
+        useTimelineStore.getState().setPlayhead(0);
+        void useTimelineStore.getState().saveProject(); // persist the approved timeline right away
+        set({ draftPlan: null, activeRenderJobId: res.job_id });
+        pushMessage(msg('assistant', `Plan approved. Rendering started (job ${res.job_id}).`));
+        trackJob(res.job_id, 'render', res.ws_url);
+      } catch (e) {
+        pushMessage(msg('system', `Approval failed: ${errorText(e)}`));
+      } finally {
+        set({ isApproving: false });
+      }
+    },
+
+    regenerateClip: async (clipId) => {
+      const { timeline } = useTimelineStore.getState();
+      try {
+        useTimelineStore.getState().setClipStatus(clipId, 'queued');
+        const res = await api.regenerateClip(timeline, clipId);
+        trackJob(res.job_id, 'regenerate', res.ws_url);
+      } catch (e) {
+        useTimelineStore.getState().setClipStatus(clipId, 'failed');
+        pushMessage(msg('system', `Regenerate failed: ${errorText(e)}`));
+      }
+    },
+
+    resumeJobs: async () => {
+      for (const stored of readStoredJobs()) {
+        if (get().jobs[stored.job_id]) continue;
+        try {
+          const job = await api.getJob(stored.job_id);
+          if (job.status !== 'running' && job.status !== 'pending') {
+            forgetJob(stored.job_id);
+            continue;
+          }
+          if (stored.kind === 'render') set({ activeRenderJobId: stored.job_id });
+          if (stored.kind === 'export') set({ activeExportJobId: stored.job_id });
+          trackJob(stored.job_id, stored.kind, `/ws/progress?job_id=${encodeURIComponent(stored.job_id)}`);
+        } catch {
+          forgetJob(stored.job_id); // backend restarted: the in-memory job is gone
+        }
+      }
+    },
+
+    exportTimeline: async () => {
+      const { timeline } = useTimelineStore.getState();
+      try {
+        const res = await api.exportTimeline(timeline);
+        set({ activeExportJobId: res.job_id });
+        trackJob(res.job_id, 'export', res.ws_url);
+      } catch (e) {
+        pushMessage(msg('system', `Export failed: ${errorText(e)}`));
+      }
+    },
+  };
+});

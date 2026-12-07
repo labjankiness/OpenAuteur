@@ -1,0 +1,11 @@
+{
+  "gpu_mode": "auto",
+  "primary_visual_device": "cuda:0",
+  "secondary_audio_llm_device": "cuda:1",
+  "mock_mode": true,
+  "ffmpeg_path": null,
+  "blender_path": null,
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "qwen2.5:7b",
+  "comfyui_url": "http://127.0.0.1:8188"
+}

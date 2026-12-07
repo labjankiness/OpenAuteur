@@ -1,0 +1,68 @@
+# `shared/` — OpenAuteur Contracts
+
+These JSON files are canonical **example documents** for every payload that crosses the
+frontend ⇄ API ⇄ scheduler/worker boundary. Field names, enums and defaults here are the
+single source of truth. Mirrors:
+
+| Contract | Python (Pydantic v2) | TypeScript |
+|---|---|---|
+| `timeline_schema.json` | `backend/models/timeline.py` | `frontend/src/types/timeline.ts` |
+| `production_plan_schema.json` | `backend/models/plan.py` | `frontend/src/types/plan.ts` |
+| `progress_event_schema.json` | `backend/models/events.py` | `frontend/src/types/api.ts` |
+| `settings.example.json` | `backend/models/settings.py` | `frontend/src/types/api.ts` |
+
+Changing any field means updating **all three** places in the same change (CLAUDE.md rule 1).
+
+## Timeline (`timeline_schema.json`, v1.1.0)
+
+| Field | Type / Enum | Notes |
+|---|---|---|
+| `aspect_ratio` | `"16:9" \| "9:16" \| "1:1"` | Output frame. |
+| `fps` | int | Default 24. |
+| `gpu_config.mode` | `"auto" \| "single" \| "multi"` | `single` = sequential with memory cleanup; `multi` = visual on primary, audio/LLM on secondary. |
+| `track_state.<track>` | `{muted, solo, locked}` | Exporter must skip muted tracks; if any track is `solo`, only soloed tracks render. |
+| `tracks` | keys: `overlay_text`, `b_roll`, `video_main`, `voiceover`, `sfx`, `music` | Each is an ordered list of clips (sorted by `start_sec`). |
+| `thumbnail.status` | clip status enum | |
+
+### Clip
+
+| Field | Type / Enum | Notes |
+|---|---|---|
+| `id` | string | Unique across the timeline. |
+| `type` | `"ai_video" \| "ai_image" \| "media_video" \| "media_image" \| "media_audio" \| "tts" \| "music" \| "sfx" \| "caption" \| "text"` | |
+| `start_sec`, `duration_sec` | float ≥ 0 | Position on the timeline. |
+| `source_path` | string \| null | **Forward-slash path relative to the backend media root** (served at `/media/<source_path>`). Never an absolute OS path. |
+| `source_in_sec` | float ≥ 0 (default 0) | Offset into the source media (set by trim-left and razor split). |
+| `prompt` | string | Generation prompt (AI clip types). |
+| `text` | string \| null | Narration text (`tts`) or on-screen text (`caption`/`text`). |
+| `requires_3d`, `requires_sim` | bool | Routes the clip through the Blender worker first. |
+| `status` | `"planned" \| "queued" \| "generating" \| "ready" \| "failed"` | |
+| `volume_db` | float (default 0.0) | Clip gain in dB; −60 or lower = silent. |
+| `transform` | `{x, y, scale, rotation}` | x/y in output pixels from centre, scale multiplier, rotation degrees. |
+| `transition_in` | `"none" \| "crossfade" \| "fade_black" \| "dip_white" \| "wipe_left"` | Applied at the clip's head. |
+| `keyframes` | `[{time_sec, x, y, scale, rotation, easing}]` | `time_sec` is relative to clip start; `easing` ∈ `"linear" \| "ease_in" \| "ease_out" \| "ease_in_out"`. Linear interpolation between keyframes overrides `transform`. |
+
+## Production Plan (`production_plan_schema.json`)
+
+Output of `POST /api/plan/generate`. Nothing renders until the (possibly user-edited) plan is
+sent to `POST /api/plan/approve` — the Human-in-the-Loop gate (CLAUDE.md rule 2).
+
+- `status`: `"draft" \| "approved" \| "rendering" \| "complete" \| "failed"`
+- `source`: `"ollama" \| "mock"` — `mock` means Ollama was unreachable and a template plan was used.
+- `scenes[]` map to `video_main` clips laid end-to-end; `narration` → `voiceover` `tts` clips (+ `overlay_text` captions when `audio.generate_captions`); `sfx[]` → `sfx` clips; `audio.music_prompt` → one `music` clip spanning the whole timeline.
+
+## Progress Event (`progress_event_schema.json`)
+
+Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
+
+- `kind`: `"render" \| "regenerate" \| "export"`
+- `stage`: `"queued" \| "audio" \| "captions" \| "3d" \| "sim" \| "visual" \| "thumbnail" \| "export" \| "done"`
+- `status`: `"pending" \| "running" \| "completed" \| "failed"`
+- `progress`: 0.0–1.0 (job-level)
+- `result`: optional object. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
+
+## Settings (`settings.example.json`)
+
+Persisted at `backend/settings.json` (git-ignored). Read by the API and available to Lane B
+workers for binary/device resolution. `ffmpeg_path` / `blender_path` of `null` mean "auto-resolve"
+(`shutil.which` → standard per-OS install paths).

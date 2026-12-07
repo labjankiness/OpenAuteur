@@ -1,4 +1,5 @@
 {
+  "schema_version": "1.1.0",
   "project_id": "proj_001",
   "title": "Untitled OpenAuteur Production",
   "aspect_ratio": "16:9",
@@ -7,6 +8,14 @@
     "mode": "auto",
     "primary_visual_device": "cuda:0",
     "secondary_audio_llm_device": "cuda:1"
+  },
+  "track_state": {
+    "overlay_text": { "muted": false, "solo": false, "locked": false },
+    "b_roll": { "muted": false, "solo": false, "locked": false },
+    "video_main": { "muted": false, "solo": false, "locked": false },
+    "voiceover": { "muted": false, "solo": false, "locked": false },
+    "sfx": { "muted": false, "solo": false, "locked": false },
+    "music": { "muted": false, "solo": false, "locked": false }
   },
   "tracks": {
     "overlay_text": [],
@@ -18,10 +27,13 @@
         "start_sec": 0.0,
         "duration_sec": 4.0,
         "source_path": null,
+        "source_in_sec": 0.0,
         "prompt": "",
+        "text": null,
         "requires_3d": false,
         "requires_sim": false,
         "status": "planned",
+        "volume_db": 0.0,
         "transform": { "x": 0, "y": 0, "scale": 1.0, "rotation": 0 },
         "transition_in": "none",
         "keyframes": []
