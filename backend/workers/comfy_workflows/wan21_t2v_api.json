@@ -15,5 +15,5 @@
   },
   "8": { "class_type": "VAEDecode", "inputs": { "samples": ["3", 0], "vae": ["39", 0] } },
   "50": { "class_type": "CreateVideo", "inputs": { "images": ["8", 0], "fps": "{{FPS}}" } },
-  "51": { "class_type": "SaveVideo", "inputs": { "video": ["50", 0], "filename_prefix": "{{FILENAME_PREFIX}}", "format": "auto", "codec": "auto" } }
+  "51": { "class_type": "SaveVideo", "inputs": { "video": ["50", 0], "filename_prefix": "{{FILENAME_PREFIX}}", "format": "mp4", "format.codec": "h264" } }
 }

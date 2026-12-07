@@ -193,11 +193,13 @@ def build_ffmpeg_command(
             kfs = clip.keyframes
             scale = kfs[0].scale if kfs else clip.transform.scale
             fit_w, fit_h = max(2, round(width * scale)), max(2, round(height * scale))
-            chain = [
-                f"[{i}:v]fps={fps}",
-                f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=decrease",
-                "format=rgba",
-            ]
+            if clip.type in ("ai_video", "ai_image"):
+                # Generators output near-but-not-exact aspect ratios (Wan: 832x480 for 16:9), so
+                # AI clips fill the frame (scale up + centre crop) instead of showing thin bars.
+                sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=increase", f"crop={fit_w}:{fit_h}"]
+            else:  # imported media keeps its full picture
+                sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=decrease"]
+            chain = [f"[{i}:v]fps={fps}", *sizing, "format=rgba"]
             max_angle = max((abs(k.rotation) for k in kfs), default=0.0) if kfs else abs(clip.transform.rotation)
             if max_angle:
                 angle = keyframe_expr(kfs, "rotation", clip.transform.rotation, "t")

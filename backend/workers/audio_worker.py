@@ -20,6 +20,7 @@ from .base import GeneratedMedia, WorkerUnavailable
 log = logging.getLogger(__name__)
 
 KOKORO_SAMPLE_RATE = 24_000
+KOKORO_REPO = "hexgrad/Kokoro-82M"
 MUSICGEN_MODEL = os.environ.get("OPENAUTEUR_MUSICGEN_MODEL", "facebook/musicgen-small")
 AUDIOGEN_MODEL = os.environ.get("OPENAUTEUR_AUDIOGEN_MODEL", "facebook/audiogen-medium")
 WHISPER_MODEL = os.environ.get("OPENAUTEUR_WHISPER_MODEL", "small")
@@ -57,12 +58,12 @@ def _kokoro_pipeline(lang_code: str, device: str) -> Any:
         from core.gpu_scheduler import torch_device
 
         try:
-            pipeline = KPipeline(lang_code=lang_code, device=torch_device(device))
+            pipeline = KPipeline(lang_code=lang_code, repo_id=KOKORO_REPO, device=torch_device(device))
         except TypeError:  # older kokoro without the device argument
             pipeline = KPipeline(lang_code=lang_code)
         except RuntimeError as exc:  # e.g. an op DirectML can't run
             log.warning("Kokoro on %s failed (%s); using CPU", device, exc)
-            pipeline = KPipeline(lang_code=lang_code, device="cpu")
+            pipeline = KPipeline(lang_code=lang_code, repo_id=KOKORO_REPO, device="cpu")
         _cache[key] = pipeline
         return pipeline
 
@@ -157,9 +158,29 @@ def _whisper(device: str) -> Any:
         return model
 
 
+WHISPER_SAMPLE_RATE = 16_000
+
+
+def _load_16k_mono(path: Path) -> Any:
+    """float32 mono samples at 16 kHz, as faster-whisper expects for array input."""
+    try:
+        import numpy as np
+        import soundfile as sf  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise WorkerUnavailable("Captions need `pip install soundfile numpy`.") from exc
+    data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+    mono = data.mean(axis=1)
+    if rate != WHISPER_SAMPLE_RATE and len(mono):
+        n_out = max(1, round(len(mono) * WHISPER_SAMPLE_RATE / rate))
+        mono = np.interp(np.linspace(0, len(mono) - 1, n_out), np.arange(len(mono)), mono).astype("float32")
+    return mono
+
+
 def transcribe_words(audio_path: Path, device: str) -> list[Word]:
     model = _whisper(device)
-    segments, _info = model.transcribe(str(audio_path), word_timestamps=True, vad_filter=True)
+    # Decode ourselves: faster-whisper's PyAV decoder breaks across PyAV releases (PyAV 19 dropped
+    # an argument it passes), and soundfile handles the WAVs our workers write.
+    segments, _info = model.transcribe(_load_16k_mono(audio_path), word_timestamps=True, vad_filter=True)
     words: list[Word] = []
     for segment in segments:
         for w in segment.words or []:

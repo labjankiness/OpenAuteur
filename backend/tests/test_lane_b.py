@@ -389,3 +389,12 @@ def test_hardware_api_reports_mixed_rig(monkeypatch):
     assert (eff["mode"], eff["primary_visual_device"], eff["secondary_audio_llm_device"]) == ("multi", "cuda:0", "dml:1")
     assert any("torch-directml" in w for w in eff["warnings"])
     assert body["compute"]["devices"][1]["vendor"] == "amd"
+
+
+def test_ai_clips_fill_frame_media_clips_fit(tmp_path):
+    tl = _media_timeline(tmp_path)
+    tl.find_clip("v1")[1].keyframes = []
+    tl.find_clip("v1")[1].type = "media_video"
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    assert "force_original_aspect_ratio=decrease" in g  # v1 imported media fits
+    assert "force_original_aspect_ratio=increase,crop=1920:1080" in g  # v2 AI clip fills
