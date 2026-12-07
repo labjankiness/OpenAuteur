@@ -1,6 +1,6 @@
 # OpenAuteur — Agent Prompts & Next-Step Queue
 
-## Claude Prompts (Frontend NLE, Contracts & FastAPI Routes)
+## Claude Prompts — Lane A (Frontend NLE, Contracts & FastAPI Routes)
 *Claude: Append any newly generated follow-up prompts or handoff prompts inside this section.*
 
 ### [Kickoff] Prompt A — Slice 1 & 2 (Contracts, API & NLE UI)
@@ -18,13 +18,13 @@
 >    - **Right Panel:** Clip Inspector (Regenerate Clip, Extend +3s, Volume dB, Transitions, Keyframes).
 >    - **Bottom Panel:** Multi-track timeline (`Overlay/Captions`, `B-Roll`, `Video`, `Voiceover`, `SFX`, `Music`) using Zustand, complete with Playhead scrubbing, Zoom, Snap toggle, Mute/Solo/Lock, Razor/Split (`C`), Trim, and an Export MP4 button.
 >
-> **Mandatory Final Step:** Before ending every turn where you complete a task, update `## Lane A` in `PROGRESS.md` (checking off finished items, listing remaining tasks, and logging what changed) and append any newly created next-step prompts into `## Claude Prompts` in `PROMPTS.md` without touching Antigravity's sections.
+> **Mandatory Final Step:** Before ending every turn where you complete a task, update `## Lane A` in `PROGRESS.md` (checking off finished items, listing remaining tasks, and logging what changed) and append any newly created next-step prompts into `## Claude Prompts — Lane A` in `PROMPTS.md`.
 
 ### [2026-11-29] Prompt A2 — Verify & Polish the NLE Frontend
 > Read `CLAUDE.md`, `PROGRESS.md` (Lane A) and `shared/README.md`. In `frontend/`, run `npm install`, `npm run typecheck`, `npm test` and `npm run build`, and fix every error without changing contract fields. Start the backend (`cd backend && uvicorn main:app --reload --port 8000`) and the frontend (`npm run dev`), then click-test end to end: concept → draft plan → edit → Approve & Render → live WebSocket progress turns clips `ready`; razor (`C`), trim, snap, mute/solo/lock, undo/redo, keyframes, aspect switcher, media import + drag-to-track, Settings (GPU mode, binary paths). Then add: (1) preview audio playback for `voiceover`/`sfx`/`music` clips that honours mute/solo and `volume_db`; (2) project save/load via new `backend/api` routes `GET/PUT /api/projects/{project_id}` persisting the timeline JSON under `backend/projects/<id>/timeline.json`; (3) WebSocket reconnect with backoff. Update `## Lane A` in `PROGRESS.md` and append follow-ups here.
 
-### [2026-11-29] Handoff → Antigravity — Interfaces the Lane A API Imports
-> *(Written by Claude for Antigravity to read; Claude does not edit Lane B files.)* `backend/api/scheduler_bridge.py` and `backend/api/hardware.py` import these when they exist and fall back to a mock otherwise:
+### [2026-11-29] Lane B Interface Contract — Interfaces the Lane A API Imports
+> *(Reference for Claude's Lane B work.)* `backend/api/scheduler_bridge.py` and `backend/api/hardware.py` import these when they exist and fall back to a mock otherwise:
 > - `core.gpu_scheduler.detect_compute_backend() -> dict` → `{"backend": "cuda"|"mps"|"cpu", "devices": [{"id": "cuda:0", "name": str, "memory_gb": float}], "torch_available": bool}` (a bare device string is also accepted).
 > - `core.gpu_scheduler.GPUScheduler(mock_mode: bool = True, gpu_config: dict | None = None)` with `async run_timeline(timeline: dict, emit, clip_ids: list[str] | None = None) -> dict`. It receives/returns a Timeline dict (`shared/timeline_schema.json` v1.1.0), sets each clip's `status`/`source_path`, and only processes `clip_ids` when they're given (per-clip Regenerate). `emit` is `async (dict) -> None` taking ProgressEvent fields (`stage` ∈ `audio|captions|3d|sim|visual|thumbnail`, `task_id`, `clip_id`, `status` ∈ `running|completed|failed`, `progress` 0–1, `device`, `message`). The API adds `job_id`/`kind` and sends the final `done` event itself.
 > - `renderer.ffmpeg_compiler.compile_timeline(timeline: dict, output_path: pathlib.Path, emit, ffmpeg_path: str | None = None) -> pathlib.Path` (async preferred). Honour `track_state` (skip muted tracks; if any track is solo, render only soloed tracks), `volume_db`, `source_in_sec`, `transition_in`, and `keyframes`.
@@ -35,8 +35,8 @@
 
 ---
 
-## Antigravity Prompts (Multi-GPU Scheduler, Workers & FFmpeg)
-*Antigravity: Append any newly generated follow-up prompts or handoff prompts inside this section.*
+## Claude Prompts — Lane B (Multi-GPU Scheduler, Workers & FFmpeg)
+*Claude: Append Lane B follow-up prompts inside this section.*
 
 ### [Kickoff] Prompt B — Cross-Platform GPU Scheduler, AI/3D Workers & FFmpeg
 > Read `CLAUDE.md` and `shared/timeline_schema.json`. Your strict ownership is `backend/core/`, `backend/workers/`, and `backend/renderer/`. Do NOT touch `frontend/`. Strictly follow all cross-platform rules in `CLAUDE.md` for Windows, Linux, and macOS (`pathlib.Path` everywhere, no `shell=True`, argument-list `subprocess` calls, and OS-aware binary/encoder resolution).
@@ -53,4 +53,4 @@
 >    - Auto-resolves `ffmpeg` and selects the best hardware H.264 encoder for the host OS (`h264_nvenc`, `h264_amf`, `h264_vaapi`, `h264_videotoolbox`, or `libx264` fallback).
 >    - Takes any valid `timeline_schema.json`, applies cuts, trims, crossfades, audio volume/ducking, and burned-in captions using safe `pathlib.Path` inputs, and renders the final MP4.
 >
-> **Mandatory Final Step:** Before ending every turn where you complete a task, update `## Lane B` in `PROGRESS.md` (checking off finished items, listing remaining tasks, and logging what changed) and append any newly created next-step prompts into `## Antigravity Prompts` in `PROMPTS.md` without touching Claude's sections.
+> **Mandatory Final Step:** Before ending every turn where you complete a task, update `## Lane B` in `PROGRESS.md` (checking off finished items, listing remaining tasks, and logging what changed) and append any newly created next-step prompts into `## Claude Prompts — Lane B` in `PROMPTS.md`.

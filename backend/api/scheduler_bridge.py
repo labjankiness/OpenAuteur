@@ -1,8 +1,9 @@
 """Bridge between the API and Lane B (scheduler / FFmpeg compiler).
 
-Lane A never implements workers. This module imports Lane B's public interfaces
-when they exist and otherwise falls back to a *mock* pipeline so the UI can be
-developed end-to-end. Expected Lane B interface (see PROMPTS.md handoff):
+Worker code lives in Lane B (``core/``, ``workers/``, ``renderer/``), not here. This module
+imports Lane B's public interfaces when they exist and otherwise falls back to a *mock*
+pipeline so the UI can be developed end-to-end. Expected Lane B interface (see
+PROMPTS.md → "Lane B Interface Contract"):
 
     # backend/core/gpu_scheduler.py
     class GPUScheduler:

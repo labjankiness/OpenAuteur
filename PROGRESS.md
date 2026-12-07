@@ -9,7 +9,7 @@
 ---
 
 ## Lane A: Frontend NLE, Contracts & FastAPI Routes (Owner: Claude)
-*Claude: Only edit inside this `## Lane A` section when logging progress.*
+*Claude: Log frontend/contract/API progress inside this `## Lane A` section.*
 
 ### Completed
 - [x] Initial repository contract (`CLAUDE.md`, `GEMINI.md`, `shared/timeline_schema.json`, `PROGRESS.md`)
@@ -28,7 +28,7 @@
 - [ ] Preview rendering of `transition_in` (shown as a marker on the timeline only)
 - [ ] Git refuses to run in the new location ("dubious ownership" on `R:`). Run `git config --global --add safe.directory "R:/Personal Projects/OpenSourceProject/OpenAuteur"` once (user action)
 - [ ] Jobs live in backend memory: a backend restart drops running jobs (the UI then forgets them). Consider persisting job state if long renders need to survive restarts
-- [ ] Swap `backend/api/scheduler_bridge.py` mock for Lane B's `GPUScheduler.run_timeline` / `compile_timeline` once they land (interface in `PROMPTS.md` → "Handoff → Antigravity")
+- [ ] Swap `backend/api/scheduler_bridge.py` mock for Lane B's `GPUScheduler.run_timeline` / `compile_timeline` once they land (interface in `PROMPTS.md` → "Lane B Interface Contract")
 - [ ] Use Whisper word timings (Lane B) to retime the placeholder `caption` clips that `plan_builder.py` creates
 
 ### Latest Update Log (Claude)
@@ -36,11 +36,12 @@
 - **[2026-11-29] Prompt A (Slice 1 & 2):** Contract bumped to v1.1.0 (additive only: `schema_version`, `track_state`, `source_in_sec`, `text`, `volume_db`) and new plan/progress/settings contracts + `shared/README.md`. Backend: `backend/main.py`, `backend/models/{timeline,plan,events,settings}.py`, `backend/api/{hardware,showrunner,plan_builder,routes,jobs,scheduler_bridge,paths,settings_store}.py`, `backend/requirements.txt`, `backend/tests/` (12 passing). The HITL gate is enforced: `/plan/generate` only returns a draft, and `/plan/approve` is the only plan→render entry point. Until Lane B ships, the API runs a mock DAG (Audio/Captions → 3D/Sim → Visual → Thumbnail) via `scheduler_bridge.py`. Export reports a clear failure until `renderer/ffmpeg_compiler.py` exists. Frontend: Vite + React 19 + TS + Tailwind v4 + Zustand 5 app in `frontend/` (stores, pure `timelineOps.ts` + vitest suite, 4 panels, settings modal, shortcuts Space/C/S/Del/±/←→/Ctrl+Z). **Not yet compiled** (no Node on machine). Next: install Node, verify the build, then click-test.
 - **[2026-11-29] Frontend verification:** Installed Node 26.13.1 LTS. Typecheck, unit tests, production build and the browser click-test all pass with no code changes needed. Added `frontend/package-lock.json`. New env blocker: `npm install` can't run inside the Google Drive folder. Next: relocate the repo (or `node_modules`) off Drive, then Prompt A2 polish (preview audio, project save/load, WS reconnect).
 - **[2026-12-07] Prompt A2:** Added `backend/api/projects.py` (+ test; backend 13/13), `frontend/src/components/ProjectMenu.tsx`, reconnecting `subscribeProgress` + `getJob`/project calls in `lib/api.ts`, job resume via localStorage in `showrunnerStore.ts`, project actions + `hasUnsavedChanges` in `timelineStore.ts`, a shared `useMediaSync` hook + `AudioEngine` in `PreviewMonitor.tsx`, and Ctrl+S in `useKeyboardShortcuts.ts`. New projects get a random `proj_xxxxxx` id. Typecheck clean, vitest 13/13, build OK. Browser click-test passed: approve → reload mid-render → project reopens, job resumes and completes; uploaded WAV plays in sync and mutes with the Music track; Ctrl+S persists `track_state` and clips. Created `backend/.venv` (git-ignored). Next: transition preview, then wiring to Lane B when it lands.
+- **[2026-12-07] Ownership change:** Claude now owns both lanes. Replaced every Antigravity reference in `CLAUDE.md`, `PROGRESS.md`, `PROMPTS.md` (sections renamed `## Claude Prompts — Lane A` / `— Lane B`), `SETUP_CHECKLIST.md`, `Info.txt` and `PROJECT_SUMMARY.md`. Lane A/B remain as work areas. Next: Prompt B (Lane B scheduler/workers/compiler).
 
 ---
 
-## Lane B: GPU Scheduler, AI/3D Workers & FFmpeg Compiler (Owner: Antigravity)
-*Antigravity: Only edit inside this `## Lane B` section when logging progress.*
+## Lane B: GPU Scheduler, AI/3D Workers & FFmpeg Compiler (Owner: Claude)
+*Claude: Log scheduler/worker/renderer progress inside this `## Lane B` section.*
 
 ### Completed
 - [x] Initial repository contract (`CLAUDE.md`, `GEMINI.md`, `shared/timeline_schema.json`, `PROGRESS.md`)
@@ -52,5 +53,5 @@
 - [ ] `backend/workers/visual_worker.py`: ComfyUI async API client (Flux thumbnail + Wan 2.1/LTX video) + `CloudProvider` fallback interface
 - [ ] `backend/renderer/ffmpeg_compiler.py`: Cross-platform encoder resolver (`nvenc`/`amf`/`vaapi`/`videotoolbox`/`libx264`) + timeline MP4 renderer
 
-### Latest Update Log (Antigravity)
+### Latest Update Log (Claude — Lane B)
 - **[Init]:** Baseline files created. Waiting for `backend/models/timeline.py` from Lane A before wiring workers.

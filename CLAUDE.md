@@ -18,18 +18,19 @@
 
 ## Mandatory Progress Logging (`PROGRESS.md`)
 8. **Auto-Update Tracker:** At the end of EVERY completed task or feature slice—before finishing your response—you MUST update `PROGRESS.md`:
-   - Check off completed items (`- [ ]` -> `- [x]`) under your assigned lane (`## Lane A` for Claude, `## Lane B` for Antigravity).
+   - Check off completed items (`- [ ]` -> `- [x]`) under the lane you worked in (`## Lane A` for frontend/contracts/API work, `## Lane B` for scheduler/workers/renderer work). Claude owns both lanes.
    - Add any newly discovered subtasks or blockers under `### In Progress / Remaining`.
    - Append a concise timestamped bullet under your `### Latest Update Log` summarizing what was built, files modified, and what remains next.
-   - **Conflict Prevention:** NEVER edit the other agent's lane section in `PROGRESS.md`.
+   - Keep each lane's checklist and log inside its own section so the two work streams stay readable.
 
 9. **Prompt Archive & Next-Step Prompts (`PROMPTS.md`):**
-   - Whenever you create, refine, or recommend follow-up prompts for subsequent slices, new features, or cross-lane handoffs, append them into `PROMPTS.md` under your designated section (`## Claude Prompts` or `## Antigravity Prompts`) with a clear title and timestamp.
-   - **Conflict Prevention:** NEVER edit or overwrite the other agent's section in `PROMPTS.md`.
+   - Whenever you create, refine, or recommend follow-up prompts for subsequent slices, new features, or cross-lane handoffs, append them into `PROMPTS.md` under the matching section (`## Claude Prompts — Lane A` or `## Claude Prompts — Lane B`) with a clear title and timestamp.
+   - Never delete or overwrite earlier prompts; append new ones.
 
-## Strict Ownership Boundaries (Anti-Conflict Rules)
-- **Claude owns:** `shared/`, `frontend/` (React + TypeScript + Tailwind + Zustand NLE UI), and `backend/api/` (FastAPI routes & WebSocket state sync).
-- **Antigravity owns:** `backend/core/gpu_scheduler.py`, `backend/workers/` (ComfyUI, Blender `bpy`, Simulation, Kokoro TTS, Whisper), and `backend/renderer/ffmpeg_compiler.py`.
+## Ownership & Lanes
+Claude owns the whole repository, organised into two lanes:
+- **Lane A (Claude):** `shared/`, `frontend/` (React + TypeScript + Tailwind + Zustand NLE UI), and `backend/api/` (FastAPI routes & WebSocket state sync).
+- **Lane B (Claude):** `backend/core/gpu_scheduler.py`, `backend/workers/` (ComfyUI, Blender `bpy`, Simulation, Kokoro TTS, Whisper), and `backend/renderer/ffmpeg_compiler.py`.
 
 ## Run Commands
 - Backend: `cd backend && uvicorn main:app --reload --port 8000`

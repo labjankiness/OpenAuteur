@@ -23,5 +23,5 @@
 ## 4. Kickoff Sequence (Dec 7/8)
 1. Run `git init && git add . && git commit -m "chore: initial OpenAuteur contract and docs"`
 2. Run **Claude** first with Prompt A to scaffold `frontend/` and `backend/models/timeline.py`, then commit
-3. Run **Antigravity** with Prompt B (and continue frontend polish with Claude in parallel)
+3. Run **Claude** with Prompt B (and continue frontend polish with Claude in parallel)
 4. Verify `PROGRESS.md` is updated after tasks
