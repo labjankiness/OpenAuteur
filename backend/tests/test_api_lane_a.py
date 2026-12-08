@@ -244,6 +244,24 @@ def test_scene_sfx_are_laid_out_one_after_another():
     assert [(c.start_sec, c.duration_sec) for c in sfx] == [(0.0, 2.0), (2.0, 2.0)]
 
 
+def test_camera_is_appended_without_a_double_full_stop():
+    plan = ProductionPlan.model_validate({
+        "plan_id": "p", "project_id": "proj_cam", "title": "t", "concept": "c",
+        "scenes": [{"id": "scene_01", "order": 1, "duration_sec": 4, "visual_prompt": "A calm forest. ",
+                    "camera": "slow dolly in", "narration": ""}],
+        "audio": {"music_prompt": ""}, "thumbnail": {"prompt": "p"},
+    })
+    assert plan_to_timeline(plan).tracks.video_main[0].prompt == "A calm forest. Camera: slow dolly in"
+
+
+def test_llm_schema_requires_narration_text():
+    from api.showrunner import LLM_PLAN_SCHEMA
+
+    scene = LLM_PLAN_SCHEMA["properties"]["scenes"]["items"]
+    assert "narration" in scene["required"]
+    assert scene["properties"]["narration"]["minLength"] > 0
+
+
 def test_finished_render_is_saved_to_the_project(client):
     plan = client.post("/api/plan/generate", json={"concept": "Saved render", "scene_count": 1,
                                                    "project_id": "proj_saved"}).json()["plan"]

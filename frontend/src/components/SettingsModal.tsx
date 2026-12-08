@@ -18,6 +18,13 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     void loadHardware(true);
   }, [loadHardware]);
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  useEffect(() => {
     if (!hardware || draft) return;
     // Show the devices actually in use when the saved ids don't exist on this machine
     // (e.g. the default "cuda:1" on a single-NVIDIA + AMD rig).

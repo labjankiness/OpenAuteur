@@ -32,7 +32,7 @@ def plan_to_timeline(plan: ProductionPlan, settings: AppSettings | None = None) 
                 type="ai_video",
                 start_sec=round(cursor, 3),
                 duration_sec=scene.duration_sec,
-                prompt=f"{scene.visual_prompt}. Camera: {scene.camera}" if scene.camera else scene.visual_prompt,
+                prompt=f"{scene.visual_prompt.rstrip().rstrip('.')}. Camera: {scene.camera}" if scene.camera else scene.visual_prompt,
                 requires_3d=scene.requires_3d,
                 requires_sim=scene.requires_sim,
                 transition_in="none" if cursor == 0 else "crossfade",

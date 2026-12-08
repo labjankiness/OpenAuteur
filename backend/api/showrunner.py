@@ -32,7 +32,7 @@ Rules:
 - Each scene is one continuous shot of 2-8 seconds with a vivid, self-contained visual_prompt
   (subject, setting, lighting, style) suitable for a text-to-video diffusion model.
 - camera describes the move (e.g. "static", "slow dolly in", "orbit left", "handheld").
-- narration is one short sentence spoken by the narrator during that scene. Write it for every scene; leave it empty only if the user asks for no voiceover.
+- narration is one short sentence spoken by the narrator during that scene. Write it for every scene.
 - Set requires_3d=true only when precise 3D camera tracking/geometry is essential.
 - Set requires_sim=true only for physics (falling objects, cloth, fluids, collisions) and explain in sim_notes.
 - sfx is a list of at most 2 sound effects for the scene (each one is slow to generate).
@@ -54,7 +54,9 @@ LLM_PLAN_SCHEMA: dict[str, Any] = {
                     "duration_sec": {"type": "number"},
                     "visual_prompt": {"type": "string"},
                     "camera": {"type": "string"},
-                    "narration": {"type": "string"},
+                    # minLength: small models skip narration when an empty string is allowed. Users who
+                    # want no voiceover clear it in the plan editor.
+                    "narration": {"type": "string", "minLength": 8},
                     "on_screen_text": {"type": ["string", "null"]},
                     "requires_3d": {"type": "boolean"},
                     "requires_sim": {"type": "boolean"},

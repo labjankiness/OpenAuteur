@@ -143,6 +143,9 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         } else {
           tl.mergeServerTimeline(serverTimeline);
         }
+        // The backend already saved the result; save the merged view too so the project isn't left
+        // "unsaved" (which made New/Open ask to discard changes after every render).
+        void useTimelineStore.getState().saveProject();
       }
       set((s) => {
         const prev = s.jobs[job_id];
