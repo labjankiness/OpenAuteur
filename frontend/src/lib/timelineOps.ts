@@ -2,12 +2,14 @@
 import {
   AI_CLIP_TYPES,
   DEFAULT_TRANSFORM,
+  MARKER_COLORS,
   SCHEMA_VERSION,
   TRACK_NAMES,
   type Clip,
   type ClipType,
   type Easing,
   type Keyframe,
+  type Marker,
   type Timeline,
   type TrackName,
   type Transform,
@@ -78,6 +80,7 @@ export function createEmptyTimeline(projectId: string = newId('proj')): Timeline
       music: emptyState(),
     },
     tracks: { overlay_text: [], b_roll: [], video_main: [], voiceover: [], sfx: [], music: [] },
+    markers: [],
     thumbnail: { prompt: '', source_path: null, status: 'planned' },
   };
 }
@@ -371,6 +374,114 @@ export function pasteClips(tl: Timeline, items: readonly ClipboardItem[], at: nu
   return { timeline: next, ids };
 }
 
+/**
+ * Shift every clip on `track` that starts at or after `at` right by `length`. A clip that straddles
+ * `at` is razored there first so its tail moves with the rest (an insert edit). Locked tracks are kept.
+ */
+function rippleTrackRight(tl: Timeline, track: TrackName, at: number, length: number, only?: (c: Clip) => boolean): Timeline {
+  if (isLocked(tl, track) || length <= 0) return tl;
+  let next = tl;
+  for (const c of tl.tracks[track]) {
+    if ((!only || only(c)) && c.start_sec < at - EPS && clipEnd(c) > at + EPS) next = splitClip(next, c.id, at).timeline;
+  }
+  const shifted = next.tracks[track].map((c) =>
+    c.start_sec >= at - EPS && (!only || only(c)) ? { ...c, start_sec: round(c.start_sec + length) } : c,
+  );
+  return withTrack(next, track, shifted);
+}
+
+/**
+ * Insert edit (Ctrl+Shift+V, "Duplicate (insert)"): paste the clipboard at `at`, first rippling the
+ * later clips on each affected track right by the inserted length (the clipboard's span), so nothing
+ * is overwritten. Clips aimed at locked tracks are skipped and locked tracks never move.
+ *
+ * With `linkCaptions`, inserting on the voiceover also shifts later captions on `overlay_text`
+ * (titles stay), like the linked ripple delete.
+ */
+export function insertClips(
+  tl: Timeline,
+  items: readonly ClipboardItem[],
+  at: number,
+  linkCaptions = false,
+): { timeline: Timeline; ids: string[] } {
+  const usable = items.filter((i) => !isLocked(tl, i.track));
+  if (usable.length === 0) return { timeline: tl, ids: [] };
+  const origin = Math.min(...usable.map((i) => i.clip.start_sec));
+  const length = round(Math.max(...usable.map((i) => clipEnd(i.clip))) - origin);
+  const t = round(Math.max(0, at));
+  const tracks = new Set(usable.map((i) => i.track));
+  let next = tl;
+  for (const track of tracks) next = rippleTrackRight(next, track, t, length);
+  if (linkCaptions && tracks.has('voiceover') && !tracks.has('overlay_text')) {
+    next = rippleTrackRight(next, 'overlay_text', t, length, (c) => c.type === 'caption');
+  }
+  return pasteClips(next, usable, t);
+}
+
+// ---------------------------------------------------------------------------- markers (contract v1.3.0)
+const markersOf = (tl: Timeline): Marker[] => tl.markers ?? [];
+const sortMarkers = (markers: Marker[]) => [...markers].sort((a, b) => a.time_sec - b.time_sec);
+
+/** Add a marker at `time` (label "Marker N", colours cycling). Returns the new timeline and its id. */
+export function addMarker(tl: Timeline, time: number, partial: Partial<Omit<Marker, 'id'>> = {}): { timeline: Timeline; id: string } {
+  const existing = markersOf(tl);
+  const marker: Marker = {
+    id: newId('marker'),
+    time_sec: round(Math.max(0, time)),
+    label: `Marker ${existing.length + 1}`,
+    color: MARKER_COLORS[existing.length % MARKER_COLORS.length],
+    ...partial,
+  };
+  marker.time_sec = round(Math.max(0, marker.time_sec));
+  return { timeline: { ...tl, markers: sortMarkers([...existing, marker]) }, id: marker.id };
+}
+
+/** Move / rename / recolour a marker (time clamped at 0, list kept sorted). No-op for unknown ids. */
+export function updateMarker(tl: Timeline, id: string, patch: Partial<Omit<Marker, 'id'>>): Timeline {
+  const markers = markersOf(tl);
+  const current = markers.find((m) => m.id === id);
+  if (!current) return tl;
+  const updated: Marker = { ...current, ...patch, id };
+  updated.time_sec = round(Math.max(0, updated.time_sec));
+  if (updated.time_sec === current.time_sec && updated.label === current.label && updated.color === current.color) return tl;
+  return { ...tl, markers: sortMarkers(markers.map((m) => (m.id === id ? updated : m))) };
+}
+
+export function deleteMarker(tl: Timeline, id: string): Timeline {
+  const markers = markersOf(tl);
+  if (!markers.some((m) => m.id === id)) return tl;
+  return { ...tl, markers: markers.filter((m) => m.id !== id) };
+}
+
+/** The nearest marker strictly after (`dir` 1) or before (`dir` -1) `time`, for [ / ] navigation. */
+export function adjacentMarker(tl: Timeline, time: number, dir: 1 | -1): Marker | null {
+  const markers = sortMarkers(markersOf(tl));
+  if (dir > 0) return markers.find((m) => m.time_sec > time + EPS) ?? null;
+  return [...markers].reverse().find((m) => m.time_sec < time - EPS) ?? null;
+}
+
+// ---------------------------------------------------------------------------- view
+/** End of the content worth showing: the last clip end or marker. */
+export function contentEnd(tl: Timeline): number {
+  return Math.max(timelineDuration(tl), ...markersOf(tl).map((m) => m.time_sec));
+}
+
+/** Zoom (px/s) that fits `duration` seconds into `viewportPx`, with a little room at the end (Shift+Z). */
+export function fitZoom(duration: number, viewportPx: number, min: number, max: number, padding = 0.05): number {
+  if (duration <= 0 || viewportPx <= 0) return Math.min(max, Math.max(min, viewportPx > 0 ? viewportPx / 30 : min));
+  return Math.min(max, Math.max(min, viewportPx / (duration * (1 + padding))));
+}
+
+/**
+ * Follow the playhead during playback: when the playhead (at lane pixel `x`) leaves the visible
+ * window [scrollLeft, scrollLeft + viewportPx - margin], page so it sits `margin` px from the left
+ * edge. Returns the new scrollLeft (unchanged while the playhead is in view).
+ */
+export function followScroll(scrollLeft: number, viewportPx: number, x: number, margin = 40): number {
+  if (x < scrollLeft || x > scrollLeft + viewportPx - margin) return Math.max(0, x - margin);
+  return scrollLeft;
+}
+
 // ---------------------------------------------------------------------------- transitions
 /** Default `transition_duration_sec` (contract v1.2.0) and its allowed range. */
 export const TRANSITION_SEC = 0.5;
@@ -426,6 +537,7 @@ export function snapCandidates(tl: Timeline, exclude: string | null | readonly s
       points.add(clipEnd(clip));
     }
   }
+  for (const m of markersOf(tl)) if (!skip.has(m.id)) points.add(m.time_sec);
   return [...points];
 }
 

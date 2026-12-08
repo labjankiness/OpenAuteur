@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { api } from '../lib/api';
 import * as ops from '../lib/timelineOps';
 import type { MediaItem } from '../types/api';
-import type { AspectRatio, Clip, Timeline, TrackName, TrackState, Transition } from '../types/timeline';
+import type { AspectRatio, Clip, Marker, Timeline, TrackName, TrackState, Transition } from '../types/timeline';
 
 /** Right-click menu on a clip: screen position, the clip, and the timeline time under the cursor. */
 export interface ClipMenuState {
@@ -37,8 +37,18 @@ interface TimelineStore {
   zoom: number;
   snap: boolean;
   safeZones: boolean;
-  /** Ripple delete on the voiceover also removes/shifts its captions. */
+  /** Ripple delete / insert on the voiceover also removes/shifts its captions. */
   linkedRipple: boolean;
+  /** During playback, page the timeline view so the playhead stays visible. */
+  followPlayhead: boolean;
+  /** Width in px of the visible lane area (kept up to date by the Timeline), for zoom-to-fit. */
+  viewportWidth: number;
+  /** One-shot request for the Timeline to scroll its lanes to `left` px (`n` makes repeats distinct). */
+  scrollRequest: { left: number; n: number } | null;
+  /** Marker whose edit popover is open. */
+  editingMarkerId: string | null;
+  /** Keyboard-shortcut sheet ("?"). */
+  shortcutsOpen: boolean;
   past: Timeline[];
   future: Timeline[];
   /** Timeline object as last saved/loaded; `timeline !== savedTimeline` means unsaved changes. */
@@ -59,6 +69,12 @@ interface TimelineStore {
   toggleSnap: () => void;
   toggleLinkedRipple: () => void;
   toggleSafeZones: () => void;
+  toggleFollowPlayhead: () => void;
+  setViewportWidth: (px: number) => void;
+  requestScroll: (left: number) => void;
+  /** Shift+Z: zoom so the whole timeline (clips and markers) fits the view, scrolled to the start. */
+  zoomToFit: () => void;
+  setShortcutsOpen: (open: boolean) => void;
   /** Select one clip, or with `additive` toggle it in the multi-selection. */
   selectClip: (id: string | null, additive?: boolean) => void;
   /** Replace the selection with `ids`, or with `additive` add them to it (box selection). */
@@ -78,6 +94,8 @@ interface TimelineStore {
   deleteSelected: (ripple?: boolean) => void;
   /** Copy the selection to just after itself (same tracks) and select the copies. */
   duplicateSelected: () => void;
+  /** Like duplicateSelected, but later clips on those tracks ripple right to make room (insert edit). */
+  duplicateSelectedInsert: () => void;
   /** Move the selection by `seconds` (Alt+arrow nudge); one undo step per call. */
   nudgeSelected: (seconds: number) => void;
   setTransitionDuration: (id: string, seconds: number, record?: boolean) => void;
@@ -89,6 +107,15 @@ interface TimelineStore {
   copySelected: () => void;
   cutSelected: () => void;
   pasteAtPlayhead: () => void;
+  /** Ctrl+Shift+V: paste at the playhead, rippling later clips on the affected tracks right. */
+  insertPasteAtPlayhead: () => void;
+  // markers (contract v1.3.0)
+  addMarkerAtPlayhead: () => void;
+  updateMarker: (id: string, patch: Partial<Omit<Marker, 'id'>>, record?: boolean) => void;
+  deleteMarker: (id: string) => void;
+  /** [ / ]: move the playhead to the previous / next marker. */
+  jumpToMarker: (dir: 1 | -1) => void;
+  editMarker: (id: string | null) => void;
   addClip: (track: TrackName, clip: Clip) => void;
   addMediaClip: (track: TrackName, item: MediaItem, start: number) => void;
   addTextClip: () => void;
@@ -134,6 +161,11 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     snap: true,
     safeZones: true,
     linkedRipple: true,
+    followPlayhead: true,
+    viewportWidth: 0,
+    scrollRequest: null,
+    editingMarkerId: null,
+    shortcutsOpen: false,
     past: [],
     future: [],
     savedTimeline: null,
@@ -151,6 +183,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
         playhead: 0,
         isPlaying: false,
         projectError: null,
+        editingMarkerId: null,
       });
     },
     saveProject: async () => {
@@ -182,6 +215,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
           playhead: 0,
           isPlaying: false,
           projectError: null,
+          editingMarkerId: null,
         });
         return true;
       } catch (e) {
@@ -203,6 +237,15 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     toggleSnap: () => set((s) => ({ snap: !s.snap })),
     toggleLinkedRipple: () => set((s) => ({ linkedRipple: !s.linkedRipple })),
     toggleSafeZones: () => set((s) => ({ safeZones: !s.safeZones })),
+    toggleFollowPlayhead: () => set((s) => ({ followPlayhead: !s.followPlayhead })),
+    setViewportWidth: (viewportWidth) => set({ viewportWidth }),
+    requestScroll: (left) => set((s) => ({ scrollRequest: { left: Math.max(0, left), n: (s.scrollRequest?.n ?? 0) + 1 } })),
+    zoomToFit: () => {
+      const { timeline, viewportWidth, setZoom, requestScroll } = get();
+      setZoom(ops.fitZoom(ops.contentEnd(timeline), viewportWidth, MIN_ZOOM, MAX_ZOOM));
+      requestScroll(0);
+    },
+    setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
     selectClip: (id, additive = false) => {
       if (!id) return set({ selectedClipId: null, selectedClipIds: [] });
       if (!additive) return set({ selectedClipId: id, selectedClipIds: [id] });
@@ -264,6 +307,15 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       commit(next);
       set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1] });
     },
+    duplicateSelectedInsert: () => {
+      const { timeline, selectedClipIds, linkedRipple } = get();
+      const span = ops.clipsSpan(timeline, selectedClipIds);
+      if (!span) return;
+      const { timeline: next, ids } = ops.insertClips(timeline, ops.copyClips(timeline, selectedClipIds), span.end, linkedRipple);
+      if (ids.length === 0) return;
+      commit(next);
+      set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1] });
+    },
     nudgeSelected: (seconds) => {
       const { timeline, selectedClipIds, selectedClipId } = get();
       if (!selectedClipIds.length) return;
@@ -302,6 +354,31 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       const end = Math.max(...ids.map((id) => ops.clipEnd(ops.findClip(next, id)!.clip)));
       set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1], playhead: end });
     },
+    insertPasteAtPlayhead: () => {
+      const { timeline, clipboard, playhead, linkedRipple } = get();
+      const { timeline: next, ids } = ops.insertClips(timeline, clipboard, playhead, linkedRipple);
+      if (ids.length === 0) return;
+      commit(next);
+      const end = Math.max(...ids.map((id) => ops.clipEnd(ops.findClip(next, id)!.clip)));
+      set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1], playhead: end });
+    },
+    addMarkerAtPlayhead: () => {
+      const { timeline, playhead } = get();
+      const fps = timeline.fps || 24;
+      // Markers sit on the frame grid, like the playhead after arrow-key stepping.
+      commit(ops.addMarker(timeline, Math.round(playhead * fps) / fps).timeline);
+    },
+    updateMarker: (id, patch, record = true) => commit(ops.updateMarker(get().timeline, id, patch), record),
+    deleteMarker: (id) => {
+      commit(ops.deleteMarker(get().timeline, id));
+      if (get().editingMarkerId === id) set({ editingMarkerId: null });
+    },
+    jumpToMarker: (dir) => {
+      const { timeline, playhead } = get();
+      const marker = ops.adjacentMarker(timeline, playhead, dir);
+      if (marker) set({ playhead: marker.time_sec });
+    },
+    editMarker: (editingMarkerId) => set({ editingMarkerId }),
     addClip: (track, clip) => {
       commit(ops.addClip(get().timeline, track, clip));
       set({ selectedClipId: clip.id, selectedClipIds: [clip.id] });

@@ -78,7 +78,7 @@ export function ClipContextMenu() {
 
   // Keep the menu on screen.
   const left = Math.min(menu.x, window.innerWidth - MENU_W - 8);
-  const top = Math.min(menu.y, window.innerHeight - 200);
+  const top = Math.min(menu.y, window.innerHeight - 230);
 
   return (
     <div
@@ -91,6 +91,7 @@ export function ClipContextMenu() {
     >
       <Item label="Split here" hint="C" disabled={!canSplit} onClick={run(() => store.splitClipAt(hit.clip.id, menu.time))} />
       <Item label={`Duplicate${plural}`} hint="Alt+drag" onClick={run(store.duplicateSelected)} />
+      <Item label={`Duplicate (insert)${plural}`} hint="ripple" onClick={run(store.duplicateSelectedInsert)} />
       <Item label={`Copy${plural}`} hint="Ctrl+C" onClick={run(store.copySelected)} />
       <div className="my-1 h-px bg-zinc-800" />
       <Item label={`Delete${plural}`} hint="Del" onClick={run(() => store.deleteSelected(false))} />

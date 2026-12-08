@@ -1,9 +1,9 @@
 /**
- * TypeScript mirror of `shared/timeline_schema.json` (v1.2.0).
+ * TypeScript mirror of `shared/timeline_schema.json` (v1.3.0).
  * Keep in lock-step with `backend/models/timeline.py` (CLAUDE.md rule 1).
  */
 
-export const SCHEMA_VERSION = '1.2.0';
+export const SCHEMA_VERSION = '1.3.0';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 export type GpuMode = 'auto' | 'single' | 'multi';
@@ -97,6 +97,17 @@ export interface Thumbnail {
   status: ClipStatus;
 }
 
+/** v1.3.0: a named point on the timeline (navigation and snapping only; the export ignores it). */
+export interface Marker {
+  id: string;
+  time_sec: number;
+  label: string;
+  /** CSS hex colour, e.g. `#f59e0b`. */
+  color: string;
+}
+
+export const MARKER_COLORS: readonly string[] = ['#f59e0b', '#ef4444', '#22c55e', '#3b82f6', '#a855f7', '#ec4899'];
+
 export interface Timeline {
   schema_version: string;
   project_id: string;
@@ -106,6 +117,8 @@ export interface Timeline {
   gpu_config: GpuConfig;
   track_state: Record<TrackName, TrackState>;
   tracks: Tracks;
+  /** v1.3.0: sorted by `time_sec`; older projects load with `[]`. */
+  markers: Marker[];
   thumbnail: Thumbnail;
 }
 

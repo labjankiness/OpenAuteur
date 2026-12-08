@@ -5,6 +5,7 @@ import { LeftPanel } from './components/left/LeftPanel';
 import { ClipInspector } from './components/right/ClipInspector';
 import { ProjectMenu } from './components/ProjectMenu';
 import { SettingsModal } from './components/SettingsModal';
+import { ShortcutSheet } from './components/ShortcutSheet';
 import { Button } from './components/ui';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePlayback } from './hooks/usePlayback';
@@ -69,6 +70,9 @@ export default function App() {
         <span className="truncate text-xs text-zinc-500">{title}</span>
         <div className="ml-auto flex items-center gap-2">
           <HardwareBadge onClick={() => setSettingsOpen(true)} />
+          <Button variant="ghost" onClick={() => useTimelineStore.getState().setShortcutsOpen(true)} title="Keyboard shortcuts (?)">
+            ?
+          </Button>
           <Button variant="ghost" onClick={() => setSettingsOpen(true)}>
             ⚙ Settings
           </Button>
@@ -92,6 +96,7 @@ export default function App() {
       </footer>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      <ShortcutSheet />
     </div>
   );
 }

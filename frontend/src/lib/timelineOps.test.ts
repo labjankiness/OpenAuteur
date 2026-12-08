@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import sharedExample from '../../../shared/timeline_schema.json';
 import type { Timeline } from '../types/timeline';
 import {
+  addMarker,
+  adjacentMarker,
+  contentEnd,
+  deleteMarker,
+  fitZoom,
+  followScroll,
+  insertClips,
+  updateMarker,
   clipsInBox,
   clipsSpan,
   duplicateClips,
@@ -348,5 +356,147 @@ describe('duplicate', () => {
     tl.track_state.music.locked = true;
     expect(duplicateClips(tl, ['m', 'a'], 0).ids).toHaveLength(1);
     expect(clipsSpan(tl, ['nope'])).toBeNull();
+  });
+});
+
+describe('insert edits', () => {
+  function track(): Timeline {
+    const tl = createEmptyTimeline();
+    tl.tracks.video_main = [
+      makeClip({ id: 'v1', type: 'media_video', start_sec: 0, duration_sec: 2 }),
+      makeClip({ id: 'v2', type: 'media_video', start_sec: 2, duration_sec: 2 }),
+      makeClip({ id: 'v3', type: 'media_video', start_sec: 4, duration_sec: 2 }),
+    ];
+    tl.tracks.music = [makeClip({ id: 'm', type: 'music', start_sec: 0, duration_sec: 10 })];
+    return tl;
+  }
+
+  it('ripples later clips on the affected track right by the inserted length', () => {
+    const tl = track();
+    const { timeline, ids } = insertClips(tl, copyClips(tl, ['v1']), 2);
+    expect(ids).toHaveLength(1);
+    expect(timeline.tracks.video_main.map((c) => [c.id, c.start_sec])).toEqual([
+      ['v1', 0],
+      [ids[0], 2],
+      ['v2', 4],
+      ['v3', 6],
+    ]);
+    expect(timeline.tracks.music).toBe(tl.tracks.music); // other tracks untouched
+  });
+
+  it('razors a clip that straddles the insert point and moves its tail', () => {
+    const { timeline, ids } = insertClips(track(), copyClips(track(), ['v1']), 3);
+    const spans = timeline.tracks.video_main.map((c) => [c.start_sec, c.duration_sec]);
+    expect(spans).toEqual([
+      [0, 2],
+      [2, 1], // head of v2
+      [3, 2], // inserted copy
+      [5, 1], // tail of v2
+      [6, 2], // v3
+    ]);
+    expect(timeline.tracks.video_main[2].id).toBe(ids[0]);
+    expect(timeline.tracks.video_main[3].source_in_sec).toBe(1);
+  });
+
+  it('uses the whole clipboard span on every affected track', () => {
+    const tl = track();
+    tl.tracks.voiceover = [makeClip({ id: 'vo', type: 'tts', start_sec: 5, duration_sec: 1 })];
+    const items = copyClips(tl, ['v1', 'v2']); // 4 s
+    items.push({ track: 'voiceover', clip: makeClip({ id: 'x', type: 'tts', start_sec: 1, duration_sec: 1 }) });
+    const { timeline } = insertClips(tl, items, 4);
+    expect(timeline.tracks.voiceover.find((c) => c.id === 'vo')!.start_sec).toBe(9);
+    expect(timeline.tracks.video_main.find((c) => c.id === 'v3')!.start_sec).toBe(8);
+  });
+
+  it('skips locked tracks entirely', () => {
+    const tl = track();
+    tl.track_state.video_main.locked = true;
+    const out = insertClips(tl, copyClips(tl, ['v1']), 2);
+    expect(out.ids).toEqual([]);
+    expect(out.timeline).toBe(tl);
+  });
+
+  it('shifts later captions with the voiceover when linked, but never titles', () => {
+    const tl = createEmptyTimeline();
+    tl.tracks.voiceover = [
+      makeClip({ id: 'vo1', type: 'tts', start_sec: 0, duration_sec: 2 }),
+      makeClip({ id: 'vo2', type: 'tts', start_sec: 2, duration_sec: 2 }),
+    ];
+    tl.tracks.overlay_text = [
+      makeClip({ id: 'cap1', type: 'caption', start_sec: 0, duration_sec: 2 }),
+      makeClip({ id: 'cap2', type: 'caption', start_sec: 2, duration_sec: 2 }),
+      makeClip({ id: 'title', type: 'text', start_sec: 3, duration_sec: 2 }),
+    ];
+    const linked = insertClips(tl, copyClips(tl, ['vo1']), 2, true).timeline;
+    expect(linked.tracks.overlay_text.map((c) => [c.id, c.start_sec])).toEqual([
+      ['cap1', 0],
+      ['title', 3],
+      ['cap2', 4],
+    ]);
+    expect(insertClips(tl, copyClips(tl, ['vo1']), 2, false).timeline.tracks.overlay_text).toBe(tl.tracks.overlay_text);
+    const locked = structuredClone(tl);
+    locked.track_state.overlay_text.locked = true;
+    expect(insertClips(locked, copyClips(locked, ['vo1']), 2, true).timeline.tracks.overlay_text).toBe(locked.tracks.overlay_text);
+  });
+});
+
+describe('markers (contract v1.3.0)', () => {
+  it('adds, renames, moves (kept sorted, clamped) and deletes markers', () => {
+    let tl = createEmptyTimeline();
+    expect(tl.markers).toEqual([]);
+    const a = addMarker(tl, 5);
+    const b = addMarker(a.timeline, 2);
+    tl = b.timeline;
+    expect(tl.markers.map((m) => [m.label, m.time_sec])).toEqual([
+      ['Marker 2', 2],
+      ['Marker 1', 5],
+    ]);
+    expect(tl.markers[0].color).not.toBe(tl.markers[1].color);
+    tl = updateMarker(tl, a.id, { label: 'Drop', time_sec: -3 });
+    expect(tl.markers.map((m) => [m.label, m.time_sec])).toEqual([
+      ['Drop', 0],
+      ['Marker 2', 2],
+    ]);
+    expect(updateMarker(tl, 'missing', { label: 'x' })).toBe(tl);
+    expect(updateMarker(tl, a.id, { label: 'Drop' })).toBe(tl);
+    tl = deleteMarker(tl, a.id);
+    expect(tl.markers.map((m) => m.id)).toEqual([b.id]);
+  });
+
+  it('copes with timelines from before v1.3.0 (no markers key)', () => {
+    const old = { ...createEmptyTimeline() } as Partial<Timeline>;
+    delete old.markers;
+    const { timeline } = addMarker(old as Timeline, 1);
+    expect(timeline.markers).toHaveLength(1);
+    expect(adjacentMarker(old as Timeline, 0, 1)).toBeNull();
+  });
+
+  it('are snap targets (excluding the dragged marker) and navigable', () => {
+    let tl = withClip();
+    const m1 = addMarker(tl, 7.5);
+    const m2 = addMarker(m1.timeline, 9);
+    tl = m2.timeline;
+    expect(snapCandidates(tl, null, 0)).toContain(7.5);
+    expect(snapCandidates(tl, [m1.id], 0)).not.toContain(7.5);
+    expect(adjacentMarker(tl, 7.5, 1)?.id).toBe(m2.id);
+    expect(adjacentMarker(tl, 7.5, -1)).toBeNull();
+    expect(adjacentMarker(tl, 10, -1)?.id).toBe(m2.id);
+    expect(contentEnd(tl)).toBe(9);
+  });
+});
+
+describe('view helpers', () => {
+  it('fits the content into the viewport, clamped to the zoom range', () => {
+    expect(fitZoom(10, 1050, 10, 400)).toBeCloseTo(100);
+    expect(fitZoom(1000, 500, 10, 400)).toBe(10);
+    expect(fitZoom(0.1, 500, 10, 400)).toBe(400);
+    expect(fitZoom(0, 600, 10, 400)).toBe(20);
+  });
+
+  it('pages the view to follow the playhead only when it leaves the window', () => {
+    expect(followScroll(0, 800, 300)).toBe(0);
+    expect(followScroll(0, 800, 790, 40)).toBe(750);
+    expect(followScroll(1000, 800, 200, 40)).toBe(160);
+    expect(followScroll(1000, 800, 20, 40)).toBe(0);
   });
 });

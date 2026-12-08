@@ -1,5 +1,5 @@
-import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { TRACK_ACCEPTS, TRACK_LABELS, clipsInBox, formatTimecode, timelineDuration } from '../../lib/timelineOps';
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { TRACK_ACCEPTS, TRACK_LABELS, clipsInBox, contentEnd, followScroll, formatTimecode } from '../../lib/timelineOps';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { MAX_ZOOM, MIN_ZOOM, useTimelineStore } from '../../store/timelineStore';
 import type { MediaItem } from '../../types/api';
@@ -8,6 +8,7 @@ import { mediaUrl } from '../../lib/api';
 import { MEDIA_DRAG_TYPE } from '../left/MediaBin';
 import { Button, ProgressBar, ToggleButton } from '../ui';
 import { ClipContextMenu } from './ClipContextMenu';
+import { MarkerLines, RulerMarkers } from './MarkerLayer';
 import { TimelineClip } from './TimelineClip';
 
 const HEADER_W = 176;
@@ -42,9 +43,11 @@ function Toolbar() {
   const zoom = useTimelineStore((s) => s.zoom);
   const snap = useTimelineStore((s) => s.snap);
   const linkedRipple = useTimelineStore((s) => s.linkedRipple);
+  const followPlayhead = useTimelineStore((s) => s.followPlayhead);
   const canUndo = useTimelineStore((s) => s.past.length > 0);
   const canRedo = useTimelineStore((s) => s.future.length > 0);
-  const { setZoom, toggleSnap, toggleLinkedRipple, splitAtPlayhead, undo, redo, addTextClip } = useTimelineStore.getState();
+  const { setZoom, toggleSnap, toggleLinkedRipple, toggleFollowPlayhead, zoomToFit, addMarkerAtPlayhead, splitAtPlayhead, undo, redo, addTextClip } =
+    useTimelineStore.getState();
   const exportJob = useShowrunnerStore((s) => (s.activeExportJobId ? s.jobs[s.activeExportJobId] : undefined));
   const exportTimeline = useShowrunnerStore((s) => s.exportTimeline);
   const exporting = exportJob?.status === 'running';
@@ -65,6 +68,9 @@ function Toolbar() {
       <Button onClick={addTextClip} title="Add a text clip at the playhead">
         + Text
       </Button>
+      <Button onClick={addMarkerAtPlayhead} title="Add a marker at the playhead (M)">
+        ◆ Marker
+      </Button>
       <ToggleButton active={snap} onClick={toggleSnap} title="Snap to clip edges & playhead (S)">
         SNAP
       </ToggleButton>
@@ -74,6 +80,9 @@ function Toolbar() {
         title="Linked ripple: Shift+Delete on voiceover clips also removes their captions and shifts later captions"
       >
         LINK CC
+      </ToggleButton>
+      <ToggleButton active={followPlayhead} onClick={toggleFollowPlayhead} title="Scroll the timeline to follow the playhead during playback">
+        FOLLOW
       </ToggleButton>
       <div className="flex items-center gap-1 text-[11px] text-zinc-400">
         <Button variant="ghost" onClick={() => setZoom(zoom / 1.25)} title="Zoom out (-)">
@@ -90,6 +99,9 @@ function Toolbar() {
         />
         <Button variant="ghost" onClick={() => setZoom(zoom * 1.25)} title="Zoom in (+)">
           +
+        </Button>
+        <Button variant="ghost" onClick={zoomToFit} title="Zoom to fit the whole timeline (Shift+Z)">
+          ⇔ Fit
         </Button>
       </div>
 
@@ -182,10 +194,36 @@ export function Timeline() {
   const timeline = useTimelineStore((s) => s.timeline);
   const zoom = useTimelineStore((s) => s.zoom);
   const playhead = useTimelineStore((s) => s.playhead);
+  const isPlaying = useTimelineStore((s) => s.isPlaying);
+  const followPlayhead = useTimelineStore((s) => s.followPlayhead);
+  const scrollRequest = useTimelineStore((s) => s.scrollRequest);
   const scrubbing = useRef(false);
+  const scroller = useRef<HTMLDivElement>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
 
-  const duration = timelineDuration(timeline);
+  // Report the visible lane width (for Shift+Z zoom-to-fit).
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const report = () => useTimelineStore.getState().setViewportWidth(Math.max(0, el.clientWidth - HEADER_W));
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // One-shot scroll requests from the store (zoom-to-fit scrolls to the start).
+  useEffect(() => {
+    if (scrollRequest && scroller.current) scroller.current.scrollLeft = scrollRequest.left;
+  }, [scrollRequest]);
+  // Page the view to keep the playhead visible while playing.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !isPlaying || !followPlayhead) return;
+    const next = followScroll(el.scrollLeft, el.clientWidth - HEADER_W, playhead * zoom);
+    if (next !== el.scrollLeft) el.scrollLeft = next;
+  }, [playhead, zoom, isPlaying, followPlayhead]);
+
+  const duration = contentEnd(timeline);
   const contentSec = Math.max(duration + TAIL_SEC, 30);
   const width = contentSec * zoom;
   const step = rulerStep(zoom);
@@ -234,7 +272,7 @@ export function Timeline() {
     <div className="flex h-full flex-col">
       <Toolbar />
       <ClipContextMenu />
-      <div className="flex min-h-0 flex-1 overflow-auto">
+      <div ref={scroller} data-timeline-scroller className="flex min-h-0 flex-1 overflow-auto">
         {/* Track headers (sticky left) */}
         <div className="sticky left-0 z-20 shrink-0 border-r border-zinc-800 bg-zinc-950" style={{ width: HEADER_W }}>
           <div
@@ -275,10 +313,12 @@ export function Timeline() {
                 {t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}` : `${t}s`}
               </div>
             ))}
+            <RulerMarkers zoom={zoom} />
           </div>
           {TRACK_NAMES.map((t) => (
             <TrackLane key={t} track={t} width={width} />
           ))}
+          <MarkerLines zoom={zoom} rulerHeight={RULER_H} />
           {marquee?.active && (
             <div
               className="pointer-events-none absolute z-20 border border-sky-300 bg-sky-400/15"
