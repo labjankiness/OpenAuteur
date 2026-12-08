@@ -133,6 +133,12 @@ or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`
 `OPENAUTEUR_MUSICGEN_MODEL` / `OPENAUTEUR_AUDIOGEN_MODEL` env vars). AudioGen has only the one public
 checkpoint (~6 GB with its text encoder), so there is no smaller default.
 
+
+**Models & VRAM groups (B10).** `model_choices` (task → catalog or `custom:` model id; any model can be picked,
+the visual GPU's VRAM only sets the recommended default), `custom_models` (Hugging Face files the user added) and
+`comfyui_dir` (where model downloads go) are described in `MODEL_CATALOG.md`, with
+the catalog itself in `model_catalog.json`.
+
 **Showrunner LLM providers.** `llm_provider` picks who drafts plans: `ollama` (local, model =
 `ollama_model`), `openai_compat` (a local OpenAI-compatible server at `openai_compat_url` — LM Studio,
 llama.cpp `llama-server`, vLLM), `anthropic`, `openai`, `gemini`, `openrouter` (cloud, by API key) or

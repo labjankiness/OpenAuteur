@@ -159,27 +159,28 @@ def generate_sfx(prompt: str, duration: float, out_path: Path, device: str, mode
 _whisper_cuda_broken = False
 
 
-def _run_whisper(device: str, fn: Any) -> Any:
+def _run_whisper(device: str, fn: Any, model: str | None = None) -> Any:
     """Run ``fn(model)`` on ``device``; if CUDA fails (e.g. "cublas64_12.dll is not found" when the CUDA 12
     runtime libraries CTranslate2 needs aren't installed), remember that and use the CPU from then on."""
     global _whisper_cuda_broken
     if device.startswith("cuda") and not _whisper_cuda_broken:
         try:
-            return fn(_whisper(device))
+            return fn(_whisper(device, model))
         except RuntimeError as exc:
             _whisper_cuda_broken = True
             log.warning("faster-whisper on %s failed (%s); using CPU", device, exc)
-    return fn(_whisper("cpu"))
+    return fn(_whisper("cpu", model))
 
 
-def _whisper(device: str) -> Any:
+def _whisper(device: str, model_name: str | None = None) -> Any:
     # CTranslate2 supports CUDA and CPU only (no MPS).
     if device.startswith("cuda"):
         dev, index = "cuda", int(device.split(":")[1]) if ":" in device else 0
         compute_type = "float16"
     else:
         dev, index, compute_type = "cpu", 0, "int8"
-    key = ("whisper", f"{WHISPER_MODEL}@{dev}:{index}")
+    name = model_name or WHISPER_MODEL
+    key = ("whisper", f"{name}@{dev}:{index}")
     with _lock:
         if key in _cache:
             return _cache[key]
@@ -187,7 +188,7 @@ def _whisper(device: str) -> Any:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WorkerUnavailable("Captions need faster-whisper: `pip install faster-whisper`.") from exc
-        model = WhisperModel(WHISPER_MODEL, device=dev, device_index=index, compute_type=compute_type)
+        model = WhisperModel(name, device=dev, device_index=index, compute_type=compute_type)
         _cache[key] = model
         return model
 
@@ -210,7 +211,7 @@ def _load_16k_mono(path: Path) -> Any:
     return mono
 
 
-def transcribe_words(audio_path: Path, device: str) -> list[Word]:
+def transcribe_words(audio_path: Path, device: str, model: str | None = None) -> list[Word]:
     # Decode ourselves: faster-whisper's PyAV decoder breaks across PyAV releases (PyAV 19 dropped
     # an argument it passes), and soundfile handles the WAVs our workers write.
     samples = _load_16k_mono(audio_path)
@@ -225,7 +226,7 @@ def transcribe_words(audio_path: Path, device: str) -> list[Word]:
                     words.append({"word": text, "start": float(w.start), "end": float(w.end)})
         return words
 
-    return _run_whisper(device, run)
+    return _run_whisper(device, run, model)
 
 
 def even_word_timings(text: str, duration: float) -> list[Word]:
@@ -277,8 +278,8 @@ def preload(kind: str, device: str, voice: str = "af_heart", model: str | None =
 
         # One pass over a second of silence also loads the VAD model that the first real call would.
         silence = np.zeros(WHISPER_SAMPLE_RATE, dtype="float32")
-        _run_whisper(device, lambda m: list(m.transcribe(silence, vad_filter=True)[0]))
-        return f"whisper:{WHISPER_MODEL}@{'cpu' if _whisper_cuda_broken else device}"
+        _run_whisper(device, lambda m: list(m.transcribe(silence, vad_filter=True)[0]), model)
+        return f"whisper:{model or WHISPER_MODEL}@{'cpu' if _whisper_cuda_broken else device}"
     if kind == "music":
         name = model or MUSICGEN_MODEL
         _audiocraft_model("music", name, device)

@@ -7,6 +7,7 @@ import type {
   GgufFiles,
   GgufStartResult,
   GgufStatus,
+  CustomModel,
   EngineStatus,
   GeneratePlanRequest,
   GeneratePlanResponse,
@@ -16,6 +17,8 @@ import type {
   McpConfig,
   McpTestResult,
   MediaItem,
+  ModelDownload,
+  ModelsResponse,
   OllamaModelsResponse,
   ProjectSummary,
   ProgressEvent,
@@ -107,6 +110,16 @@ export const api = {
     return request<EngineStatus>(`/api/status${qs ? `?${qs}` : ''}`);
   },
   hardware: (refresh = false) => request<HardwareInfo>(`/api/hardware${refresh ? '?refresh=true' : ''}`),
+  models: () => request<ModelsResponse>('/api/models'),
+  modelDownloads: () => request<ModelDownload[]>('/api/models/downloads'),
+  downloadModel: (modelId: string) => post<ModelDownload>('/api/models/download', { model_id: modelId }),
+  addCustomModel: (body: { task: string; base: string; repo: string; file: string; name?: string }) =>
+    post<{ model: CustomModel; custom_models: CustomModel[] }>('/api/models/custom', body),
+  removeCustomModel: (id: string) =>
+    request<{ custom_models: CustomModel[]; model_choices: Record<string, string> }>(`/api/models/custom/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  cancelModelDownload: (id: string) => post<ModelDownload>(`/api/models/downloads/${encodeURIComponent(id)}/cancel`, {}),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),

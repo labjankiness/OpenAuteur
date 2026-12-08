@@ -32,5 +32,8 @@
   "llm_timeout_sec": 120,
   "gguf_dir": null,
   "llama_server_path": null,
-  "llama_server_port": 8081
+  "llama_server_port": 8081,
+  "model_choices": {},
+  "comfyui_dir": null,
+  "custom_models": []
 }

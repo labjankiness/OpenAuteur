@@ -5,7 +5,7 @@ Persisted at ``backend/settings.json`` (git-ignored).
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,3 +68,11 @@ class AppSettings(BaseModel):
     llama_server_path: Optional[str] = None
     # Port OpenAuteur starts llama-server on (bound to 127.0.0.1)
     llama_server_port: int = Field(default=8081, ge=1024, le=65535)
+    # --- Hardware tiers & per-task models (Prompt B10, shared/model_catalog.json)
+    # Catalog model id per task (plan_llm, video, image, tts, captions, music, sfx, upscale); missing = tier default
+    model_choices: dict[str, str] = Field(default_factory=dict)
+    # ComfyUI install folder (holds models/); used by the model Download buttons. null = OPENAUTEUR_COMFYUI_DIR
+    comfyui_dir: Optional[str] = None
+    # Models the user added from Hugging Face: {id, task, base, repo, file, name, size_gb}. ``base`` is the catalog
+    # model whose bundled workflow loads the file (e.g. a Wan GGUF on the Wan 2.1 14B graph). Added via POST /api/models/custom.
+    custom_models: list[dict[str, Any]] = Field(default_factory=list)

@@ -1,0 +1,124 @@
+{
+ "37": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "wan2.1_t2v_14B_fp8_scaled.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "39": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "wan_2.1_vae.safetensors"
+  }
+ },
+ "48": {
+  "class_type": "ModelSamplingSD3",
+  "inputs": {
+   "shift": 8.0,
+   "model": [
+    "37",
+    0
+   ]
+  }
+ },
+ "6": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "{{PROMPT}}",
+   "clip": [
+    "38",
+    0
+   ]
+  }
+ },
+ "7": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "{{NEGATIVE}}",
+   "clip": [
+    "38",
+    0
+   ]
+  }
+ },
+ "38": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+   "type": "wan",
+   "device": "default"
+  }
+ },
+ "40": {
+  "class_type": "EmptyHunyuanLatentVideo",
+  "inputs": {
+   "width": "{{WIDTH}}",
+   "height": "{{HEIGHT}}",
+   "length": "{{LENGTH}}",
+   "batch_size": 1
+  }
+ },
+ "8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "3",
+    0
+   ],
+   "vae": [
+    "39",
+    0
+   ]
+  }
+ },
+ "50": {
+  "class_type": "CreateVideo",
+  "inputs": {
+   "images": [
+    "8",
+    0
+   ],
+   "fps": "{{FPS}}"
+  }
+ },
+ "51": {
+  "class_type": "SaveVideo",
+  "inputs": {
+   "video": [
+    "50",
+    0
+   ],
+   "filename_prefix": "{{FILENAME_PREFIX}}",
+   "format": "mp4",
+   "format.codec": "h264"
+  }
+ },
+ "3": {
+  "class_type": "KSampler",
+  "inputs": {
+   "seed": "{{SEED}}",
+   "steps": "{{STEPS}}",
+   "cfg": "{{CFG}}",
+   "sampler_name": "uni_pc",
+   "scheduler": "simple",
+   "denoise": 1.0,
+   "model": [
+    "48",
+    0
+   ],
+   "positive": [
+    "6",
+    0
+   ],
+   "negative": [
+    "7",
+    0
+   ],
+   "latent_image": [
+    "40",
+    0
+   ]
+  }
+ }
+}

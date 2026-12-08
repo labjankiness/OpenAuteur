@@ -89,7 +89,7 @@ def _ops() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "speech": lambda a: media(aw.synthesize_speech(a["text"], a["voice"], Path(a["out"]), a["device"])),
         "music": lambda a: media(aw.generate_music(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"], a.get("model"))),
         "sfx": lambda a: media(aw.generate_sfx(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"], a.get("model"))),
-        "transcribe": lambda a: aw.transcribe_words(Path(a["path"]), a["device"]),
+        "transcribe": lambda a: aw.transcribe_words(Path(a["path"]), a["device"], a.get("model")),
         "unload": unload,
     }
 

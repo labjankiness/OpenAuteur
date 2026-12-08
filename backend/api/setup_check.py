@@ -29,7 +29,10 @@ MODEL_INPUTS: dict[str, str] = {
     "clip_name2": "text_encoders",
     "clip_name3": "text_encoders",
     "lora_name": "loras",
+    "model_name": "upscale_models",
 }
+# Custom loader nodes whose files live in another listing (ComfyUI-GGUF lists .gguf files under "unet_gguf").
+CLASS_INPUT_FOLDERS: dict[str, dict[str, str]] = {"UnetLoaderGGUF": {"unet_name": "unet_gguf"}}
 # Python packages the local audio workers import (AudioCraft usually lives in its own venv, see audio_warnings).
 AUDIO_PACKAGES = ("torch", "kokoro", "faster_whisper")
 
@@ -39,24 +42,46 @@ def required_models(workflow: dict[str, Any]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for node in workflow.values():
         inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
-        for key, folder in MODEL_INPUTS.items():
+        mapping = {**MODEL_INPUTS, **CLASS_INPUT_FOLDERS.get(node.get("class_type", "") if isinstance(node, dict) else "", {})}
+        for key, folder in mapping.items():
             value = inputs.get(key)
             if isinstance(value, str) and value and "{{" not in value and (folder, value) not in found:
                 found.append((folder, value))
     return found
 
 
-def _workflows(settings: AppSettings) -> list[tuple[str, dict[str, Any]]]:
-    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW
+def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> list[tuple[str, Path, Optional[dict[str, Any]]]]:
+    """``(task, workflow file, catalog model entry)`` the renderer would load for video and image: a custom workflow
+    from Settings, else the bundled graph of the chosen model (B10) for the active video preset."""
+    from core.model_catalog import find_model, profile_for_settings, workflow_for
+    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR
 
-    out = []
-    for name, configured, default in (
-        ("video", settings.comfy_video_workflow, DEFAULT_VIDEO_WORKFLOW),
-        ("image", settings.comfy_image_workflow, DEFAULT_IMAGE_WORKFLOW),
+    profile = profile or profile_for_settings(settings)
+    preset = getattr(settings, "video_preset", "fast") or "fast"
+    out: list[tuple[str, Path, Optional[dict[str, Any]]]] = []
+    for task, configured, default, want in (
+        ("video", settings.comfy_video_workflow, DEFAULT_VIDEO_WORKFLOW, preset),
+        ("image", settings.comfy_image_workflow, DEFAULT_IMAGE_WORKFLOW, "default"),
     ):
-        path = Path(configured).expanduser() if configured else default
+        if configured:
+            out.append((task, Path(configured).expanduser(), None))
+            continue
+        model = find_model(profile["models"][task]["id"], settings)
+        name = workflow_for(model, want)[0] if model else None
+        # The fast Wan 1.3B graph templates its LoRA ({{LORA}}); the quality graph lists the base files.
+        if model and (model.get("base") or model["id"]) == "wan21_1_3b":
+            name = model["workflows"]["quality"]
+        out.append((task, WORKFLOW_DIR / name if name else default, model))
+    return out
+
+
+def _workflows(settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> list[tuple[str, dict[str, Any]]]:
+    out = []
+    from core.model_catalog import apply_replacements
+
+    for name, path, model in chosen_workflow_paths(settings, profile):
         try:
-            out.append((name, json.loads(path.read_text(encoding="utf-8"))))
+            out.append((name, apply_replacements(json.loads(path.read_text(encoding="utf-8")), model)))
         except (OSError, json.JSONDecodeError) as exc:
             log.warning("Setup check could not read the %s workflow %s: %s", name, path, exc)
     return out
@@ -66,8 +91,27 @@ def _basename(name: str) -> str:
     return PurePosixPath(name.replace("\\", "/")).name
 
 
-async def comfyui_missing_models(settings: AppSettings, client: httpx.AsyncClient) -> dict[str, Any]:
-    needed = [(wf, folder, file) for wf, data in _workflows(settings) for folder, file in required_models(data)]
+def catalog_file(folder: str, file: str, settings: Optional[AppSettings] = None) -> Optional[dict[str, Any]]:
+    """Catalog download info (url, size, the model it belongs to) for a ComfyUI model file, if listed.
+    User-added models come first so their file points at their own entry."""
+    from core.model_catalog import catalog_for, load_catalog
+
+    models = catalog_for(settings)["models"] if settings is not None else load_catalog()["models"]
+    for model in sorted(models, key=lambda m: not m.get("custom")):
+        for entry in model.get("files", []):
+            if entry["file"] == file and folder in (entry["folder"], entry.get("check_folder"), _alias(entry["folder"])):
+                return {"model_id": model["id"], "url": entry.get("url"), "size_gb": entry.get("size_gb")}
+    return None
+
+
+def _alias(folder: str) -> str:
+    """ComfyUI serves models/unet under diffusion_models too."""
+    return "diffusion_models" if folder == "unet" else folder
+
+
+async def comfyui_missing_models(settings: AppSettings, client: httpx.AsyncClient,
+                                 profile: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    needed = [(wf, folder, file) for wf, data in _workflows(settings, profile) for folder, file in required_models(data)]
     listings: dict[str, set[str]] = {}
     try:
         for folder in sorted({folder for _, folder, _ in needed}):
@@ -79,7 +123,7 @@ async def comfyui_missing_models(settings: AppSettings, client: httpx.AsyncClien
     except (httpx.HTTPError, ValueError) as exc:
         return {"checked": False, "missing": [], "error": type(exc).__name__}
     missing = [
-        {"workflow": wf, "folder": folder, "file": file}
+        {"workflow": wf, "folder": folder, "file": file, **(catalog_file(folder, file, settings) or {})}
         for wf, folder, file in needed
         if _basename(file) not in listings.get(folder, set())
     ]

@@ -87,6 +87,22 @@ export interface AppSettings {
   llama_server_path?: string | null;
   /** A11: port OpenAuteur starts llama-server on (127.0.0.1). */
   llama_server_port?: number;
+  /** Catalog model id per task (video, image, tts, captions, …); missing = the tier's default. */
+  model_choices?: Record<string, string>;
+  /** ComfyUI install folder (its models/ subfolder receives downloads); null = OPENAUTEUR_COMFYUI_DIR. */
+  comfyui_dir?: string | null;
+  /** Models added from Hugging Face, each run on a bundled base model's workflow (B10). */
+  custom_models?: CustomModel[];
+}
+
+export interface CustomModel {
+  id: string;
+  task: 'video' | 'image';
+  base: string;
+  repo: string;
+  file: string;
+  name: string;
+  size_gb: number;
 }
 
 export type AiProviderKind = 'local' | 'cloud' | 'cli';
@@ -228,6 +244,108 @@ export interface MissingModel {
   /** ComfyUI models folder, e.g. "diffusion_models", "vae", "text_encoders", "checkpoints". */
   folder: string;
   file: string;
+  /** B10: the catalog model this file belongs to (Settings → Models can download it). */
+  model_id?: string;
+  url?: string;
+  size_gb?: number;
+}
+
+// ---------------------------------------------------------------------------- B10: model catalog & tiers
+export type ModelTask = 'plan_llm' | 'video' | 'image' | 'tts' | 'captions' | 'music' | 'sfx' | 'upscale';
+
+export interface CatalogFile {
+  folder: string;
+  file: string;
+  size_gb: number;
+  url?: string;
+  /** Only needed for this video preset (e.g. the fast LoRA). */
+  preset?: string;
+}
+
+export interface CatalogModel {
+  id: string;
+  task: ModelTask;
+  name: string;
+  engine: string;
+  engine_model?: string;
+  /** false = listed for reference, not wired into a worker yet. */
+  supported: boolean;
+  verified?: boolean;
+  min_vram_gb: number;
+  quality: number;
+  speed: number;
+  size_gb: number;
+  license: { name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string };
+  /** VRAM group (tier id) the model is listed under, from its min_vram_gb. */
+  vram_group: string;
+  /** macOS note (nothing is tested on Mac yet). */
+  mac?: string;
+  /** User-added Hugging Face model and the bundled model whose workflow runs it. */
+  custom?: boolean;
+  base?: string;
+  source: string;
+  download?: 'ollama' | 'on_first_use' | 'none';
+  files?: CatalogFile[];
+  requires_nodes?: { class_type: string; package: string; url: string }[];
+  notes?: string;
+  /** Status from the running ComfyUI / Ollama; null = can't tell (not running, or downloads on first use). */
+  installed: boolean | null;
+  missing_files: (CatalogFile & { optional: boolean })[];
+  missing_nodes: { class_type: string; package: string; url: string }[];
+}
+
+export interface HardwareTier {
+  id: string;
+  label: string;
+  /** Short group heading, e.g. "≤ 6 GB". */
+  heading: string;
+  min_vram_gb: number;
+  max_vram_gb: number | null;
+  defaults: Record<ModelTask, string>;
+  video_resolution: string;
+  comfyui_flags: string[];
+  notes: string;
+}
+
+export interface HardwareProfile {
+  visual_device: string;
+  vram_gb: number | null;
+  /** VRAM group recommended for this GPU (supplies the defaults; nothing is restricted). */
+  tier: string;
+  models: Record<ModelTask, { id: string | null; source: 'choice' | 'tier' }>;
+  video_resolution: string | null;
+  comfyui_flags: string[];
+  warnings: string[];
+}
+
+export interface ModelDownload {
+  id: string;
+  model_id: string;
+  name: string;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  error: string | null;
+  bytes_total: number;
+  bytes_done: number;
+  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number }[];
+}
+
+export interface ModelsResponse {
+  catalog_version: string;
+  checked: string;
+  tasks: Record<ModelTask, { label: string; engine_hint: string }>;
+  tiers: HardwareTier[];
+  models: CatalogModel[];
+  profile: HardwareProfile;
+  comfyui: {
+    reachable: boolean;
+    argv: string[] | null;
+    recommended_flags: string[];
+    missing_flags: string[] | null;
+    models_dir: string | null;
+  };
+  downloads: ModelDownload[];
+  /** Bundled models a Hugging Face file can be added on top of. */
+  custom_bases: { id: string; task: 'video' | 'image'; name: string; main_file: string; accepts: string[] }[];
 }
 
 /** First-run checks (`GET /api/status?setup=true` → `setup`). */
