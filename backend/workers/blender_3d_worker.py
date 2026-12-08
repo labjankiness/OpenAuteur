@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import subprocess
+import threading
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -97,14 +98,20 @@ def render_passes(
     out_dir: Path,
     blender_configured: Optional[str] = None,
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
+    cancel: Optional[threading.Event] = None,
 ) -> Path:
-    """Render ``depth_####.png`` / ``normal_####.png`` into ``out_dir`` and return it."""
+    """Render ``depth_####.png`` / ``normal_####.png`` into ``out_dir`` and return it.
+
+    Setting ``cancel`` kills Blender (raises :class:`core.proc.ProcessCancelled`).
+    """
+    from core.proc import run_process
+
     blender = blender_path_or_raise(blender_configured)
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = build_command(blender, out_dir, kind, duration_sec, aspect_ratio, prompt, clip_id)
     log.info("Blender %s pass for %s", kind, clip_id)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False)
+        proc = run_process(cmd, timeout=timeout_sec, cancel=cancel)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"Blender timed out after {timeout_sec}s") from exc
     if proc.returncode != 0 or not any(out_dir.glob("depth_*.png")):

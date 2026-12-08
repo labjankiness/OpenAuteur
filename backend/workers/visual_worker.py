@@ -111,6 +111,18 @@ class ComfyUIClient:
             raise RuntimeError(f"ComfyUI rejected the workflow ({res.status_code}): {res.text[:500]}")
         return res.json()["prompt_id"]
 
+    async def cancel(self, prompt_id: str) -> None:
+        """Stop one prompt: drop it from the queue if pending, interrupt it if it is running.
+
+        ``/interrupt`` takes a ``prompt_id`` on current ComfyUI so other users' prompts keep running.
+        Best effort: errors are logged, never raised (this runs while a job is being cancelled).
+        """
+        for path, body in (("/queue", {"delete": [prompt_id]}), ("/interrupt", {"prompt_id": prompt_id})):
+            try:
+                await self._client.post(f"{self.base_url}{path}", json=body, timeout=5.0)
+            except httpx.HTTPError as exc:
+                log.warning("ComfyUI %s for %s failed: %s", path, prompt_id, exc)
+
     async def wait(self, prompt_id: str, timeout_sec: float = 3600, poll_sec: float = 1.0) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_sec
@@ -168,7 +180,12 @@ async def _run_workflow(
         if condition_image is not None and "{{CONDITION_IMAGE}}" in json.dumps(workflow):
             values = {**values, "CONDITION_IMAGE": await comfy.upload_image(condition_image)}
         prompt_id = await comfy.queue(fill_workflow(workflow, values))
-        outputs = await comfy.wait(prompt_id)
+        try:
+            outputs = await comfy.wait(prompt_id)
+        except asyncio.CancelledError:
+            # The job was cancelled: stop the GPU work instead of letting ComfyUI finish it.
+            await comfy.cancel(prompt_id)
+            raise
         files = output_files(outputs)
         if not files:
             raise RuntimeError("ComfyUI finished without saving any output (needs a Save* node).")

@@ -4,11 +4,13 @@
   ``h264_vaapi`` / ``h264_videotoolbox``), verified with a test encode, else ``libx264``.
 * Video: black canvas, then ``video_main`` -> ``b_roll`` overlays (fit + transform, keyframed x/y/rotation,
   ``source_in_sec`` trims, freeze-frame padding), transitions (``crossfade`` holds the previous clip
-  and alpha-fades the next in, ``fade_black`` / ``dip_white`` colour fades, ``wipe_left`` slides in from the
-  right), then burned-in ``overlay_text`` captions via ``drawtext`` (text passed through files, so no escaping).
+  and alpha-fades the next in, ``fade_black`` / ``dip_white`` colour fades, ``wipe_left`` reveals the clip
+  from the right edge with a ``geq`` alpha mask), then burned-in ``overlay_text`` captions via ``drawtext``
+  (text passed through files, so no escaping; titles with a transition fade in).
 * Audio: per-clip trim/gain/delay; music beds loop; music is side-chain ducked under the voiceover.
 * ``track_state``: muted tracks are skipped; if any track is solo, only soloed tracks render.
-* Keyframed *scale* uses the first keyframe's value (static); x/y/rotation animate.
+* Keyframes animate x/y/rotation and scale. Animated scale re-scales every frame (``scale ... eval=frame``)
+  and pads into a fixed transparent box sized for the largest scale, so later filters see a constant size.
 
 The filter graph is written to a script file (``-/filter_complex``, or ``-filter_complex_script`` before
 FFmpeg 7.1) to avoid Windows command-line limits, and ffmpeg runs with an argument list (no shell).
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import platform
 import re
 import shutil
@@ -29,6 +32,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from core import paths
 from core.binaries import filter_script_flag, resolve_ffmpeg, resolve_ffprobe, select_working_encoder
+from core.proc import kill_process
 from models.settings import AppSettings
 from models.timeline import Clip, Keyframe, Timeline
 from workers.base import has_audio_stream
@@ -92,6 +96,11 @@ _EASE = {
     "ease_out": "(1-(1-({u}))*(1-({u})))",
     "ease_in_out": "if(lt({u},0.5),2*({u})*({u}),1-pow(-2*({u})+2,2)/2)",
 }
+
+
+def _even(value: float) -> int:
+    """Round up to an even pixel size (yuv420p and most encoders need even dimensions)."""
+    return max(2, int(math.ceil(value / 2.0)) * 2)
 
 
 def keyframe_expr(keyframes: list[Keyframe], attr: str, static: float, time_var: str) -> str:
@@ -191,7 +200,10 @@ def build_ffmpeg_command(
                 i = add_input(["-ss", _num(clip.source_in_sec), "-t", _num(length), "-i", str(src)])
 
             kfs = clip.keyframes
-            scale = kfs[0].scale if kfs else clip.transform.scale
+            scales = [k.scale for k in kfs] if kfs else [clip.transform.scale]
+            animated_scale = len(set(scales)) > 1
+            # Static scale is baked into the fit; animated scale fits at 1.0 and scales per frame below.
+            scale = 1.0 if animated_scale else scales[0]
             fit_w, fit_h = max(2, round(width * scale)), max(2, round(height * scale))
             if clip.type in ("ai_video", "ai_image"):
                 # Generators output near-but-not-exact aspect ratios (Wan: 832x480 for 16:9), so
@@ -199,7 +211,18 @@ def build_ffmpeg_command(
                 sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=increase", f"crop={fit_w}:{fit_h}"]
             else:  # imported media keeps its full picture
                 sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=decrease"]
-            chain = [f"[{i}:v]fps={fps}", *sizing, "format=rgba"]
+            chain = [f"[{i}:v]fps={fps}", *sizing]
+            if animated_scale:
+                s_expr = keyframe_expr(kfs, "scale", clip.transform.scale, "t")
+                max_s = max(scales)
+                pad_w, pad_h = _even(fit_w * max_s), _even(fit_h * max_s)
+                chain += [
+                    f"scale=w='max(2,trunc(iw*({s_expr})/2)*2)':h='max(2,trunc(ih*({s_expr})/2)*2)':eval=frame",
+                    "format=rgba",
+                    f"pad=w={pad_w}:h={pad_h}:x='(ow-iw)/2':y='(oh-ih)/2':color=black@0:eval=frame",
+                ]
+            else:
+                chain.append("format=rgba")
             max_angle = max((abs(k.rotation) for k in kfs), default=0.0) if kfs else abs(clip.transform.rotation)
             if max_angle:
                 angle = keyframe_expr(kfs, "rotation", clip.transform.rotation, "t")
@@ -208,7 +231,14 @@ def build_ffmpeg_command(
             chain.append(f"tpad=stop_mode=clone:stop_duration={_num(length)}")
             chain.append(f"trim=duration={_num(length)}")
             tr = clip.transition_in
-            if tr == "crossfade":
+            if tr == "wipe_left":
+                # Reveal from the right edge: pixels left of the moving edge are transparent.
+                edge = f"W*(1-T/{_num(TRANSITION_SEC)})"
+                chain.append(
+                    f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gte(X,{edge}),alpha(X,Y),0)'"
+                    f":enable='lt(t,{_num(TRANSITION_SEC)})'"
+                )
+            elif tr == "crossfade":
                 chain.append(f"fade=t=in:st=0:d={_num(TRANSITION_SEC)}:alpha=1")
             elif tr == "fade_black":
                 chain.append(f"fade=t=in:st=0:d={_num(TRANSITION_SEC)}:color=black")
@@ -222,8 +252,6 @@ def build_ffmpeg_command(
             x = keyframe_expr(kfs, "x", clip.transform.x, local)
             y = keyframe_expr(kfs, "y", clip.transform.y, local)
             x_expr = f"(W-w)/2+({x})"
-            if tr == "wipe_left":
-                x_expr += f"+W*max(0,1-{local}/{_num(TRANSITION_SEC)})"
             y_expr = f"(H-h)/2+({y})"
             enable = f"between(t,{_num(clip.start_sec)},{_num(clip.start_sec + length)})"
             out = f"base{layer + 1}"
@@ -397,7 +425,11 @@ async def compile_timeline(
                         "message": f"{len(plan.missing_media)} clip(s) have no media yet and render as black/silence"})
         await emit({"stage": "export", "status": "running", "progress": 0.02,
                     "message": f"Encoding {plan.duration_sec:.1f}s with {encoder}"})
-        await _run_ffmpeg(plan.args, plan.duration_sec, emit)
+        try:
+            await _run_ffmpeg(plan.args, plan.duration_sec, emit)
+        except asyncio.CancelledError:
+            output_path.unlink(missing_ok=True)  # don't leave a truncated MP4 behind
+            raise
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     return output_path
@@ -417,9 +449,13 @@ async def _run_ffmpeg(args: list[str], duration: float, emit: Emit) -> None:
                 loop,
             )
 
+    err = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
+    # Started here rather than in the reader thread so a job cancellation can kill it.
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", errors="replace")
+
     def worker() -> tuple[int, str]:
-        with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err:
-            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", errors="replace")
+        # Owns `err`: on cancellation the process is killed, stdout hits EOF and this still cleans up.
+        try:
             assert proc.stdout is not None
             for line in proc.stdout:
                 key, _, value = line.strip().partition("=")
@@ -428,13 +464,18 @@ async def _run_ffmpeg(args: list[str], duration: float, emit: Emit) -> None:
             code = proc.wait()
             err.seek(0)
             lines = err.read().splitlines()
-            # Encoder statistics drown the real error; prefer lines that report a problem.
-            keys = ("error", "invalid", "stray", "no such", "unable", "failed", "not found")
-            problems = [ln for ln in lines if any(k in ln.lower() for k in keys)]
-            tail = "\n".join((problems or lines)[-20:])
-        return code, tail
+        finally:
+            err.close()
+        # Encoder statistics drown the real error; prefer lines that report a problem.
+        keys = ("error", "invalid", "stray", "no such", "unable", "failed", "not found")
+        problems = [ln for ln in lines if any(k in ln.lower() for k in keys)]
+        return code, "\n".join((problems or lines)[-20:])
 
-    code, tail = await asyncio.to_thread(worker)
+    try:
+        code, tail = await asyncio.to_thread(worker)
+    except asyncio.CancelledError:
+        kill_process(proc)
+        raise
     if code != 0:
         raise RuntimeError(f"ffmpeg exited with {code}:\n{tail}")
 

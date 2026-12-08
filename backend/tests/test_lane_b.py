@@ -409,3 +409,136 @@ def test_ai_clips_fill_frame_media_clips_fit(tmp_path):
     g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
     assert "force_original_aspect_ratio=decrease" in g  # v1 imported media fits
     assert "force_original_aspect_ratio=increase,crop=1920:1080" in g  # v2 AI clip fills
+
+
+# --------------------------------------------------------------------------- B2: animated scale, wipe, cancellation
+def test_animated_scale_scales_per_frame_into_fixed_pad(tmp_path):
+    tl = _media_timeline(tmp_path)
+    v1 = tl.find_clip("v1")[1]
+    v1.keyframes = [Keyframe(time_sec=0, scale=0.5), Keyframe(time_sec=4, scale=1.5)]
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    v1_chain = next(line for line in g.splitlines() if line.startswith("[0:v]"))
+    assert "scale=w='max(2,trunc(iw*(" in v1_chain and ":eval=frame" in v1_chain
+    assert "pad=w=2880:h=1620" in v1_chain  # 1920x1080 fit box * max scale 1.5
+
+
+def test_static_scale_has_no_per_frame_scaling(tmp_path):
+    tl = _media_timeline(tmp_path)
+    tl.find_clip("v1")[1].keyframes = []
+    tl.find_clip("v1")[1].transform.scale = 0.5
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    v1_chain = next(line for line in g.splitlines() if line.startswith("[0:v]"))
+    assert "scale=w=960:h=540" in v1_chain and ",pad=" not in v1_chain and "eval=frame" not in v1_chain
+
+
+def test_wipe_left_is_a_mask_not_a_slide(tmp_path):
+    tl = _media_timeline(tmp_path)
+    tl.find_clip("v2")[1].transition_in = "wipe_left"
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    assert "a='if(gte(X,W*(1-T/0.5)),alpha(X,Y),0)':enable='lt(t,0.5)'" in g
+    assert "+W*max(0," not in g  # the old slide-in offset is gone
+
+
+def test_run_process_kills_on_cancel_and_timeout():
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    from core.proc import ProcessCancelled, run_process
+
+    sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+    cancel = threading.Event()
+    threading.Timer(0.3, cancel.set).start()
+    started = time.monotonic()
+    with pytest.raises(ProcessCancelled):
+        run_process(sleeper, cancel=cancel)
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_process(sleeper, timeout=0.3)
+    assert time.monotonic() - started < 10
+    done = run_process([sys.executable, "-c", "print('hi')"])
+    assert done.returncode == 0 and done.stdout.strip() == "hi"
+
+
+def test_to_thread_cancellable_sets_the_event():
+    import threading
+
+    from core.proc import to_thread_cancellable
+
+    seen: dict[str, threading.Event] = {}
+
+    def blocking(*, cancel: threading.Event) -> str:
+        seen["event"] = cancel
+        cancel.wait(10)
+        return "stopped"
+
+    async def main() -> None:
+        task = asyncio.create_task(to_thread_cancellable(blocking))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert seen["event"].is_set()
+
+
+def test_cancelled_export_kills_ffmpeg(monkeypatch):
+    import subprocess
+    import sys
+
+    procs: list[subprocess.Popen] = []
+    real_popen = subprocess.Popen
+
+    def capture(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        procs.append(proc)
+        return proc
+
+    monkeypatch.setattr(ffmpeg_compiler.subprocess, "Popen", capture)
+
+    async def emit(_event):
+        return None
+
+    async def main() -> None:
+        task = asyncio.create_task(
+            ffmpeg_compiler._run_ffmpeg([sys.executable, "-c", "import time; time.sleep(30)"], 10.0, emit)
+        )
+        await asyncio.sleep(0.5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert procs and procs[0].poll() is not None  # child is dead, not left running
+
+
+def test_cancelled_comfyui_job_is_dequeued_and_interrupted(tmp_path):
+    calls: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/system_stats":
+            return httpx.Response(200, json={})
+        if path == "/prompt":
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if path.startswith("/history/"):
+            return httpx.Response(200, json={})  # still running
+        if path in ("/queue", "/interrupt"):
+            calls.append((path, json.loads(request.content)))
+            return httpx.Response(200, json={})
+        return httpx.Response(404)
+
+    async def main() -> None:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        task = asyncio.create_task(
+            visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy", client=client, seed=1)
+        )
+        await asyncio.sleep(0.3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert ("/queue", {"delete": ["p1"]}) in calls
+    assert ("/interrupt", {"prompt_id": "p1"}) in calls

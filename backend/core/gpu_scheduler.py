@@ -25,7 +25,6 @@ import gc
 import logging
 import os
 import platform
-import subprocess
 import sys
 import uuid
 from dataclasses import dataclass, field
@@ -279,7 +278,9 @@ class LocalWorkers:
         from workers import blender_3d_worker
 
         out = ctx.out_dir / f"{clip.id}_{kind}_passes_{uuid.uuid4().hex[:6]}"
-        return await asyncio.to_thread(
+        from core.proc import to_thread_cancellable
+
+        return await to_thread_cancellable(
             blender_3d_worker.render_passes,
             clip.id,
             clip.prompt,
@@ -345,7 +346,9 @@ class MockWorkers:
             return None
         out.parent.mkdir(parents=True, exist_ok=True)
         cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *args, str(out)]
-        proc = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=120, check=False)
+        from core.proc import run_process, to_thread_cancellable
+
+        proc = await to_thread_cancellable(run_process, cmd, timeout=120)
         if proc.returncode != 0:
             log.warning("Mock placeholder failed: %s", proc.stderr[-300:])
             return None
