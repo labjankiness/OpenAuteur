@@ -1,5 +1,6 @@
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { Button, Field, NumberInput, inputClass } from '../ui';
+import { PolishButton, SOURCE_LABEL } from './PolishButton';
 
 /** Human-in-the-Loop gate: nothing renders until the user clicks "Approve & Render". */
 export function PlanApprovalCard() {
@@ -15,7 +16,7 @@ export function PlanApprovalCard() {
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">Production Plan</span>
         <span className={`rounded px-1.5 py-0.5 text-[10px] ${plan.source === 'mock' ? 'bg-amber-800' : 'bg-emerald-800'}`}>
-          {plan.source === 'mock' ? 'template' : 'ollama'} · {total.toFixed(1)}s
+          {SOURCE_LABEL[plan.source] ?? plan.source} · {total.toFixed(1)}s
         </span>
       </div>
 
@@ -27,7 +28,14 @@ export function PlanApprovalCard() {
         {plan.scenes.map((scene) => (
           <div key={scene.id} className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
             <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400">
-              <span className="font-semibold text-zinc-200">Scene {scene.order}</span>
+              <span className="font-semibold text-zinc-200">
+                Scene {scene.order}{' '}
+                <PolishButton
+                  value={scene.visual_prompt}
+                  context={plan.concept}
+                  onPolished={(p) => updateScene(scene.id, { visual_prompt: p })}
+                />
+              </span>
               <div className="flex items-center gap-2">
                 <div className="w-16">
                   <NumberInput

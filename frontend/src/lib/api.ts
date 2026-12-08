@@ -1,4 +1,6 @@
 import type {
+  AiProvidersResponse,
+  AiTestResult,
   AppSettings,
   ApproveResponse,
   EngineStatus,
@@ -8,6 +10,7 @@ import type {
   JobStarted,
   JobSummary,
   MediaItem,
+  OllamaModelsResponse,
   ProjectSummary,
   ProgressEvent,
 } from '../types/api';
@@ -52,6 +55,21 @@ export const api = {
   hardware: (refresh = false) => request<HardwareInfo>(`/api/hardware${refresh ? '?refresh=true' : ''}`),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
+  aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),
+  /** Sends the key once; the backend stores it in the OS keychain and returns only set/last4. */
+  saveAiKey: (id: string, key: string) =>
+    request<{ set: boolean; last4: string | null }>(`/api/ai/providers/${encodeURIComponent(id)}/key`, {
+      method: 'PUT',
+      body: JSON.stringify({ key }),
+    }),
+  deleteAiKey: (id: string) =>
+    request<{ set: boolean; last4: string | null }>(`/api/ai/providers/${encodeURIComponent(id)}/key`, { method: 'DELETE' }),
+  testAiProvider: (id: string, settings?: AppSettings) =>
+    post<AiTestResult>(`/api/ai/providers/${encodeURIComponent(id)}/test`, { settings: settings ?? null }),
+  ollamaModels: (url?: string) =>
+    request<OllamaModelsResponse>(`/api/ai/ollama/models${url ? `?url=${encodeURIComponent(url)}` : ''}`),
+  polishPrompt: (prompt: string, context?: string) =>
+    post<{ prompt: string; source: string; model: string | null }>('/api/prompt/polish', { prompt, context }),
   generatePlan: (req: GeneratePlanRequest) => post<GeneratePlanResponse>('/api/plan/generate', req),
   approvePlan: (plan: ProductionPlan) => post<ApproveResponse>('/api/plan/approve', { plan }),
   regenerateClip: (timeline: Timeline, clipId: string, prompt?: string) =>

@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from .timeline import AspectRatio
 
 PlanStatus = Literal["draft", "approved", "rendering", "complete", "failed"]
-PlanSource = Literal["ollama", "mock"]
+# Which Showrunner provider drafted the plan (backend/providers/llm*.py); "mock" = template plan
+PlanSource = Literal["ollama", "openai_compat", "anthropic", "openai", "gemini", "openrouter", "codex_cli", "mock"]
 
 
 class _Model(BaseModel):

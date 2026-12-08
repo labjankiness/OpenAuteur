@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .timeline import GpuMode
 
@@ -36,3 +36,15 @@ class AppSettings(BaseModel):
     # AudioCraft checkpoints (Hugging Face id or local folder); null = facebook/musicgen-small / facebook/audiogen-medium
     musicgen_model: Optional[str] = None
     audiogen_model: Optional[str] = None
+    # --- Showrunner LLM providers (backend/providers/llm.py). API keys live in the OS keychain, never here.
+    # Provider for plan drafting: ollama | openai_compat | anthropic | openai | gemini | openrouter | codex_cli
+    llm_provider: str = "ollama"
+    # Provider for prompt polishing; null = same as llm_provider
+    llm_polish_provider: Optional[str] = None
+    # Tried in order when the chosen provider fails; the template plan comes last (if allowed)
+    llm_fallbacks: list[str] = Field(default_factory=lambda: ["ollama"])
+    # Model per provider id (ollama uses ollama_model); missing = the provider's default
+    llm_models: dict[str, str] = Field(default_factory=dict)
+    # Base URL of a local OpenAI-compatible server (LM Studio, llama.cpp llama-server, vLLM)
+    openai_compat_url: str = "http://127.0.0.1:1234/v1"
+    llm_timeout_sec: float = Field(default=120.0, gt=0, le=900)

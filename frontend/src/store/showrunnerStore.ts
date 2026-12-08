@@ -230,7 +230,8 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         if (currentProject() !== timeline.project_id) return; // switched projects while drafting
         set({ draftPlan: res.plan });
         const summary = `Drafted “${res.plan.title}” — ${res.plan.scenes.length} ${res.plan.scenes.length === 1 ? 'scene' : 'scenes'}. Review and edit the plan below, then approve to render.`;
-        pushMessage(msg('assistant', res.source === 'mock' ? `${summary}\n(Template plan: ${res.warning ?? 'Ollama unavailable'})` : summary));
+        const note = res.source === 'mock' ? `Template plan: ${res.warning ?? 'no AI provider answered'}` : res.warning;
+        pushMessage(msg('assistant', note ? `${summary}\n(${note})` : summary));
       } catch (e) {
         pushMessage(msg('system', `Plan generation failed: ${errorText(e)}`));
       } finally {

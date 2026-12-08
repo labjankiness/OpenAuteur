@@ -2,7 +2,16 @@
 import type { AspectRatio } from './timeline';
 
 export type PlanStatus = 'draft' | 'approved' | 'rendering' | 'complete' | 'failed';
-export type PlanSource = 'ollama' | 'mock';
+/** Which Showrunner provider drafted the plan; `mock` = template plan. */
+export type PlanSource =
+  | 'ollama'
+  | 'openai_compat'
+  | 'anthropic'
+  | 'openai'
+  | 'gemini'
+  | 'openrouter'
+  | 'codex_cli'
+  | 'mock';
 
 export interface Scene {
   id: string;

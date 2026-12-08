@@ -1,8 +1,11 @@
-"""Showrunner LLM: ``POST /api/plan/generate``.
+"""Showrunner LLM: ``POST /api/plan/generate`` and ``POST /api/prompt/polish``.
 
-Calls local Ollama with a JSON-schema constrained ``format`` and returns a *draft*
-``ProductionPlan``. This endpoint NEVER schedules rendering (CLAUDE.md rule 2) —
-the user must edit/approve the plan via ``POST /api/plan/approve``.
+Asks the chosen LLM provider (``backend/providers/llm.py``: local Ollama by default, or an
+OpenAI-compatible local server, a cloud API or the user's signed-in Codex CLI) for JSON that
+matches ``LLM_PLAN_SCHEMA`` and returns a *draft* ``ProductionPlan``. An invalid answer is
+retried once, then the next provider in ``settings.llm_fallbacks`` is tried, then the
+template plan. This endpoint NEVER schedules rendering (CLAUDE.md rule 2) — the user must
+edit/approve the plan via ``POST /api/plan/approve``.
 """
 
 from __future__ import annotations
@@ -10,14 +13,15 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
-from models.plan import ProductionPlan
+from models.plan import PlanSource, ProductionPlan
 from models.timeline import AspectRatio
+from providers import llm as llm_providers
 
 from . import scheduler_bridge
 from .settings_store import load_settings
@@ -97,16 +101,18 @@ class GeneratePlanRequest(BaseModel):
 
 class GeneratePlanResponse(BaseModel):
     plan: ProductionPlan
-    source: Literal["ollama", "mock"]
+    source: PlanSource
     model: Optional[str] = None
     warning: Optional[str] = None
+    # Provider ids tried before the one that answered, with why each failed
+    attempts: list[dict[str, str]] = Field(default_factory=list)
 
 
 def _new_plan_id() -> str:
     return f"plan_{uuid.uuid4().hex[:8]}"
 
 
-def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: Literal["ollama", "mock"]) -> ProductionPlan:
+def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSource) -> ProductionPlan:
     """Fill server-owned fields (ids, ordering, status) and validate."""
     scenes = []
     for index, scene in enumerate(raw.get("scenes") or [], start=1):
@@ -172,22 +178,51 @@ def _user_prompt(req: GeneratePlanRequest) -> str:
     )
 
 
-async def call_ollama(req: GeneratePlanRequest, base_url: str, model: str, timeout: float = 120.0) -> dict[str, Any]:
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    messages += [m for m in req.history if m.get("role") in {"user", "assistant"} and m.get("content")]
+def _chat_messages(req: GeneratePlanRequest) -> list[dict[str, str]]:
+    messages = [
+        {"role": m["role"], "content": m["content"]}
+        for m in req.history
+        if m.get("role") in {"user", "assistant"} and m.get("content")
+    ]
     messages.append({"role": "user", "content": _user_prompt(req)})
-    payload = {
-        "model": model,
-        "messages": messages,
-        "stream": False,
-        "format": LLM_PLAN_SCHEMA,
-        "options": {"temperature": 0.7},
-    }
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(f"{base_url.rstrip('/')}/api/chat", json=payload)
-        response.raise_for_status()
-        content = response.json().get("message", {}).get("content", "")
-    return json.loads(content)
+    return messages
+
+
+def provider_chain(first: Optional[str], settings: Any) -> list[str]:
+    """The chosen provider, then the fallbacks, without repeats."""
+    chain: list[str] = []
+    for pid in [first or settings.llm_provider, *settings.llm_fallbacks]:
+        if pid and pid not in chain and pid != "mock":
+            chain.append(pid)
+    return chain
+
+
+async def ask_provider_for_plan(provider: llm_providers.LLMProvider, req: GeneratePlanRequest, settings: Any) -> ProductionPlan:
+    """One provider: ask, validate with ``normalize_plan``, retry once on invalid JSON / plan."""
+    llm_req = llm_providers.LLMRequest(system=SYSTEM_PROMPT, messages=_chat_messages(req), schema=LLM_PLAN_SCHEMA)
+    last: Exception = ValueError("no answer")
+    for _attempt in range(2):
+        text = await provider.generate_json(llm_req, settings, settings.llm_timeout_sec)
+        try:
+            raw = json.loads(llm_providers.extract_json_text(text))
+            if not isinstance(raw, dict):
+                raise TypeError("the answer is not a JSON object")
+            return normalize_plan(raw, req, provider.id)  # type: ignore[arg-type]
+        except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
+            last = exc
+            log.info("%s returned an invalid plan (%s); retrying once", provider.id, type(exc).__name__)
+    raise last
+
+
+async def call_ollama(req: GeneratePlanRequest, base_url: str, model: str, timeout: float = 120.0) -> dict[str, Any]:
+    """Back-compat helper: one Ollama call returning the raw plan dict."""
+    from models.settings import AppSettings
+
+    settings = AppSettings(ollama_url=base_url, ollama_model=model)
+    text = await llm_providers.get("ollama").generate_json(
+        llm_providers.LLMRequest(system=SYSTEM_PROMPT, messages=_chat_messages(req), schema=LLM_PLAN_SCHEMA), settings, timeout
+    )
+    return json.loads(text)
 
 
 def _prewarm(plan: ProductionPlan, settings: Any) -> None:
@@ -205,19 +240,86 @@ async def generate_plan(req: GeneratePlanRequest) -> GeneratePlanResponse:
     return response
 
 
+def _short(exc: Exception) -> str:
+    text = str(exc) or type(exc).__name__
+    return text if isinstance(exc, llm_providers.ProviderError) else f"{type(exc).__name__}: {text}"
+
+
 async def _generate(req: GeneratePlanRequest) -> GeneratePlanResponse:
     settings = load_settings()
-    try:
-        raw = await call_ollama(req, settings.ollama_url, settings.ollama_model)
-        plan = normalize_plan(raw, req, "ollama")
-        return GeneratePlanResponse(plan=plan, source="ollama", model=settings.ollama_model)
-    except (httpx.HTTPError, json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
-        reason = f"{type(exc).__name__}: {exc}"
-        log.warning("Ollama plan generation failed (%s)", reason)
-        if not req.allow_mock:
-            raise HTTPException(status_code=502, detail=f"Ollama plan generation failed: {reason}") from exc
-        return GeneratePlanResponse(
-            plan=mock_plan(req),
-            source="mock",
-            warning=f"Ollama unavailable or returned invalid JSON ({reason}); using a template plan.",
-        )
+    attempts: list[dict[str, str]] = []
+    for pid in provider_chain(None, settings):
+        try:
+            provider = llm_providers.get(pid)
+            plan = await ask_provider_for_plan(provider, req, settings)
+        except (llm_providers.ProviderError, httpx.HTTPError, json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
+            reason = _short(exc)
+            log.warning("Plan drafting with %s failed (%s)", pid, reason)
+            attempts.append({"provider": pid, "error": reason})
+            continue
+        warning = None
+        if attempts:
+            warning = "Used " + provider.label + " because " + "; ".join(f"{a['provider']} failed ({a['error']})" for a in attempts)
+        return GeneratePlanResponse(plan=plan, source=provider.id, model=provider.model(settings) or None, warning=warning, attempts=attempts)  # type: ignore[arg-type]
+
+    reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
+    if not req.allow_mock:
+        raise HTTPException(status_code=502, detail=f"Plan generation failed: {reasons}")
+    return GeneratePlanResponse(
+        plan=mock_plan(req),
+        source="mock",
+        warning=f"No AI provider answered ({reasons}); using a template plan.",
+        attempts=attempts,
+    )
+
+
+# --------------------------------------------------------------------------- prompt polishing
+POLISH_SYSTEM_PROMPT = """You improve prompts for a text-to-video / text-to-image diffusion model.
+Rewrite the user's prompt into one vivid, self-contained paragraph: subject, action, setting,
+lighting, lens/camera, style. Keep the user's intent and any names; do not add text overlays.
+Output ONLY JSON matching the schema."""
+
+POLISH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"prompt": {"type": "string", "minLength": 8}},
+    "required": ["prompt"],
+}
+
+polish_router = APIRouter(prefix="/api/prompt", tags=["plan"])
+
+
+class PolishRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=4000)
+    context: Optional[str] = Field(default=None, max_length=4000, description="e.g. the plan concept")
+
+
+class PolishResponse(BaseModel):
+    prompt: str
+    source: str
+    model: Optional[str] = None
+    attempts: list[dict[str, str]] = Field(default_factory=list)
+
+
+@polish_router.post("/polish", response_model=PolishResponse)
+async def polish_prompt(req: PolishRequest) -> PolishResponse:
+    """Rewrite one visual prompt with the prompt-polishing provider (text only; renders nothing)."""
+    settings = load_settings()
+    user = f"Prompt: {req.prompt}" + (f"\nContext: {req.context}" if req.context else "")
+    llm_req = llm_providers.LLMRequest(
+        system=POLISH_SYSTEM_PROMPT, messages=[{"role": "user", "content": user}], schema=POLISH_SCHEMA,
+        schema_name="polished_prompt", max_tokens=1024,
+    )
+    attempts: list[dict[str, str]] = []
+    for pid in provider_chain(settings.llm_polish_provider, settings):
+        try:
+            provider = llm_providers.get(pid)
+            raw = json.loads(llm_providers.extract_json_text(await provider.generate_json(llm_req, settings, settings.llm_timeout_sec)))
+            text = str(raw.get("prompt") or "").strip() if isinstance(raw, dict) else ""
+            if len(text) < 8:
+                raise ValueError("empty prompt")
+        except (llm_providers.ProviderError, httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            attempts.append({"provider": pid, "error": _short(exc)})
+            continue
+        return PolishResponse(prompt=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
+    reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
+    raise HTTPException(status_code=502, detail=f"Prompt polishing failed: {reasons}")

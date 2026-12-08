@@ -50,7 +50,7 @@ Output of `POST /api/plan/generate`. Nothing renders until the (possibly user-ed
 sent to `POST /api/plan/approve` — the Human-in-the-Loop gate (CLAUDE.md rule 2).
 
 - `status`: `"draft" \| "approved" \| "rendering" \| "complete" \| "failed"`
-- `source`: `"ollama" \| "mock"` — `mock` means Ollama was unreachable and a template plan was used.
+- `source`: the Showrunner provider that drafted the plan — `"ollama" \| "openai_compat" \| "anthropic" \| "openai" \| "gemini" \| "openrouter" \| "codex_cli" \| "mock"`. `mock` means every configured provider failed and a template plan was used. Older plans (`"ollama"` / `"mock"`) stay valid.
 - `scenes[]` map to `video_main` clips laid end-to-end; `narration` → `voiceover` `tts` clips (+ `overlay_text` captions when `audio.generate_captions`); `sfx[]` → `sfx` clips; `audio.music_prompt` → one `music` clip spanning the whole timeline.
 
 ## Progress Event (`progress_event_schema.json`)
@@ -81,3 +81,15 @@ backend's own Python). `musicgen_model` / `audiogen_model` pick the AudioCraft c
 or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`, or the
 `OPENAUTEUR_MUSICGEN_MODEL` / `OPENAUTEUR_AUDIOGEN_MODEL` env vars). AudioGen has only the one public
 checkpoint (~6 GB with its text encoder), so there is no smaller default.
+
+**Showrunner LLM providers.** `llm_provider` picks who drafts plans: `ollama` (local, model =
+`ollama_model`), `openai_compat` (a local OpenAI-compatible server at `openai_compat_url` — LM Studio,
+llama.cpp `llama-server`, vLLM), `anthropic`, `openai`, `gemini`, `openrouter` (cloud, by API key) or
+`codex_cli` (the user's own signed-in OpenAI Codex CLI, using their ChatGPT plan limits).
+`llm_polish_provider` does the same for prompt polishing (`null` = same as `llm_provider`).
+`llm_fallbacks` are tried in order when the chosen provider fails or returns an invalid plan; the
+template plan comes last. `llm_models` maps a provider id to a model id (missing = the provider's
+default); `llm_timeout_sec` caps each call. **API keys are never stored here**: `PUT
+/api/ai/providers/{id}/key` puts them in the OS keychain (`keyring`), and the API only ever returns
+whether a key is set and its last 4 characters. Claude Code and Gemini CLI are detected but never driven
+with a subscription, because their providers' terms don't allow it (see `backend/providers/llm_cli.py`).
