@@ -32,6 +32,14 @@ def test_commands_are_argument_lists_and_missing_packages_are_explained(tmp_path
         launch.comfyui_command(tmp_path)
 
 
+def test_comfyui_uses_sage_attention_only_when_installed(tmp_path):
+    _fake_venv(tmp_path / "venv")
+    (tmp_path / "main.py").touch()
+    assert "--use-sage-attention" not in launch.comfyui_command(tmp_path)
+    (tmp_path / "venv" / "Lib" / "site-packages" / "sageattention").mkdir(parents=True)
+    assert launch.comfyui_command(tmp_path)[-1] == "--use-sage-attention"
+
+
 def test_busy_port_stops_the_launch(monkeypatch, capsys):
     monkeypatch.setattr(launch, "responds", lambda url: True)  # Ollama and ComfyUI count as running
     monkeypatch.setattr(launch.shutil, "which", lambda name: name)
