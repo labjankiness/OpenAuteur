@@ -127,18 +127,16 @@ def detect_compute() -> ComputeInfo:
 
 
 def effective_gpu_config(settings: AppSettings, compute: ComputeInfo) -> dict[str, Any]:
-    """Same lane resolution the scheduler uses (core.gpu_scheduler.resolve_lanes), plus user-facing warnings."""
-    from core.gpu_scheduler import resolve_lanes
+    """Same lane resolution the scheduler uses (core.gpu_scheduler.resolve_render_lanes), plus user-facing warnings."""
+    from core.gpu_scheduler import resolve_lanes, resolve_render_lanes
 
     info = compute.model_dump()
-    mode, primary, secondary = resolve_lanes(
-        {
-            "mode": settings.gpu_mode,
-            "primary_visual_device": settings.primary_visual_device,
-            "secondary_audio_llm_device": settings.secondary_audio_llm_device,
-        },
-        info,
-    )
+    cfg = {
+        "mode": settings.gpu_mode,
+        "primary_visual_device": settings.primary_visual_device,
+        "secondary_audio_llm_device": settings.secondary_audio_llm_device,
+    }
+    mode, primary, secondary = resolve_render_lanes(cfg, info)
     warnings: list[str] = []
     if settings.gpu_mode == "multi" and mode == "single":
         warnings.append("Multi-GPU mode needs a CUDA GPU plus a second GPU; running single-GPU.")
@@ -147,6 +145,15 @@ def effective_gpu_config(settings: AppSettings, compute: ComputeInfo) -> dict[st
         warnings.append(
             f"Audio lane on {second.name}: torch-directml isn't installed, so audio models run on the CPU "
             "(still in parallel with video). Exports use this GPU's hardware encoder."
+        )
+    raw_mode, _p, raw_second = resolve_lanes(cfg, info)
+    skipped = next((d for d in compute.devices if d.id == raw_second), None)
+    if mode == "single" and raw_mode == "multi" and skipped is not None:
+        order = "after" if getattr(settings, "single_lane_audio", "after_visual") == "after_visual" else "before"
+        warnings.append(
+            f"{skipped.name} can't run models (torch-directml isn't installed), so audio runs on {primary} "
+            f"{order} the video instead of on the CPU. Set GPU mode to multi to run it on the CPU in parallel. "
+            "Exports still use that GPU's hardware encoder."
         )
     if compute.backend == "cuda" and not compute.torch_available:
         warnings.append("PyTorch isn't installed: GPUs were found via nvidia-smi, but local models can't use them yet.")

@@ -10,5 +10,11 @@
   "device": "cuda:1",
   "message": "Synthesizing narration for scene_01",
   "result": null,
+  "elapsed_sec": null,
+  "eta_sec": 95.0,
+  "eta_source": "history",
+  "stage_timings": {
+    "visual": 62.4
+  },
   "timestamp": "2026-11-29T12:00:00Z"
 }

@@ -365,12 +365,32 @@ def test_mixed_vendor_rig_runs_multi_with_amd_audio_lane():
     assert "CPU" in gpu_scheduler.device_label("dml:1", MIXED)
 
 
-def test_mixed_vendor_scheduler_uses_both_lanes():
+def test_mixed_vendor_scheduler_uses_both_lanes_when_multi_is_forced():
     workers = FakeWorkers(delay=0.02)
-    sched = GPUScheduler(mock_mode=False, workers=workers, compute=MIXED, gpu_config={"mode": "auto"})
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=MIXED, gpu_config={"mode": "multi"})
     asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), Recorder()))
     devices = {name: dev for name, _, dev in workers.calls}
     assert devices["audio"] == "dml:1" and devices["visual"] == "cuda:0"
+
+
+def test_auto_mode_runs_audio_on_cuda_after_video_without_usable_second_gpu():
+    from models.settings import AppSettings
+
+    assert gpu_scheduler.resolve_render_lanes({"mode": "auto"}, MIXED) == ("single", "cuda:0", "cuda:0")
+    dml = {**MIXED, "devices": [MIXED["devices"][0], {**MIXED["devices"][1], "runtime": "directml"}]}
+    assert gpu_scheduler.resolve_render_lanes({"mode": "auto"}, dml) == ("multi", "cuda:0", "dml:1")
+    workers = FakeWorkers()
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=MIXED, gpu_config={"mode": "auto"},
+                         settings=AppSettings())
+    asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), Recorder()))
+    order = [name for name, _, _ in workers.calls]
+    assert {dev for _, _, dev in workers.calls} == {"cuda:0"}
+    assert order.index("thumbnail") < order.index("audio") < order.index("transcribe")
+    before = GPUScheduler(mock_mode=False, workers=FakeWorkers(), compute=MIXED, gpu_config={"mode": "auto"},
+                          settings=AppSettings(single_lane_audio="before_visual"))
+    asyncio.run(before.run_timeline(make_timeline().model_dump(mode="json"), Recorder()))
+    names = [name for name, _, _ in before.workers.calls]
+    assert names.index("transcribe") < names.index("sim")
 
 
 def test_export_encodes_on_secondary_amd_gpu(monkeypatch):
@@ -396,8 +416,9 @@ def test_hardware_api_reports_mixed_rig(monkeypatch):
     monkeypatch.setattr(hardware, "detect_compute", lambda: hardware._from_scheduler(MIXED))
     body = client.get("/api/hardware").json()
     eff = body["effective_gpu_config"]
-    assert (eff["mode"], eff["primary_visual_device"], eff["secondary_audio_llm_device"]) == ("multi", "cuda:0", "dml:1")
-    assert any("torch-directml" in w for w in eff["warnings"])
+    # auto: the RX 580 can't run models without torch-directml, so audio shares cuda:0 (single lane)
+    assert (eff["mode"], eff["primary_visual_device"], eff["secondary_audio_llm_device"]) == ("single", "cuda:0", "cuda:0")
+    assert any("torch-directml" in w and "after the video" in w for w in eff["warnings"])
     assert body["compute"]["devices"][1]["vendor"] == "amd"
 
 
@@ -672,7 +693,7 @@ def test_audio_release_stops_worker_only_in_single_lane_mode(monkeypatch):
     asyncio.run(workers.release("audio", "dml:1"))
     assert stops == [True]  # multi lane: models stay loaded for the next job
 
-    multi = GPUScheduler(mock_mode=False, gpu_config={"mode": "auto"}, compute=MIXED, settings=AppSettings())
+    multi = GPUScheduler(mock_mode=False, gpu_config={"mode": "multi"}, compute=MIXED, settings=AppSettings())
     single = GPUScheduler(mock_mode=False, gpu_config={"mode": "single"}, compute=MIXED, settings=AppSettings())
     assert multi.workers.keep_audio_warm is True and single.workers.keep_audio_warm is False
 
@@ -836,7 +857,8 @@ def test_prewarm_audio_is_skipped_in_mock_mode_and_never_starts_a_job(monkeypatc
     assert started == []
 
     before = len(jobs.jobs)
-    info = scheduler_bridge.prewarm_audio(plan, AppSettings(mock_mode=False, secondary_audio_llm_device="dml:1"))
+    info = scheduler_bridge.prewarm_audio(plan, AppSettings(mock_mode=False, gpu_mode="multi",
+                                                            secondary_audio_llm_device="dml:1"))
     assert info == {"started": True, "device": "dml:1", "models": ["speech", "transcribe", "music", "sfx"]}
     assert started[0][1] == "dml:1" and len(jobs.jobs) == before  # models only: no render job
 
@@ -911,3 +933,129 @@ def test_completed_clip_events_carry_their_media():
                                    "source_in_sec": 0.0, "duration_sec": 4.0}}
     assert done["vo1"]["clip"]["duration_sec"] == 2.5  # narration length travels with it
     assert all(e.get("result") is None for e in rec.events if e.get("stage") == "captions")
+
+
+# --------------------------------------------------------------------------- B7: fast render pipeline
+def _comfy_handler(seen, loras):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/system_stats":
+            return httpx.Response(200, json={})
+        if request.url.path == "/models/loras":
+            return httpx.Response(200, json=loras) if loras is not None else httpx.Response(404)
+        if request.url.path == "/prompt":
+            seen["workflow"] = json.loads(request.content)["prompt"]
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if request.url.path == "/history/p1":
+            return httpx.Response(200, json={"p1": {"status": {"completed": True}, "outputs": {
+                "51": {"images": [{"filename": "c.mp4", "subfolder": "", "type": "output"}]}}}})
+        if request.url.path == "/view":
+            return httpx.Response(200, content=b"MP4")
+        return httpx.Response(404)
+    return handler
+
+
+def test_fast_preset_uses_distill_lora_few_steps_cfg_1(tmp_path):
+    seen = {}
+    client = httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, [visual_worker.FAST_VIDEO_LORA])))
+    media = asyncio.run(visual_worker.generate_video("a cat", 4.0, "9:16", tmp_path / "v", "http://comfy", client=client, seed=1))
+    assert media.variant == "fast"
+    wf = seen["workflow"]
+    assert wf["60"]["class_type"] == "LoraLoaderModelOnly" and wf["60"]["inputs"]["lora_name"] == visual_worker.FAST_VIDEO_LORA
+    assert wf["48"]["inputs"]["model"] == ["60", 0]
+    assert (wf["3"]["inputs"]["steps"], wf["3"]["inputs"]["cfg"]) == (8, 1.0)
+    assert (wf["40"]["inputs"]["width"], wf["40"]["inputs"]["height"]) == (480, 832)
+
+
+def test_fast_preset_falls_back_to_quality_without_lora_and_pro_overrides(tmp_path):
+    seen = {}
+    client = httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, ["other.safetensors"])))
+    asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy", client=client))
+    assert "60" not in seen["workflow"] and seen["workflow"]["3"]["inputs"]["steps"] == 30
+    media = asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy",
+                                                     client=httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, [])))))
+    assert media.variant == "quality"
+    assert seen["workflow"]["3"]["inputs"]["cfg"] == 6.0
+
+    from models.settings import AppSettings
+
+    opts = visual_worker.video_options_from_settings(
+        AppSettings(video_preset="quality", video_steps=12, video_cfg=4.5, video_resolution="360p"))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, None)))
+    asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy", client=client,
+                                             options=opts))
+    wf = seen["workflow"]
+    assert (wf["3"]["inputs"]["steps"], wf["3"]["inputs"]["cfg"]) == (12, 4.5)
+    assert (wf["40"]["inputs"]["width"], wf["40"]["inputs"]["height"]) == (640, 352)
+    for table in visual_worker.VIDEO_RESOLUTIONS.values():
+        assert all(w % 16 == 0 and h % 16 == 0 for w, h in table.values())
+
+
+def test_thumbnail_frame_command_and_source_choice(tmp_path, monkeypatch):
+    cmd = visual_worker.thumbnail_frame_command("ffmpeg", tmp_path / "v.mp4", tmp_path / "t.png", 1280, 720)
+    assert cmd[0] == "ffmpeg" and "-frames:v" in cmd and str(tmp_path / "t.png") == cmd[-1]
+    vf = cmd[cmd.index("-vf") + 1]
+    assert vf.startswith("thumbnail=") and "crop=1280:720" in vf
+
+    monkeypatch.setattr(gpu_scheduler.paths, "MEDIA_ROOT", tmp_path)
+    tl = make_timeline()
+    assert gpu_scheduler.thumbnail_source_media(tl) is None  # nothing rendered yet
+    (tmp_path / "v2.mp4").write_bytes(b"x")
+    (tmp_path / "v1.mp4").write_bytes(b"x")
+    tl.find_clip("v2")[1].source_path = "v2.mp4"
+    assert gpu_scheduler.thumbnail_source_media(tl) == tmp_path / "v2.mp4"
+    tl.find_clip("v1")[1].source_path = "v1.mp4"
+    assert gpu_scheduler.thumbnail_source_media(tl) == tmp_path / "v1.mp4"  # opening shot wins
+
+
+def test_frame_thumbnail_with_real_ffmpeg(tmp_path):
+    ffmpeg = binaries.resolve_ffmpeg(None).path
+    if not ffmpeg:
+        pytest.skip("ffmpeg not installed")
+    import subprocess
+
+    video = tmp_path / "clip.mp4"
+    subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "testsrc2=s=832x480:r=16:d=2", "-pix_fmt", "yuv420p", str(video)], check=True)
+    media = visual_worker.extract_thumbnail_frame(ffmpeg, video, "16:9", tmp_path / "thumb")
+    assert media.path == tmp_path / "thumb.png" and media.path.stat().st_size > 1000
+    probe = binaries.resolve_ffprobe(ffmpeg).path
+    if probe:
+        out = subprocess.run([probe, "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                              str(media.path)], capture_output=True, text=True).stdout.strip()
+        assert out == "1280,720"
+
+
+def test_events_carry_elapsed_eta_and_stage_timings(tmp_path):
+    from core import timings
+
+    workers = FakeWorkers(delay=0.01)
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=CPU)
+    sched.history = timings.TimingHistory(path=tmp_path / "t.json")
+    rec = Recorder()
+    asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec))
+    assert rec.events[0]["eta_sec"] > 0  # defaults before any history
+    done = [e for e in rec.events if e["status"] == "completed"]
+    assert all(e["elapsed_sec"] is not None and e["elapsed_sec"] >= 0 for e in done)
+    assert done[-1]["eta_sec"] == 0.0
+    assert set(sched.last_timings) >= {"audio", "visual", "thumbnail", "captions", "sim"}
+    saved = json.loads((tmp_path / "t.json").read_text(encoding="utf-8"))
+    assert "visual:fast" in saved and "thumbnail:frame" in saved
+    # Second run: ETA comes from this machine's history.
+    rec2 = Recorder()
+    sched2 = GPUScheduler(mock_mode=False, workers=FakeWorkers(delay=0.01), compute=CPU)
+    sched2.history = timings.TimingHistory(path=tmp_path / "t.json")
+    asyncio.run(sched2.run_timeline(make_timeline().model_dump(mode="json"), rec2))
+    first_done = next(e for e in rec2.events if e["status"] == "completed")
+    assert first_done["eta_source"] == "history" and first_done["eta_sec"] < 5
+
+
+def test_timing_history_scales_with_clip_length(tmp_path):
+    from core.timings import TimingHistory
+
+    h = TimingHistory(path=tmp_path / "t.json")
+    h.record("visual:fast", "visual", 40.0, clip_sec=4.0)
+    assert h.estimate("visual:fast", "visual", 8.0) == (80.0, True)
+    h.record("visual:fast", "visual", 20.0, clip_sec=4.0)  # EMA moves toward 5 s/clip-second
+    assert 5.0 < h.estimate("visual:fast", "visual", 1.0)[0] < 10.0
+    assert h.estimate("thumbnail:frame", "thumbnail") == (2.0, False)
+    assert TimingHistory(path=tmp_path / "t.json", mock=True).estimate("visual:fast", "visual", 4)[1] is False

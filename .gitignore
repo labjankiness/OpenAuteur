@@ -18,6 +18,7 @@ projects/
 outputs/
 temp/
 settings.json
+render_timings.json
 *.mp4
 *.mov
 *.wav

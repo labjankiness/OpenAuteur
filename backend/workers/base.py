@@ -24,6 +24,8 @@ class WorkerUnavailable(RuntimeError):
 class GeneratedMedia:
     path: Path
     duration_sec: Optional[float] = None
+    # Which variant actually ran (e.g. video preset "fast"/"quality"/"custom"/"cloud"), for render timings
+    variant: Optional[str] = None
 
 
 def media_duration(path: Path, ffprobe_path: Optional[str] = None) -> Optional[float]:

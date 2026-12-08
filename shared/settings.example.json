@@ -14,5 +14,12 @@
   "cloud_provider": null,
   "audiocraft_python": null,
   "musicgen_model": null,
-  "audiogen_model": null
+  "audiogen_model": null,
+  "video_preset": "fast",
+  "video_steps": null,
+  "video_cfg": null,
+  "video_resolution": null,
+  "video_fast_lora": null,
+  "thumbnail_source": "frame",
+  "single_lane_audio": "after_visual"
 }

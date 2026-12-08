@@ -25,3 +25,22 @@
 2. Run **Claude** first with Prompt A to scaffold `frontend/` and `backend/models/timeline.py`, then commit
 3. Run **Claude** with Prompt B (and continue frontend polish with Claude in parallel)
 4. Verify `PROGRESS.md` is updated after tasks
+## 5. Faster Renders (Prompt B7)
+OpenAuteur's defaults already avoid the slowest steps: video uses the **fast** preset, the thumbnail is a frame of the rendered video, and audio shares the CUDA GPU after the video when the second GPU can't run models. The steps below need downloads, installs or a ComfyUI restart, so they are **manual and opt-in**. Stop ComfyUI before changing its venv.
+
+- [ ] **Step-distillation LoRA (fast preset, the biggest win):** put `Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors` from the Hugging Face repo `Kijai/WanVideo_comfy` into `ComfyUI/models/loras/`. Without it, the fast preset falls back to the 30-step quality workflow and logs a warning. For a different LoRA, set its file name in `video_fast_lora`.
+- [ ] **PyTorch cu130 in ComfyUI's venv:** ComfyUI 0.47 logs *"You need pytorch with cu130 or higher to use optimized CUDA operations"* on Blackwell (RTX 50xx, sm_120) and disables its `comfy_kitchen` CUDA kernels. The driver must support CUDA 13 (`nvidia-smi` shows `CUDA ... Version: 13.x`). Then run:
+  ```powershell
+  R:\AI\ComfyUI\venv\Scripts\python.exe -m pip install --upgrade torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
+  ```
+  Check: after a restart, `comfyui.log` shows `pytorch version: 2.x+cu130` and no cu130 warning.
+- [ ] **SageAttention + triton-windows:** faster attention kernels, used by ComfyUI with `--use-sage-attention`. Install the `triton-windows` release that matches the installed torch (its README has a torch → triton table). Then install SageAttention: `sageattention` 1.x from PyPI (pure Triton), or a prebuilt SageAttention 2 wheel matching torch, CUDA and Python 3.12 (Windows wheels: the `woct0rdho/SageAttention` releases). Commands:
+  ```powershell
+  R:\AI\ComfyUI\venv\Scripts\python.exe -m pip install -U "triton-windows"
+  ```
+  ```powershell
+  R:\AI\ComfyUI\venv\Scripts\python.exe -m pip install -U sageattention
+  ```
+  Start ComfyUI with `--use-sage-attention`. The log should say `Using sage attention`. If it fails to start, remove the flag: nothing else changes.
+- [ ] **Optional:** `--fast` (fp16 accumulation and other experimental speed-ups) is also worth trying on RTX 40/50 cards.
+- [ ] **Keep the GPU free while rendering:** Blender, games and other CUDA apps share the card, and every Wan step slows down while they run.

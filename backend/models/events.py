@@ -30,4 +30,10 @@ class ProgressEvent(BaseModel):
     device: Optional[str] = None
     message: str = ""
     result: Optional[dict[str, Any]] = None
+    # Render timings (scheduler task events): seconds the task took, estimated seconds left for the job,
+    # whether that estimate comes from this machine's history or built-in defaults, per-stage totals so far
+    elapsed_sec: Optional[float] = None
+    eta_sec: Optional[float] = None
+    eta_source: Optional[Literal["history", "default"]] = None
+    stage_timings: Optional[dict[str, float]] = None
     timestamp: str = Field(default_factory=_now)
