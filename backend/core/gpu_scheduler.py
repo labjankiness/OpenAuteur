@@ -253,6 +253,8 @@ class TaskContext:
     device: str
     out_dir: Path
     pass_dirs: dict[str, Path]
+    # Set by a worker when the variant that ran differs from the planned one (e.g. fast -> quality fallback)
+    timing_key: Optional[str] = None
 
 
 class Workers(Protocol):
@@ -342,6 +344,8 @@ class LocalWorkers:
                 self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
                 options=visual_worker.video_options_from_settings(self.settings),
             )
+            if media.variant:
+                ctx.timing_key = f"visual:{media.variant}"
         return media.path
 
     async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
@@ -657,6 +661,8 @@ class GPUScheduler:
                 tl.thumbnail.status = "failed"
             await state.finish(task, {**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
             return
+        if ctx.timing_key:
+            state.rekey(task, ctx.timing_key)
         await state.finish(task, {**base, "status": "completed", "message": f"{task.id} done",
                                   "result": self._clip_result(task, tl)}, record=True)
 
@@ -752,6 +758,10 @@ class _RunState:
     # ------------------------------------------------------------------ timings / ETA
     def plan(self, task: Task, key: str, clip_sec: Optional[float]) -> None:
         self.planned[task.id] = (key, clip_sec, task.lane, task.stage)
+
+    def rekey(self, task: Task, key: str) -> None:
+        _old, clip_sec, lane, stage = self.planned[task.id]
+        self.planned[task.id] = (key, clip_sec, lane, stage)
 
     def start(self, task: Task) -> None:
         self.started[task.id] = _now()

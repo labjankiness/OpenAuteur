@@ -957,7 +957,8 @@ def _comfy_handler(seen, loras):
 def test_fast_preset_uses_distill_lora_few_steps_cfg_1(tmp_path):
     seen = {}
     client = httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, [visual_worker.FAST_VIDEO_LORA])))
-    asyncio.run(visual_worker.generate_video("a cat", 4.0, "9:16", tmp_path / "v", "http://comfy", client=client, seed=1))
+    media = asyncio.run(visual_worker.generate_video("a cat", 4.0, "9:16", tmp_path / "v", "http://comfy", client=client, seed=1))
+    assert media.variant == "fast"
     wf = seen["workflow"]
     assert wf["60"]["class_type"] == "LoraLoaderModelOnly" and wf["60"]["inputs"]["lora_name"] == visual_worker.FAST_VIDEO_LORA
     assert wf["48"]["inputs"]["model"] == ["60", 0]
@@ -970,6 +971,9 @@ def test_fast_preset_falls_back_to_quality_without_lora_and_pro_overrides(tmp_pa
     client = httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, ["other.safetensors"])))
     asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy", client=client))
     assert "60" not in seen["workflow"] and seen["workflow"]["3"]["inputs"]["steps"] == 30
+    media = asyncio.run(visual_worker.generate_video("a cat", 2.0, "16:9", tmp_path / "v", "http://comfy",
+                                                     client=httpx.AsyncClient(transport=httpx.MockTransport(_comfy_handler(seen, [])))))
+    assert media.variant == "quality"
     assert seen["workflow"]["3"]["inputs"]["cfg"] == 6.0
 
     from models.settings import AppSettings

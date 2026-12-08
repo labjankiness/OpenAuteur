@@ -248,12 +248,15 @@ async def _run_workflow(
     condition_image: Optional[Path],
     client: Optional[httpx.AsyncClient] = None,
     video_options: Optional[VideoOptions] = None,
+    used: Optional[dict[str, str]] = None,
 ) -> Path:
     async with ComfyUIClient(base_url, client=client) as comfy:
         if not await comfy.is_alive():
             raise ConnectionError(f"ComfyUI is not reachable at {base_url}")
         if video_options is not None:
-            workflow, values = await _pick_video_workflow(comfy, workflow, values, video_options)
+            workflow, values, variant = await _pick_video_workflow(comfy, workflow, values, video_options)
+            if used is not None:
+                used["variant"] = variant
         if condition_image is not None and "{{CONDITION_IMAGE}}" in json.dumps(workflow):
             values = {**values, "CONDITION_IMAGE": await comfy.upload_image(condition_image)}
         prompt_id = await comfy.queue(fill_workflow(workflow, values))
@@ -276,13 +279,15 @@ async def _run_workflow(
 
 async def _pick_video_workflow(
     comfy: ComfyUIClient, workflow: Optional[dict[str, Any]], values: dict[str, Any], options: VideoOptions
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Bundled preset graph (``workflow`` is None) or the user's own one, plus the sampler values.
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Bundled preset graph (``workflow`` is None) or the user's own one, the sampler values, and the variant
+    that runs (``"fast"``, ``"quality"`` or ``"custom"``).
 
     The fast preset needs its LoRA in ComfyUI's ``models/loras``; without it the quality graph runs
     (with the quality step count) so a render never fails over a missing optional file.
     """
     preset = options.preset if options.preset in PRESET_DEFAULTS else "fast"
+    variant = "custom"
     if workflow is None:
         if preset == "fast":
             loras = await comfy.list_models("loras")
@@ -291,7 +296,8 @@ async def _pick_video_workflow(
                             "workflow instead", options.lora)
                 preset = "quality"
         workflow = load_workflow(None, FAST_VIDEO_WORKFLOW if preset == "fast" else DEFAULT_VIDEO_WORKFLOW)
-    return workflow, {**values, **sampler_values(options, preset)}
+        variant = preset
+    return workflow, {**values, **sampler_values(options, preset)}, variant
 
 
 async def generate_video(
@@ -320,18 +326,20 @@ async def generate_video(
         "FILENAME_PREFIX": f"openauteur/{out_stem.name}",
         "CONDITION_IMAGE": "",
     }
+    used: dict[str, str] = {}
     try:
         # None = pick the bundled fast/quality graph once ComfyUI says which LoRAs it has.
         workflow = load_workflow(workflow_path, DEFAULT_VIDEO_WORKFLOW) if workflow_path else None
         path = await _run_workflow(comfyui_url, workflow, values, out_stem, True, condition_image, client,  # type: ignore[arg-type]
-                                   video_options=options)
+                                   video_options=options, used=used)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)
         if provider is None:
             raise WorkerUnavailable(f"{exc}. Start ComfyUI or configure a cloud provider.") from exc
         log.info("ComfyUI unreachable; using cloud provider %s", provider.name)
         path = await provider.generate_video(prompt, duration_sec, width, height, out_stem, condition_image)
-    return GeneratedMedia(path, None)
+        used["variant"] = "cloud"
+    return GeneratedMedia(path, None, used.get("variant"))
 
 
 async def generate_image(
