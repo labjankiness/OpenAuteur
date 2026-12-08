@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { friendlyExportMessage } from '../../lib/jobMessages';
 import { lengthWarning } from '../../lib/presets';
 import { TRACK_ACCEPTS, TRACK_LABELS, clipsInBox, contentEnd, followScroll, formatTimecode, timelineDuration } from '../../lib/timelineOps';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { MAX_ZOOM, MIN_ZOOM, useTimelineStore } from '../../store/timelineStore';
+import { useIsPro } from '../../store/uiStore';
 import type { MediaItem } from '../../types/api';
 import { TRACK_NAMES, type TrackName } from '../../types/timeline';
 import { mediaUrl } from '../../lib/api';
@@ -51,6 +53,7 @@ function Toolbar() {
     useTimelineStore.getState();
   const exportJob = useShowrunnerStore((s) => (s.activeExportJobId ? s.jobs[s.activeExportJobId] : undefined));
   const exportTimeline = useShowrunnerStore((s) => s.exportTimeline);
+  const pro = useIsPro();
   const exporting = exportJob?.status === 'running';
   const outputUrl = exportJob?.outputUrl ? mediaUrl(exportJob.outputUrl) : null;
 
@@ -115,8 +118,10 @@ function Toolbar() {
                 <a href={outputUrl} target="_blank" rel="noreferrer" className="text-emerald-400 underline">
                   Download MP4
                 </a>
-              ) : (
+              ) : pro ? (
                 exportJob.lastMessage
+              ) : (
+                friendlyExportMessage(exportJob.lastMessage)
               )}
             </span>
           </div>

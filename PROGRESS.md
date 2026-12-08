@@ -43,6 +43,8 @@
 - [ ] Per-clip `gen_overrides` (model / seed / steps / CFG) are saved but not applied by the renderer yet: `gpu_scheduler` → `visual_worker` must pass them into the ComfyUI workflow (Lane B, Prompt B8)
 - [ ] Contract version clash: Prompt A7 was written for v1.4.0 (`export_range`), which A8 now uses; A7 must ship as v1.5.0
 - [ ] Bold centred captions are word-wrapped by character count (approximate for proportional fonts); measure text width, or use `drawtext` `text_align` on FFmpeg ≥ 7
+- [ ] Wan video is 480×832 / 832×480 and the export stretches it to 1080p, so it looks soft: add an upscale step (Lane B, Prompt B9)
+- [x] Real-run exports measured −23.5 LUFS before A8; the v1.4.0 default `loudness_lufs: -14` (also for older projects) normalises them (−14.0 LUFS measured on an A8 export). Beginner mode shows "Encoding video… N%" instead of the FFmpeg path / encoder name
 - [ ] Settings modal still shows every section in Beginner mode (kept unchanged to ease the A9 merge); fold its advanced sections in Beginner after A9 lands
 
 ### Latest Update Log (Claude)
