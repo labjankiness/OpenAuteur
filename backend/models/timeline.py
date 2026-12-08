@@ -1,4 +1,4 @@
-"""Pydantic v2 mirror of ``shared/timeline_schema.json`` (v1.2.0).
+"""Pydantic v2 mirror of ``shared/timeline_schema.json`` (v1.3.0).
 
 Keep in lock-step with ``shared/timeline_schema.json`` and
 ``frontend/src/types/timeline.ts`` (CLAUDE.md rule 1).
@@ -10,7 +10,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 
 AspectRatio = Literal["16:9", "9:16", "1:1"]
 GpuMode = Literal["auto", "single", "multi"]
@@ -122,6 +122,15 @@ class Thumbnail(_Model):
     status: ClipStatus = "planned"
 
 
+class Marker(_Model):
+    """v1.3.0: a named point on the timeline (navigation/snapping only; the export ignores it)."""
+
+    id: str
+    time_sec: float = Field(default=0.0, ge=0)
+    label: str = ""
+    color: str = "#f59e0b"
+
+
 class Timeline(_Model):
     schema_version: str = SCHEMA_VERSION
     project_id: str = "proj_001"
@@ -131,6 +140,8 @@ class Timeline(_Model):
     gpu_config: GpuConfig = Field(default_factory=GpuConfig)
     track_state: dict[TrackName, TrackState] = Field(default_factory=_default_track_state)
     tracks: Tracks = Field(default_factory=Tracks)
+    # v1.3.0: older projects load with no markers
+    markers: list[Marker] = Field(default_factory=list)
     thumbnail: Thumbnail = Field(default_factory=Thumbnail)
 
     @property

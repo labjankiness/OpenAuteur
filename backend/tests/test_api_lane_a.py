@@ -12,6 +12,7 @@ from api.paths import MEDIA_ROOT, to_media_url, to_relative_media_path
 from api.plan_builder import plan_to_timeline
 from main import app
 from models import ProductionPlan, Timeline
+from models.timeline import SCHEMA_VERSION
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
 
@@ -187,11 +188,46 @@ def test_v1_1_project_loads_as_v1_2_with_default_transition_length(client):
     tl = json.loads((SHARED / "timeline_schema.json").read_text(encoding="utf-8"))
     tl["project_id"] = "old_project"
     tl["schema_version"] = "1.1.0"
+    tl.pop("markers")
     for clip in tl["tracks"]["video_main"]:
         clip.pop("transition_duration_sec")
     folder = MEDIA_ROOT / "old_project"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / TIMELINE_FILE).write_text(json.dumps(tl), encoding="utf-8")
     loaded = client.get("/api/projects/old_project").json()
-    assert loaded["schema_version"] == "1.2.0"
+    assert loaded["schema_version"] == SCHEMA_VERSION
     assert loaded["tracks"]["video_main"][0]["transition_duration_sec"] == 0.5
+    assert loaded["markers"] == []
+
+
+def test_v1_2_project_loads_as_v1_3_with_no_markers(client):
+    from api.projects import TIMELINE_FILE
+
+    tl = json.loads((SHARED / "timeline_schema.json").read_text(encoding="utf-8"))
+    tl["project_id"] = "v12_project"
+    tl["schema_version"] = "1.2.0"
+    tl.pop("markers")
+    folder = MEDIA_ROOT / "v12_project"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / TIMELINE_FILE).write_text(json.dumps(tl), encoding="utf-8")
+    loaded = client.get("/api/projects/v12_project").json()
+    assert SCHEMA_VERSION == "1.3.0"
+    assert loaded["schema_version"] == "1.3.0"
+    assert loaded["markers"] == []
+
+
+def test_markers_round_trip_and_are_ignored_by_export(client, tmp_path):
+    from renderer import ffmpeg_compiler
+
+    tl = json.loads((SHARED / "timeline_schema.json").read_text(encoding="utf-8"))
+    tl["project_id"] = "marker_project"
+    tl["markers"] = [{"id": "m1", "time_sec": 1.5, "label": "Intro", "color": "#22c55e"}]
+    assert client.put("/api/projects/marker_project", json=tl).status_code == 200
+    loaded = client.get("/api/projects/marker_project").json()
+    assert loaded["markers"] == tl["markers"]
+
+    with_markers = Timeline.model_validate(loaded)
+    without = with_markers.model_copy(update={"markers": []})
+    a = ffmpeg_compiler.build_ffmpeg_command(with_markers, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path)
+    b = ffmpeg_compiler.build_ffmpeg_command(without, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path)
+    assert a.filter_script == b.filter_script and a.args == b.args and a.duration_sec == b.duration_sec

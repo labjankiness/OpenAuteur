@@ -11,8 +11,10 @@ function isTyping(target: EventTarget | null): boolean {
 
 /**
  * Space play/pause · C razor split · Delete/Backspace delete selection (Shift = ripple delete) · S snap ·
- * +/- zoom · ←/→ move playhead one frame (Shift = 1s), Alt+←/→ nudge the selection · Home/End · Ctrl/Cmd+Z undo, +Shift redo ·
- * Ctrl/Cmd+C/X/V copy/cut/paste at playhead · Ctrl/Cmd+S save.
+ * +/- zoom, Shift+Z zoom to fit · ←/→ move playhead one frame (Shift = 1s), Alt+←/→ nudge the selection ·
+ * Home/End · M add marker, [/] previous/next marker · Ctrl/Cmd+Z undo, +Shift redo · Ctrl/Cmd+C/X/V
+ * copy/cut/paste at playhead, Ctrl/Cmd+Shift+V insert paste · Ctrl/Cmd+S save · ? shortcut sheet.
+ * The "?" sheet lists these from `lib/shortcuts.ts`; keep both in step.
  */
 export function useKeyboardShortcuts() {
   useEffect(() => {
@@ -27,6 +29,15 @@ export function useKeyboardShortcuts() {
         return;
       }
       if (isTyping(e.target)) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        s.setShortcutsOpen(!s.shortcutsOpen);
+        return;
+      }
+      if (s.shortcutsOpen) {
+        if (e.key === 'Escape') s.setShortcutsOpen(false);
+        return; // the sheet is modal
+      }
 
       if (mod && key === 'z') {
         e.preventDefault();
@@ -45,6 +56,7 @@ export function useKeyboardShortcuts() {
         e.preventDefault();
         if (key === 'c') s.copySelected();
         else if (key === 'x') s.cutSelected();
+        else if (e.shiftKey) s.insertPasteAtPlayhead();
         else s.pasteAtPlayhead();
         return;
       }
@@ -64,6 +76,18 @@ export function useKeyboardShortcuts() {
           break;
         case 's':
           s.toggleSnap();
+          break;
+        case 'z':
+          if (e.shiftKey) s.zoomToFit();
+          break;
+        case 'm':
+          s.addMarkerAtPlayhead();
+          break;
+        case '[':
+          s.jumpToMarker(-1);
+          break;
+        case ']':
+          s.jumpToMarker(1);
           break;
         case 'delete':
         case 'backspace':
@@ -95,6 +119,7 @@ export function useKeyboardShortcuts() {
           s.setPlayhead(timelineDuration(s.timeline));
           break;
         case 'escape':
+          s.editMarker(null);
           s.selectClip(null);
           break;
       }

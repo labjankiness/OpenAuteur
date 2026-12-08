@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.2.0",
+  "schema_version": "1.3.0",
   "project_id": "proj_001",
   "title": "Untitled OpenAuteur Production",
   "aspect_ratio": "16:9",
@@ -44,6 +44,9 @@
     "sfx": [],
     "music": []
   },
+  "markers": [
+    { "id": "marker_01", "time_sec": 2.0, "label": "Beat drop", "color": "#f59e0b" }
+  ],
   "thumbnail": {
     "prompt": "",
     "source_path": null,

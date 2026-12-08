@@ -13,7 +13,7 @@ single source of truth. Mirrors:
 
 Changing any field means updating **all three** places in the same change (CLAUDE.md rule 1).
 
-## Timeline (`timeline_schema.json`, v1.2.0)
+## Timeline (`timeline_schema.json`, v1.3.0)
 
 | Field | Type / Enum | Notes |
 |---|---|---|
@@ -22,6 +22,7 @@ Changing any field means updating **all three** places in the same change (CLAUD
 | `gpu_config.mode` | `"auto" \| "single" \| "multi"` | `single` = sequential with memory cleanup; `multi` = visual on primary, audio/LLM on secondary. |
 | `track_state.<track>` | `{muted, solo, locked}` | Exporter must skip muted tracks; if any track is `solo`, only soloed tracks render. |
 | `tracks` | keys: `overlay_text`, `b_roll`, `video_main`, `voiceover`, `sfx`, `music` | Each is an ordered list of clips (sorted by `start_sec`). |
+| `markers` | `[{id, time_sec, label, color}]` | *v1.3.0.* Named points on the timeline (sorted by `time_sec`, `time_sec` ≥ 0, `color` a CSS hex such as `#f59e0b`). Used for navigation and snapping only; the exporter ignores them. Older projects load with `[]`. |
 | `thumbnail.status` | clip status enum | |
 
 ### Clip
