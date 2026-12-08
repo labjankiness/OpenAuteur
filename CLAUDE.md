@@ -1,13 +1,17 @@
 # Project: OpenAuteur — Open-Source AI-Native NLE & 3D Studio
 
 ## Architecture & Core Rules
-1. **Contract-First Monorepo:** `shared/timeline_schema.json` is the single source of truth. Never alter timeline fields without updating `shared/timeline_schema.json`, `backend/models/timeline.py`, and `frontend/src/types/timeline.ts` simultaneously.
+1. **Contract-First Monorepo:** `shared/timeline_schema.json` is the single source of truth. Never alter timeline fields without updating `shared/timeline_schema.json`, `backend/models/timeline.py`, and `frontend/src/types/timeline.ts` simultaneously. The same applies to settings (`shared/settings.example.json`, `backend/models/settings.py`, `frontend/src/types/api.ts`), plans (`shared/production_plan_schema.json`, `backend/models/plan.py`, `frontend/src/types/plan.ts`) and `shared/README.md`.
 2. **Human-in-the-Loop Gate:** The Showrunner LLM NEVER triggers heavy rendering directly. It outputs a `ProductionPlan` JSON first; generation only starts after `POST /api/plan/approve`.
 3. **Hardware-Aware & Cross-Platform Compute (`backend/core/gpu_scheduler.py`):**
    - **Backend Detection (`detect_compute_backend()`):** Check `torch.cuda.is_available()` (Windows/Linux NVIDIA -> `cuda:0`, `cuda:1`...), then `torch.backends.mps.is_available()` (macOS Apple Silicon -> `mps`), then fallback to `cpu` (or optional Cloud API).
-   - **Single-GPU / Unified Memory Mode (1 CUDA GPU or macOS `mps`):** Execute jobs sequentially (`Audio/Captions -> 3D/Sim -> Video/Image`), explicitly clearing VRAM/unified memory (`torch.cuda.empty_cache()` / `torch.mps.empty_cache()` / model unload) between stages.
+   - **Single-GPU / Unified Memory Mode (1 CUDA GPU or macOS `mps`):** Execute jobs sequentially, by default visual first (`3D/Sim -> Video/Image -> Thumbnail -> Audio -> Captions`; setting `single_lane_audio` switches audio to first), explicitly clearing VRAM/unified memory (`torch.cuda.empty_cache()` / `torch.mps.empty_cache()` / model unload) between stages.
    - **Multi-GPU Mode (2+ CUDA GPUs):** Pin heavy Diffusion/3D tasks to `primary_visual_device` (`cuda:0`) and run Audio (TTS/Music/Whisper) + LLM tasks concurrently on `secondary_audio_llm_device` (`cuda:1`) or user-assigned device IDs.
 4. **Local-First, Cloud-Optional:** Default all workers to local execution (Ollama, ComfyUI, Kokoro, Faster-Whisper, Blender `bpy`). Support optional Cloud API adapters via `backend/providers/`.
+   - **LLM providers (`backend/providers/llm.py`):** Ollama, OpenAI-compatible local servers (LM Studio, llama-server, vLLM), GGUF from Hugging Face via llama.cpp `llama-server` (`providers/gguf.py`), and cloud APIs (Anthropic, OpenAI, Gemini, OpenRouter) plus the Codex CLI bridge. API keys live ONLY in the OS keychain (`providers/keystore.py`), never in `settings.json`, logs, errors or git.
+   - **Account linking goes through the provider's own installed app/CLI, never a web login inside OpenAuteur.** Respect each provider's terms (Claude Code and Gemini CLI are detected but not driven; see `providers/llm_cli.py`).
+   - **Model choice is never locked:** every model picker lists all models from `shared/model_catalog.json` grouped by VRAM (≤ 6, 8–12, 16, 24, 48+ GB). The detected GPU only marks recommended defaults. Keep each model's licence (`commercial` field) accurate and surface non-commercial weights. macOS entries stay marked untested until run on a Mac.
+   - **MCP:** `backend/mcp_server.py` exposes OpenAuteur to MCP clients (LM Studio, Claude Desktop). Its tools must respect the approval gate (rule 2).
 
 ## Strict Cross-Platform Rules (Windows, Linux & macOS)
 5. **Path Handling:** Always use `pathlib.Path` in Python—NEVER hardcode `/` or `\` string concatenation for filesystem paths. Normalize asset paths to forward-slash relative URLs when sending to the React frontend.
@@ -29,9 +33,15 @@
 
 ## Ownership & Lanes
 Claude owns the whole repository, organised into two lanes:
-- **Lane A (Claude):** `shared/`, `frontend/` (React + TypeScript + Tailwind + Zustand NLE UI), and `backend/api/` (FastAPI routes & WebSocket state sync).
-- **Lane B (Claude):** `backend/core/gpu_scheduler.py`, `backend/workers/` (ComfyUI, Blender `bpy`, Simulation, Kokoro TTS, Whisper), and `backend/renderer/ffmpeg_compiler.py`.
+- **Lane A (Claude):** `shared/`, `frontend/` (React + TypeScript + Tailwind + Zustand NLE UI), `backend/api/` (FastAPI routes & WebSocket state sync), `backend/providers/` (LLM providers) and `backend/mcp_server.py`.
+- **Lane B (Claude):** `backend/core/` (`gpu_scheduler.py`, devices, binaries, model catalog), `backend/workers/` (ComfyUI, Blender `bpy`, Simulation, Kokoro TTS, Whisper, AudioCraft), `backend/renderer/ffmpeg_compiler.py` and `launch.py`.
 
 ## Run Commands
-- Backend: `cd backend && uvicorn main:app --reload --port 8000`
-- Frontend: `cd frontend && npm run dev`
+- Everything (Windows): double-click `OpenAuteur.bat`; any OS: `python launch.py --comfyui <ComfyUI folder>` (starts Ollama/ComfyUI if needed, backend :8000, frontend :5173)
+- Backend only: `cd backend && uvicorn main:app --reload --port 8000`
+- Frontend only: `cd frontend && npm run dev`
+- Tests: `cd backend && python -m pytest`; `cd frontend && npx tsc -b && npx vitest run && npm run build`
+
+## Working Rules
+- Ask the user before downloading anything into their environment (model weights, pip/npm packages, installers).
+- Never commit secrets; never stop the user's running app (ports 8000/5173/8188) without their OK; parallel sessions use their own ports.
