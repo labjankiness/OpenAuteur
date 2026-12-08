@@ -77,9 +77,11 @@ const currentProject = () => useTimelineStore.getState().timeline.project_id;
 export function failedClips(events: ProgressEvent[]): { clipId: string; reason: string }[] {
   const byClip = new Map<string, string>();
   for (const e of events) {
-    if (!e.clip_id) continue;
-    if (e.status === 'failed') byClip.set(e.clip_id, e.message);
-    else if (e.status === 'completed') byClip.delete(e.clip_id);
+    // Caption tasks carry no clip_id (one task times several caption clips): report them by task.
+    const id = e.clip_id ?? (e.stage === 'captions' ? `captions (${e.task_id})` : null);
+    if (!id) continue;
+    if (e.status === 'failed') byClip.set(id, e.message);
+    else if (e.status === 'completed') byClip.delete(id);
   }
   return [...byClip].map(([clipId, reason]) => ({ clipId, reason }));
 }

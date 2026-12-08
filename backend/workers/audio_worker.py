@@ -156,6 +156,22 @@ def generate_sfx(prompt: str, duration: float, out_path: Path, device: str, mode
 
 
 # --------------------------------------------------------------------------- captions (faster-whisper)
+_whisper_cuda_broken = False
+
+
+def _run_whisper(device: str, fn: Any) -> Any:
+    """Run ``fn(model)`` on ``device``; if CUDA fails (e.g. "cublas64_12.dll is not found" when the CUDA 12
+    runtime libraries CTranslate2 needs aren't installed), remember that and use the CPU from then on."""
+    global _whisper_cuda_broken
+    if device.startswith("cuda") and not _whisper_cuda_broken:
+        try:
+            return fn(_whisper(device))
+        except RuntimeError as exc:
+            _whisper_cuda_broken = True
+            log.warning("faster-whisper on %s failed (%s); using CPU", device, exc)
+    return fn(_whisper("cpu"))
+
+
 def _whisper(device: str) -> Any:
     # CTranslate2 supports CUDA and CPU only (no MPS).
     if device.startswith("cuda"):
@@ -195,17 +211,21 @@ def _load_16k_mono(path: Path) -> Any:
 
 
 def transcribe_words(audio_path: Path, device: str) -> list[Word]:
-    model = _whisper(device)
     # Decode ourselves: faster-whisper's PyAV decoder breaks across PyAV releases (PyAV 19 dropped
     # an argument it passes), and soundfile handles the WAVs our workers write.
-    segments, _info = model.transcribe(_load_16k_mono(audio_path), word_timestamps=True, vad_filter=True)
-    words: list[Word] = []
-    for segment in segments:
-        for w in segment.words or []:
-            text = w.word.strip()
-            if text:
-                words.append({"word": text, "start": float(w.start), "end": float(w.end)})
-    return words
+    samples = _load_16k_mono(audio_path)
+
+    def run(model: Any) -> list[Word]:
+        segments, _info = model.transcribe(samples, word_timestamps=True, vad_filter=True)
+        words: list[Word] = []
+        for segment in segments:  # lazy: inference happens here, so CUDA errors surface inside run()
+            for w in segment.words or []:
+                text = w.word.strip()
+                if text:
+                    words.append({"word": text, "start": float(w.start), "end": float(w.end)})
+        return words
+
+    return _run_whisper(device, run)
 
 
 def even_word_timings(text: str, duration: float) -> list[Word]:
@@ -256,9 +276,9 @@ def preload(kind: str, device: str, voice: str = "af_heart", model: str | None =
         import numpy as np
 
         # One pass over a second of silence also loads the VAD model that the first real call would.
-        segments, _ = _whisper(device).transcribe(np.zeros(WHISPER_SAMPLE_RATE, dtype="float32"), vad_filter=True)
-        list(segments)
-        return f"whisper:{WHISPER_MODEL}@{device}"
+        silence = np.zeros(WHISPER_SAMPLE_RATE, dtype="float32")
+        _run_whisper(device, lambda m: list(m.transcribe(silence, vad_filter=True)[0]))
+        return f"whisper:{WHISPER_MODEL}@{'cpu' if _whisper_cuda_broken else device}"
     if kind == "music":
         name = model or MUSICGEN_MODEL
         _audiocraft_model("music", name, device)

@@ -1059,3 +1059,19 @@ def test_timing_history_scales_with_clip_length(tmp_path):
     assert 5.0 < h.estimate("visual:fast", "visual", 1.0)[0] < 10.0
     assert h.estimate("thumbnail:frame", "thumbnail") == (2.0, False)
     assert TimingHistory(path=tmp_path / "t.json", mock=True).estimate("visual:fast", "visual", 4)[1] is False
+
+
+def test_torch_device_falls_back_to_cpu_without_cuda(monkeypatch):
+    """A worker venv with a CPU-only torch (the AudioCraft one) must not be handed cuda:0."""
+    import sys
+    import types
+
+    from core.devices import torch_device
+
+    fake = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False),
+                                 backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False)))
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    assert torch_device("cuda:0") == "cpu"
+    assert torch_device("mps") == "cpu"
+    fake.cuda.is_available = lambda: True
+    assert torch_device("cuda:0") == "cuda:0"

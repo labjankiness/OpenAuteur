@@ -31,4 +31,12 @@ describe('render summary', () => {
     expect(renderSummary(failures)).toContain('1 clip failed');
     expect(renderSummary([])).toBe('Render finished — clips are on the timeline.');
   });
+
+  it('reports failed caption tasks, which carry no clip id', async () => {
+    const { failedClips } = await import('./showrunnerStore');
+    const failures = failedClips([
+      { clip_id: null, stage: 'captions', task_id: 'captions_vo1', status: 'failed', message: 'cublas missing' } as never,
+    ]);
+    expect(failures).toEqual([{ clipId: 'captions (captions_vo1)', reason: 'cublas missing' }]);
+  });
 });

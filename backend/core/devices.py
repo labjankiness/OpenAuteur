@@ -18,4 +18,15 @@ def torch_device(device: str) -> Any:
             return torch_directml.device(int(device.split(":")[1]) if ":" in device else 0)
         except Exception:  # noqa: BLE001
             return "cpu"
+    if device.startswith("cuda") or device == "mps":
+        # A worker venv can have a CPU-only torch (the AudioCraft venv pins torch 2.1 CPU): asking it for
+        # cuda raises "Torch not compiled with CUDA enabled", so run on the CPU instead of failing.
+        try:
+            import torch  # type: ignore[import-not-found]
+
+            ok = torch.cuda.is_available() if device.startswith("cuda") else torch.backends.mps.is_available()
+        except Exception:  # noqa: BLE001
+            ok = False
+        if not ok:
+            return "cpu"
     return device
