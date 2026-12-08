@@ -45,3 +45,32 @@ export function fitWarning(m: Pick<ChatModelEntry, 'vram_gb'>, gpuVramGb: number
   if (m.vram_gb > gpuVramGb) return `Needs ~${m.vram_gb} GB; your GPU has ${gpuVramGb} GB, so it will spill to the CPU (slow)`;
   return null;
 }
+
+/** Text of one option in the chat-model dropdown. Every model is offered; the GPU only marks and warns. */
+export function optionLabel(
+  m: Pick<ChatModelEntry, 'id' | 'label' | 'vram_gb' | 'fits' | 'installed'>,
+  recommended: string,
+  gpuVramGb: number | null,
+): string {
+  const bits = [`${m.label} · ~${m.vram_gb} GB`];
+  if (m.id === recommended) bits.push('★ recommended');
+  if (m.installed) bits.push('pulled');
+  if (gpuVramGb != null && !m.fits) bits.push('⚠ bigger than your GPU');
+  return bits.join(' · ');
+}
+
+/** "owner/repo" check matching the backend (providers/gguf.py REPO_RE). */
+export function isHfRepo(repo: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(repo) && !repo.includes('..');
+}
+
+/** Single .gguf file name (no folders), matching providers/gguf.py FILE_RE. */
+export function isGgufFile(file: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\.gguf$/i.test(file) && !file.includes('..');
+}
+
+/** hf.co/<repo>:<QUANT> for Ollama's direct Hugging Face pull, or null when the quant isn't in the name. */
+export function ollamaHfTag(repo: string, file: string): string | null {
+  const m = /(IQ\d_[A-Z0-9_]+?|Q\d_K_[A-Z]+|Q\d_K|Q\d_\d|BF16|F16|F32)(?=\.gguf$|[-.])/i.exec(file);
+  return m ? `hf.co/${repo}:${m[1].toUpperCase()}` : null;
+}

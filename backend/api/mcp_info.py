@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import platform
 import subprocess
 import sys
 import time
@@ -49,6 +50,10 @@ def mcp_config(request: Request) -> dict[str, Any]:
         "entry": entry,
         "mcp_json": json.dumps({"mcpServers": {SERVER_KEY: entry}}, indent=2),
         "server_exists": MCP_SERVER_PATH.is_file(),
+        "platform": platform.system(),
+        # Tested on Windows (scripted MCP client); macOS is untested
+        "untested": "Untested on Mac: LM Studio for macOS should accept this entry, but nobody has tried it yet."
+        if platform.system() == "Darwin" else None,
         "steps": [
             "Open LM Studio (0.3.17 or newer) and load a model that supports tool use (Qwen, Llama 3.1+, Mistral...).",
             "In the right-hand sidebar open the Program tab, then Install → Edit mcp.json.",

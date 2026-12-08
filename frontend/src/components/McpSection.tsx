@@ -52,6 +52,7 @@ export function McpSection() {
       {error && <div className="mb-2 text-[11px] text-rose-400">{error}</div>}
       {config && (
         <>
+          {config.untested && <div className="mb-2 rounded border border-amber-900 bg-amber-950/30 p-1.5 text-[11px] text-amber-200">{config.untested}</div>}
           <ol className="mb-2 ml-4 list-decimal space-y-0.5 text-[11px] text-zinc-300">
             {config.steps.map((s) => (
               <li key={s}>{s}</li>

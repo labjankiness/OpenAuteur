@@ -144,3 +144,10 @@ default); `llm_timeout_sec` caps each call. **API keys are never stored here**: 
 /api/ai/providers/{id}/key` puts them in the OS keychain (`keyring`), and the API only ever returns
 whether a key is set and its last 4 characters. Claude Code and Gemini CLI are detected but never driven
 with a subscription, because their providers' terms don't allow it (see `backend/providers/llm_cli.py`).
+
+**GGUF from Hugging Face (A11).** `gguf_dir` (`null` = `backend/gguf_models`, git-ignored) holds `.gguf` files
+the user downloads from Hugging Face (only after clicking Download), as `<owner>__<repo>/<file>`.
+`llama_server_path` (`null` = `shutil.which("llama-server")`, then standard per-OS locations; the macOS ones are
+untested) and `llama_server_port` (default 8081, bound to 127.0.0.1) are used to start llama.cpp `llama-server`
+with an argument list; starting a model sets `openai_compat_url` and `llm_models.openai_compat` so the
+`openai_compat` provider drafts plans with it. OpenAuteur never installs llama.cpp.

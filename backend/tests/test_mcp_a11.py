@@ -296,29 +296,68 @@ def test_tool_listing_reports_garbage_on_stdout(monkeypatch: pytest.MonkeyPatch)
 
 
 # --------------------------------------------------------------------------- chat-model picker
-def test_tiers_and_groups() -> None:
-    assert model_catalog.tier_for_vram(None)["id"] == "cpu"
-    assert model_catalog.tier_for_vram(6)["recommended"] == "qwen2.5:3b"
+@pytest.fixture()
+def no_shared_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """Use the fallback tiers, whether or not B10's shared/model_catalog.json exists in this checkout."""
+    monkeypatch.setattr(model_catalog, "SHARED_CATALOG", tmp_path / "missing.json")
+
+
+def test_fallback_tiers_and_headings(no_shared_catalog: None) -> None:
+    assert model_catalog.tier_for_vram(None)["id"] == "6gb"
+    assert model_catalog.tier_for_vram(6)["recommended"] == "llama3.2:3b"
     assert model_catalog.tier_for_vram(8)["recommended"] == "qwen2.5:7b"
     assert model_catalog.tier_for_vram(15.9)["id"] == "16gb"
-    assert model_catalog.tier_for_vram(24)["recommended"] == "qwen3:32b"
-    for tier in model_catalog._TIER_TABLE:
-        assert tier[3] in model_catalog.CATALOG_BY_ID
-        if tier[0] > 0:
-            assert model_catalog.CATALOG_BY_ID[tier[3]].vram_gb <= tier[0] + 0.5
+    assert model_catalog.tier_for_vram(24)["recommended"] == "qwen2.5:14b"
+    assert model_catalog.tier_for_vram(80)["id"] == "48gb"
+    assert model_catalog.tier_for_vram(8)["source"] == "fallback"
+    for _, _, _, rec in model_catalog._FALLBACK_TIERS:
+        assert rec in model_catalog.CATALOG_BY_ID
     groups = model_catalog.grouped(8, {"qwen2.5:7b"})
+    assert [g["label"] for g in groups] == ["Up to 6 GB", "8 to 12 GB", "16 GB", "24 GB", "48 GB or more"]
     flat = [m for g in groups for m in g["models"]]
+    # Nothing is hidden or locked: every model is listed for every GPU, "fits" only marks it
     assert len(flat) == len(model_catalog.CATALOG)
-    families = {m["family"] for m in flat}
-    assert {"qwen", "llama", "gemma", "mistral"} <= families
+    assert len([m for g in model_catalog.grouped(None, set()) for m in g["models"]]) == len(flat)
+    assert {"qwen", "llama", "gemma", "mistral"} <= {m["family"] for m in flat}
     q7 = next(m for m in flat if m["id"] == "qwen2.5:7b")
     assert q7["fits"] and q7["installed"]
     assert not next(m for m in flat if m["id"] == "qwen3:32b")["fits"]
-    sizes = {m["params_b"] for m in flat if m["family"] == "qwen"}
-    assert {1.5, 3, 7, 14, 32} <= sizes
+    assert {1.5, 3, 7, 14, 32} <= {m["params_b"] for m in flat if m["family"] == "qwen"}
+    for g in groups:
+        bound = g["max_vram_gb"] or 1e9
+        assert all(m["vram_gb"] <= bound for m in g["models"])
 
 
-def test_chat_models_endpoint(client: TestClient, http: Callable[[Handler], list[httpx.Request]], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_shared_catalog_from_b10_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    shared = tmp_path / "model_catalog.json"
+    shared.write_text(json.dumps({
+        "tiers": [
+            {"id": "6gb", "label": "Up to 6 GB (e.g. RTX 2060)", "min_vram_gb": 0, "max_vram_gb": 7.5, "defaults": {"plan_llm": "llama3.2:3b"}},
+            {"id": "12gb", "label": "8 to 12 GB", "min_vram_gb": 7.5, "max_vram_gb": 13.5, "defaults": {"plan_llm": "qwen2.5:7b"}},
+            {"id": "16gb", "label": "16 GB", "min_vram_gb": 13.5, "max_vram_gb": 22, "defaults": {"plan_llm": "qwen2.5:7b"}},
+            {"id": "24gb", "label": "24 GB", "min_vram_gb": 22, "max_vram_gb": 40, "defaults": {"plan_llm": "qwen2.5:14b"}},
+            {"id": "48gb", "label": "48 GB or more", "min_vram_gb": 40, "max_vram_gb": None, "defaults": {"plan_llm": "qwen2.5:32b"}},
+        ],
+        "models": [
+            {"id": "mistral-small3.2:24b", "task": "plan_llm", "name": "Mistral Small 3.2 24B", "engine": "ollama",
+             "engine_model": "mistral-small3.2:24b", "min_vram_gb": 16, "notes": "big"},
+            {"id": "wan21_1_3b", "task": "video", "engine": "comfyui"},
+        ],
+    }), encoding="utf-8")
+    monkeypatch.setattr(model_catalog, "SHARED_CATALOG", shared)
+    tier = model_catalog.tier_for_vram(16)
+    assert tier == {"id": "16gb", "label": "16 GB", "vram_gb": 16, "recommended": "qwen2.5:7b", "source": "shared/model_catalog.json"}
+    groups = model_catalog.grouped(16, set())
+    assert groups[0]["label"] == "Up to 6 GB (e.g. RTX 2060)"
+    extra = next(m for g in groups for m in g["models"] if m["id"] == "mistral-small3.2:24b")
+    assert extra["family"] == "mistral" and extra["params_b"] == 24 and extra["vram_gb"] == 16
+    shared.write_text("not json", encoding="utf-8")
+    assert model_catalog.tier_for_vram(16)["source"] == "fallback"
+
+
+def test_chat_models_endpoint(
+    client: TestClient, http: Callable[[Handler], list[httpx.Request]], monkeypatch: pytest.MonkeyPatch, no_shared_catalog: None
+) -> None:
     from api import hardware
 
     http(ollama_handler)
@@ -330,10 +369,10 @@ def test_chat_models_endpoint(client: TestClient, http: Callable[[Handler], list
     detect.cache_clear = lambda: None  # type: ignore[attr-defined]
     monkeypatch.setattr(hardware, "detect_compute", detect)
     data = client.get("/api/ai/chat-models").json()
-    assert data["gpu_vram_gb"] == 16 and data["tier"]["id"] == "16gb" and data["recommended"] == "qwen3:14b"
+    assert data["gpu_vram_gb"] == 16 and data["tier"]["id"] == "16gb" and data["recommended"] == "qwen2.5:7b"
     assert data["ollama"] == {"reachable": True, "detail": "", "installed": ["qwen2.5:7b"]}
     assert data["lmstudio"]["reachable"] and data["lmstudio"]["models"] == ["qwen2.5-7b-instruct"]  # embeddings dropped
-    assert data["groups"][0]["label"].startswith("Up to 4 GB")
+    assert data["groups"][0]["label"] == "Up to 6 GB"
 
 
 def test_chat_models_when_nothing_runs(client: TestClient, http: Callable[[Handler], list[httpx.Request]]) -> None:

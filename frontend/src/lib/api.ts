@@ -4,6 +4,9 @@ import type {
   AppSettings,
   ApproveResponse,
   ChatModelsResponse,
+  GgufFiles,
+  GgufStartResult,
+  GgufStatus,
   EngineStatus,
   GeneratePlanRequest,
   GeneratePlanResponse,
@@ -54,6 +57,47 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
+/** POST a body and read an NDJSON progress stream; returns the last line. */
+async function streamProgress(
+  path: string,
+  body: unknown,
+  onProgress: (p: PullProgress) => void,
+  signal?: AbortSignal,
+): Promise<PullProgress> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    let detail = res.statusText;
+    try {
+      detail = ((await res.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+      /* non-JSON */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let last: PullProgress = { done: false, error: 'The download stopped without finishing.' };
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const parsed = splitNdjson(done ? `${buffer}
+` : buffer);
+    buffer = parsed.rest;
+    for (const line of parsed.lines) {
+      last = line;
+      onProgress(line);
+    }
+    if (done) break;
+  }
+  return last;
+}
+
 export const api = {
   status: (projectId?: string, setup = false) => {
     const q = new URLSearchParams();
@@ -81,39 +125,15 @@ export const api = {
   /** A11: chat models grouped by VRAM need, the GPU tier's recommendation, Ollama + LM Studio lists. */
   chatModels: () => request<ChatModelsResponse>('/api/ai/chat-models'),
   /** A11: pull an Ollama model (only after the user clicked Pull); calls onProgress per NDJSON line. */
-  pullOllamaModel: async (model: string, onProgress: (p: PullProgress) => void, signal?: AbortSignal): Promise<PullProgress> => {
-    const res = await fetch(`${API_BASE}/api/ai/ollama/pull`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model }),
-      signal,
-    });
-    if (!res.ok || !res.body) {
-      let detail = res.statusText;
-      try {
-        detail = ((await res.json()) as { detail?: string }).detail ?? detail;
-      } catch {
-        /* non-JSON */
-      }
-      throw new ApiError(res.status, detail);
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let last: PullProgress = { done: false, error: 'The download stopped without finishing.' };
-    for (;;) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const parsed = splitNdjson(done ? `${buffer}\n` : buffer);
-      buffer = parsed.rest;
-      for (const line of parsed.lines) {
-        last = line;
-        onProgress(line);
-      }
-      if (done) break;
-    }
-    return last;
-  },
+  pullOllamaModel: (model: string, onProgress: (p: PullProgress) => void, signal?: AbortSignal) =>
+    streamProgress('/api/ai/ollama/pull', { model }, onProgress, signal),
+  ggufStatus: () => request<GgufStatus>('/api/ai/gguf'),
+  ggufFiles: (repo: string) => request<GgufFiles>(`/api/ai/gguf/files?repo=${encodeURIComponent(repo)}`),
+  /** A11: download a .gguf from Hugging Face (only after the user clicked Download). */
+  downloadGguf: (repo: string, file: string, onProgress: (p: PullProgress) => void, signal?: AbortSignal) =>
+    streamProgress('/api/ai/gguf/download', { repo, file }, onProgress, signal),
+  startGguf: (repo: string, file: string) => post<GgufStartResult>('/api/ai/gguf/start', { repo, file }),
+  stopGguf: () => post<{ stopped: boolean; server: GgufStatus['server'] }>('/api/ai/gguf/stop', {}),
   mcpConfig: () => request<McpConfig>('/api/mcp/config'),
   mcpTest: () => post<McpTestResult>('/api/mcp/test', {}),
   polishPrompt: (prompt: string, context?: string) =>

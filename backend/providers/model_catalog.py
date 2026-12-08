@@ -11,7 +11,10 @@ to the CPU and gets much slower.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Optional
 
 
@@ -55,47 +58,92 @@ CATALOG: list[ChatModel] = [
 ]
 CATALOG_BY_ID = {m.id: m for m in CATALOG}
 
-# Groups shown in the picker: (upper VRAM bound in GB, label)
-GROUPS: list[tuple[float, str]] = [
-    (4, "Up to 4 GB · laptops & CPU"),
-    (8, "6-8 GB"),
-    (12, "10-12 GB"),
-    (16, "16 GB"),
-    (24, "24 GB"),
-    (1e9, "48 GB+ · workstations"),
+# Headings of the picker, by the model's VRAM need. The user can pick ANY model under any heading:
+# the detected GPU only marks one as recommended and warns about models that won't fit.
+# (upper VRAM bound in GB, fallback tier id, fallback label, fallback recommended Ollama tag)
+# Fallback until Prompt B10's shared/model_catalog.json is present; it mirrors B10's tiers and defaults.
+_FALLBACK_TIERS: list[tuple[float, str, str, str]] = [
+    (7.5, "6gb", "Up to 6 GB", "llama3.2:3b"),
+    (13.5, "12gb", "8 to 12 GB", "qwen2.5:7b"),
+    (22, "16gb", "16 GB", "qwen2.5:7b"),
+    (40, "24gb", "24 GB", "qwen2.5:14b"),
+    (1e9, "48gb", "48 GB or more", "qwen2.5:32b"),
 ]
+# Model VRAM need -> heading index (≤6, 8-12, 16, 24, 48+)
+_HEADING_BOUNDS = [6, 12, 16, 24, 1e9]
+SHARED_CATALOG = Path(__file__).resolve().parents[2] / "shared" / "model_catalog.json"
 
-# TODO(B10): replace with the hardware tiers from Prompt B10 (backend/core) once it is merged, so the
-# chat-model default and the render defaults agree on one tier per machine.
-# (min VRAM in GB, tier id, tier label, recommended Ollama tag). A 6 GB card keeps a 3B model so
-# ComfyUI still has room when the two share the GPU.
-_TIER_TABLE: list[tuple[float, str, str, str]] = [
-    (0, "cpu", "No usable GPU", "qwen2.5:3b"),
-    (5.5, "6gb", "6 GB GPU", "qwen2.5:3b"),
-    (7.5, "8gb", "8 GB GPU", "qwen2.5:7b"),
-    (11.5, "12gb", "12 GB GPU", "qwen3:8b"),
-    (15.5, "16gb", "16 GB GPU", "qwen3:14b"),
-    (23.5, "24gb", "24 GB GPU", "qwen3:32b"),
-    (47.5, "48gb", "48 GB+ GPU", "llama3.3:70b"),
-]
+
+def load_tiers(path: Optional[Path] = None) -> tuple[list[dict[str, Any]], str]:
+    """Tiers as ``[{id, label, min_vram_gb, max_vram_gb, recommended}]`` and where they came from.
+
+    Reads B10's ``shared/model_catalog.json`` when it exists and parses; otherwise the fallback table.
+    """
+    path = path or SHARED_CATALOG
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        tiers = [
+            {
+                "id": str(t["id"]),
+                "label": str(t["label"]),
+                "min_vram_gb": float(t.get("min_vram_gb") or 0),
+                "max_vram_gb": None if t.get("max_vram_gb") is None else float(t["max_vram_gb"]),
+                "recommended": str((t.get("defaults") or {}).get("plan_llm") or ""),
+            }
+            for t in data["tiers"]
+        ]
+        if tiers:
+            return tiers, "shared/model_catalog.json"
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    out, low = [], 0.0
+    for bound, tier_id, label, model in _FALLBACK_TIERS:
+        out.append({"id": tier_id, "label": label, "min_vram_gb": low, "max_vram_gb": None if bound >= 1e9 else bound, "recommended": model})
+        low = bound
+    return out, "fallback"
+
+
+def shared_plan_models(path: Optional[Path] = None) -> list[ChatModel]:
+    """Plan-writer LLMs listed in B10's shared catalog (so both lists stay in step)."""
+    path = path or SHARED_CATALOG
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for m in data.get("models") or []:
+        if not isinstance(m, dict) or m.get("task") != "plan_llm" or m.get("engine") != "ollama" or m.get("supported") is False:
+            continue
+        tag = str(m.get("engine_model") or m.get("id"))
+        size = re.search(r"(\d+(?:\.\d+)?)b", tag.split(":")[-1])
+        out.append(ChatModel(tag, str(m.get("name") or tag), tag.split(":")[0].rstrip("0123456789.").split("-")[0] or "other",
+                             float(size.group(1)) if size else 0.0, float(m.get("min_vram_gb") or 0), tag.replace(":", "-"),
+                             str(m.get("notes") or "")))
+    return out
+
+
+def all_models() -> list[ChatModel]:
+    """The built-in list plus any plan-writer model only B10's catalog has."""
+    extra = [m for m in shared_plan_models() if m.id not in CATALOG_BY_ID]
+    return CATALOG + extra
 
 
 def tier_for_vram(vram_gb: Optional[float]) -> dict[str, Any]:
     """The machine's tier and recommended chat model from the visual GPU's memory (None = no GPU)."""
+    tiers, source = load_tiers()
     vram = vram_gb or 0.0
-    chosen = _TIER_TABLE[0]
-    for row in _TIER_TABLE:
-        if vram >= row[0]:
-            chosen = row
-    _, tier_id, label, model = chosen
-    return {"id": tier_id, "label": label, "vram_gb": vram_gb, "recommended": model, "source": "a11_local_table"}
+    chosen = tiers[0]
+    for tier in tiers:
+        if vram >= tier["min_vram_gb"]:
+            chosen = tier
+    return {"id": chosen["id"], "label": chosen["label"], "vram_gb": vram_gb, "recommended": chosen["recommended"], "source": source}
 
 
-def group_label(vram_gb: float) -> str:
-    for bound, label in GROUPS:
-        if vram_gb <= bound:
-            return label
-    return GROUPS[-1][1]
+def heading_index(vram_need: float) -> int:
+    for i, bound in enumerate(_HEADING_BOUNDS):
+        if vram_need <= bound:
+            return i
+    return len(_HEADING_BOUNDS) - 1
 
 
 def fits(model: ChatModel, vram_gb: Optional[float]) -> bool:
@@ -103,28 +151,16 @@ def fits(model: ChatModel, vram_gb: Optional[float]) -> bool:
 
 
 def grouped(vram_gb: Optional[float], installed: set[str]) -> list[dict[str, Any]]:
-    """Catalog entries grouped by VRAM need, each marked with ``fits`` and ``installed``."""
-    out: list[dict[str, Any]] = []
-    for bound, label in GROUPS:
-        lower = max((b for b, _ in GROUPS if b < bound), default=0)
-        members = [m for m in CATALOG if lower < m.vram_gb <= bound]
-        if not members:
-            continue
-        out.append(
-            {
-                "label": label,
-                "max_vram_gb": None if bound >= 1e9 else bound,
-                "models": [
-                    {
-                        **asdict(m),
-                        "fits": fits(m, vram_gb),
-                        "installed": is_installed(m.id, installed),
-                    }
-                    for m in members
-                ],
-            }
-        )
-    return out
+    """Every model, grouped under the tier headings by VRAM need, marked with ``fits`` and ``installed``."""
+    tiers, _ = load_tiers()
+    groups: list[dict[str, Any]] = [
+        {"label": t["label"], "max_vram_gb": None if i == len(_HEADING_BOUNDS) - 1 else _HEADING_BOUNDS[i], "models": []}
+        for i, t in enumerate(tiers[: len(_HEADING_BOUNDS)])
+    ]
+    for m in sorted(all_models(), key=lambda m: (m.vram_gb, m.params_b, m.id)):
+        idx = min(heading_index(m.vram_gb), len(groups) - 1)
+        groups[idx]["models"].append({**asdict(m), "fits": fits(m, vram_gb), "installed": is_installed(m.id, installed)})
+    return [g for g in groups if g["models"]]
 
 
 def is_installed(model_id: str, installed: set[str]) -> bool:

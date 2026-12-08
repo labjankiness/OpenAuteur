@@ -81,6 +81,12 @@ export interface AppSettings {
   /** Base URL of a local OpenAI-compatible server (LM Studio, llama-server, vLLM). */
   openai_compat_url: string;
   llm_timeout_sec: number;
+  /** A11: folder for GGUF files from Hugging Face; null = backend/gguf_models. */
+  gguf_dir?: string | null;
+  /** A11: llama.cpp llama-server executable; null = auto-resolve. */
+  llama_server_path?: string | null;
+  /** A11: port OpenAuteur starts llama-server on (127.0.0.1). */
+  llama_server_port?: number;
 }
 
 export type AiProviderKind = 'local' | 'cloud' | 'cli';
@@ -339,6 +345,9 @@ export interface McpConfig {
   mcp_json: string;
   server_exists: boolean;
   steps: string[];
+  platform?: string;
+  /** Set on macOS: this path hasn't been tried there */
+  untested?: string | null;
 }
 
 export interface McpTestResult {
@@ -346,4 +355,38 @@ export interface McpTestResult {
   message: string;
   tools: string[];
   latency_ms?: number;
+}
+
+export interface GgufSuggestion {
+  repo: string;
+  file: string;
+  label: string;
+  vram_gb: number;
+  license: string;
+  /** hf.co/<repo>:<quant>, for pulling the same file with Ollama */
+  ollama_tag: string | null;
+}
+
+export interface GgufStatus {
+  llama_server: { path: string | null; source: string; found: boolean };
+  install_help: { os: string; command: string; url: string; note: string; untested: boolean };
+  gguf_dir: string;
+  downloaded: { repo: string; file: string; size_gb: number; path: string }[];
+  suggested: GgufSuggestion[];
+  server: { running: boolean; model: string | null; port: number | null; exit_code: number | null; log: string };
+  port: number;
+}
+
+export interface GgufFiles {
+  repo: string;
+  files: { file: string; size_gb: number | null; quant: string | null }[];
+  ollama_tags: Record<string, string | null>;
+}
+
+export interface GgufStartResult {
+  server: GgufStatus['server'];
+  command: string[];
+  openai_compat_url: string;
+  model: string;
+  note: string;
 }
