@@ -50,6 +50,9 @@ class ApproveRequest(BaseModel):
     # v1.4.0: the open project's export settings / caption style (else the plan's platform preset decides)
     export_settings: Optional[ExportSettings] = None
     caption_style: Optional[CaptionStyle] = None
+    # A11: write the new timeline into the plan's project before rendering starts (the editor saves its
+    # own copy; the MCP server has no editor, so it asks the backend to do it)
+    save_project: bool = False
 
 
 @router.post("/api/plan/approve")
@@ -58,6 +61,10 @@ async def approve_plan(req: ApproveRequest) -> dict[str, Any]:
     settings = load_settings()
     plan = req.plan.model_copy(update={"status": "approved"})
     timeline = plan_to_timeline(plan, settings, req.export_settings, req.caption_style)
+    if req.save_project:
+        from .projects import save_project
+
+        save_project(timeline.project_id, timeline.model_copy(deep=True))
 
     async def body(emit):  # type: ignore[no-untyped-def]
         return _saved(await scheduler_bridge.run_generation(timeline, settings, emit))

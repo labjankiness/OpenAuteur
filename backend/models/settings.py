@@ -61,3 +61,10 @@ class AppSettings(BaseModel):
     # Base URL of a local OpenAI-compatible server (LM Studio, llama.cpp llama-server, vLLM)
     openai_compat_url: str = "http://127.0.0.1:1234/v1"
     llm_timeout_sec: float = Field(default=120.0, gt=0, le=900)
+    # --- GGUF chat models from Hugging Face run by llama.cpp llama-server (A11; providers/gguf.py)
+    # Folder for downloaded .gguf files; null = backend/gguf_models
+    gguf_dir: Optional[str] = None
+    # llama-server executable; null = auto-resolve (PATH, then standard install locations)
+    llama_server_path: Optional[str] = None
+    # Port OpenAuteur starts llama-server on (bound to 127.0.0.1)
+    llama_server_port: int = Field(default=8081, ge=1024, le=65535)

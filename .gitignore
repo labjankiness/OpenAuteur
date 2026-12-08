@@ -24,3 +24,5 @@ render_timings.json
 *.wav
 *.mp3
 *.blend
+# GGUF chat models downloaded from Hugging Face (Prompt A11)
+backend/gguf_models/

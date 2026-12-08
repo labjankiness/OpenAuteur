@@ -83,6 +83,20 @@ sent to `POST /api/plan/approve` — the Human-in-the-Loop gate (CLAUDE.md rule 
   the open project's, so Pro-mode changes survive approval).
 - `scenes[]` map to `video_main` clips laid end-to-end; `narration` → `voiceover` `tts` clips (+ `overlay_text` captions when `audio.generate_captions`); `sfx[]` → `sfx` clips; `audio.music_prompt` → one `music` clip spanning the whole timeline.
 
+**Approval request extras.** `POST /api/plan/approve` also takes `save_project: bool` (default `false`, A11): when
+true the backend writes the new timeline into the plan's project before rendering starts. The editor saves its own
+copy and leaves it off; the MCP server (`backend/mcp_server.py`) sets it. `POST /api/projects` `{title,
+platform_preset, project_id?}` creates an empty project with the preset applied (409 if the id exists).
+
+## MCP server (`backend/mcp_server.py`, A11)
+
+stdio MCP server for LM Studio, Claude Desktop and other MCP clients; it only calls the backend's HTTP API
+(`--api`, default `http://127.0.0.1:8000`). Tools: `list_projects`, `open_project`, `create_project`,
+`draft_plan`, `show_draft`, `edit_draft`, `approve_plan`, `render_status`, `regenerate_clip`, `export_video`.
+Drafts live in the server process; `approve_plan` needs `plan_id` and the `draft_version` the user saw, so the
+gate above still holds. `GET /api/mcp/config` returns the `mcp.json` entry (`{"mcpServers": {"openauteur":
+{command, args, env}}}`) and `POST /api/mcp/test` starts the server and lists its tools.
+
 ## Progress Event (`progress_event_schema.json`)
 
 Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
@@ -130,3 +144,10 @@ default); `llm_timeout_sec` caps each call. **API keys are never stored here**: 
 /api/ai/providers/{id}/key` puts them in the OS keychain (`keyring`), and the API only ever returns
 whether a key is set and its last 4 characters. Claude Code and Gemini CLI are detected but never driven
 with a subscription, because their providers' terms don't allow it (see `backend/providers/llm_cli.py`).
+
+**GGUF from Hugging Face (A11).** `gguf_dir` (`null` = `backend/gguf_models`, git-ignored) holds `.gguf` files
+the user downloads from Hugging Face (only after clicking Download), as `<owner>__<repo>/<file>`.
+`llama_server_path` (`null` = `shutil.which("llama-server")`, then standard per-OS locations; the macOS ones are
+untested) and `llama_server_port` (default 8081, bound to 127.0.0.1) are used to start llama.cpp `llama-server`
+with an argument list; starting a model sets `openai_compat_url` and `llm_models.openai_compat` so the
+`openai_compat` provider drafts plans with it. OpenAuteur never installs llama.cpp.

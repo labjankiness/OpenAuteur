@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import type { AiProviderInfo, AiProviderState, AiProvidersResponse, AiTestResult, AppSettings, OllamaModelsResponse } from '../types/api';
+import { ChatModelPicker } from './ChatModelPicker';
 import { Button, Field, Section, inputClass } from './ui';
 
 /** States in which a provider can draft plans (others are shown but not offered as the default). */
@@ -181,6 +182,7 @@ export function AiProvidersSection({ draft, set }: Props) {
               )}
             </ProviderCard>
           ))}
+        <ChatModelPicker draft={draft} set={set} onPulled={() => void refreshOllama(draft.ollama_url)} />
         {info && info.large_open_models.length > 0 && (
           <details className="text-[11px] text-zinc-400">
             <summary className="cursor-pointer">Very large open models (need a server or an API)</summary>

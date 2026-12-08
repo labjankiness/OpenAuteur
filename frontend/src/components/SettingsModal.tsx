@@ -6,6 +6,7 @@ import type { GpuMode } from '../types/timeline';
 import { Button, Field, Section, inputClass } from './ui';
 import { WorkerHealth } from './WorkerHealth';
 import { AiProvidersSection } from './AiProvidersSection';
+import { McpSection } from './McpSection';
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
@@ -182,6 +183,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
             {/* Ollama URL/model live in the AI Providers section with the other Showrunner LLMs. */}
             <AiProvidersSection draft={draft} set={set} />
+            <McpSection />
 
             <Section title="Local Services">
               <Field label="ComfyUI URL">
