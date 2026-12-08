@@ -38,6 +38,8 @@ export interface AppSettings {
   comfy_image_workflow: string | null;
   caption_font_path: string | null;
   cloud_provider: string | null;
+  /** Python executable of a separate AudioCraft venv for music/SFX; null = backend's own Python. */
+  audiocraft_python: string | null;
 }
 
 export interface ComputeDevice {

@@ -73,4 +73,6 @@ workers for binary/device resolution. `ffmpeg_path` / `blender_path` of `null` m
 to ComfyUI workflows exported via *Save (API Format)*; `null` uses the bundled templates in
 `backend/workers/comfy_workflows/`. `caption_font_path` (`null` = OS default font) is used for burned-in
 captions. `cloud_provider` names an adapter in `backend/providers/` that is tried when local ComfyUI is
-unreachable (`null` = local only).
+unreachable (`null` = local only). `audiocraft_python` is the Python executable of a separate venv with
+AudioCraft (it pins an old torch); music/SFX run in a worker process started with it (`null` = the
+backend's own Python).

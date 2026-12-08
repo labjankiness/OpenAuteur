@@ -55,7 +55,7 @@ def _kokoro_pipeline(lang_code: str, device: str) -> Any:
             from kokoro import KPipeline  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WorkerUnavailable("Narration needs Kokoro TTS: `pip install kokoro soundfile` (F5-TTS is not wired yet).") from exc
-        from core.gpu_scheduler import torch_device
+        from core.devices import torch_device
 
         try:
             pipeline = KPipeline(lang_code=lang_code, repo_id=KOKORO_REPO, device=torch_device(device))
@@ -104,7 +104,7 @@ def _audiocraft_model(kind: str, name: str, device: str) -> Any:
                 from audiocraft.models import AudioGen as Model  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WorkerUnavailable("Music/SFX generation needs AudioCraft: `pip install audiocraft soundfile`.") from exc
-        from core.gpu_scheduler import torch_device
+        from core.devices import torch_device
 
         target = torch_device(device)
         try:

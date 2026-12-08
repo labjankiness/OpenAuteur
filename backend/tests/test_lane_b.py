@@ -193,11 +193,10 @@ def test_chunk_words_breaks_on_punctuation_and_length():
 def test_missing_tts_package_reports_install_hint():
     from workers.base import WorkerUnavailable
 
-    try:
-        import kokoro  # noqa: F401
+    import importlib.util
+
+    if importlib.util.find_spec("kokoro") is not None:  # find_spec: importing kokoro loads torch (~30 s)
         pytest.skip("kokoro installed")
-    except ImportError:
-        pass
     with pytest.raises(WorkerUnavailable, match="pip install kokoro"):
         audio_worker.synthesize_speech("hi", "af_heart", MEDIA_ROOT / "x", "cpu")
 
@@ -542,3 +541,137 @@ def test_cancelled_comfyui_job_is_dequeued_and_interrupted(tmp_path):
     asyncio.run(main())
     assert ("/queue", {"delete": ["p1"]}) in calls
     assert ("/interrupt", {"prompt_id": "p1"}) in calls
+
+
+# --------------------------------------------------------------------------- B4: audio worker process
+def _pid_alive(pid: int) -> bool:
+    """Whether a process is still running (Windows: exit code still STILL_ACTIVE)."""
+    import os
+    import sys
+
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(handle, ctypes.byref(code))
+        k.CloseHandle(handle)
+        return code.value == 259
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@pytest.fixture
+def audio_proc():
+    from workers.audio_client import AudioProcess
+    import sys
+
+    proc = AudioProcess(sys.executable, "test")
+    yield proc
+    proc.stop()
+
+
+def test_audio_worker_round_trip_and_errors(audio_proc):
+    from workers.audio_client import AudioProcess  # noqa: F401
+
+    info = audio_proc.request("ping", {})
+    # On Windows a venv python.exe is a launcher, so the interpreter pid can differ from Popen's pid.
+    assert info["pid"] != __import__("os").getpid() and _pid_alive(info["pid"])
+    # Same process is reused (warm) for the next request.
+    assert audio_proc.request("ping", {})["pid"] == info["pid"]
+    with pytest.raises(ValueError, match="empty"):
+        audio_proc.request("speech", {"text": "  ", "voice": "af_heart", "out": "x", "device": "cpu"})
+    with pytest.raises(ValueError, match="KeyError"):
+        audio_proc.request("no_such_op", {})
+    assert audio_proc.request("ping", {})["pid"] == info["pid"]  # errors don't kill it
+
+
+def test_cancelling_a_request_kills_the_audio_worker(audio_proc):
+    import time
+
+    real_pid = audio_proc.request("ping", {})["pid"]
+
+    async def main() -> float:
+        task = asyncio.create_task(audio_proc.call("sleep", seconds=30))
+        await asyncio.sleep(1.5)  # let it start and pick up the request
+        assert audio_proc.running
+        t0 = time.monotonic()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return time.monotonic() - t0
+
+    elapsed = asyncio.run(main())
+    assert elapsed < 5 and not audio_proc.running
+    for _ in range(30):  # the interpreter doing the work is gone too, not just the launcher
+        if not _pid_alive(real_pid):
+            break
+        time.sleep(0.1)
+    assert not _pid_alive(real_pid)
+    assert audio_proc.request("ping", {})["pid"]  # a fresh process starts on the next call
+
+
+def test_idle_audio_worker_shuts_down(audio_proc, monkeypatch):
+    import time
+
+    from workers import audio_client
+
+    monkeypatch.setattr(audio_client, "IDLE_SHUTDOWN_SEC", 0.5)
+    audio_proc.request("ping", {})
+    assert audio_proc.running
+    for _ in range(40):
+        if not audio_proc.running:
+            break
+        time.sleep(0.1)
+    assert not audio_proc.running
+
+
+def test_missing_audiocraft_python_is_worker_unavailable():
+    from workers import audio_client
+    from workers.base import WorkerUnavailable
+
+    with pytest.raises(WorkerUnavailable, match="audiocraft_python"):
+        audio_client.get_process("Z:/nope/python.exe")
+
+
+def test_compute_detection_does_not_import_torch():
+    import subprocess
+    import sys
+
+    code = "import sys; from core.gpu_scheduler import detect_compute_backend as d; d(); print('torch' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent.parent))
+    assert out.returncode == 0, out.stderr[-500:]
+    assert out.stdout.strip() == "False"
+
+
+def test_blender_script_compiles_and_requires_3_2():
+    import py_compile
+
+    # Blender exits 0 even when the script has a syntax error, so catch that here.
+    py_compile.compile(str(blender_3d_worker.SCRIPT_PATH), doraise=True)
+    assert "MIN_BLENDER = (3, 2, 0)" in blender_3d_worker.SCRIPT_PATH.read_text(encoding="utf-8")
+
+
+def test_audio_release_stops_worker_only_in_single_lane_mode(monkeypatch):
+    from models.settings import AppSettings
+    from workers import audio_client
+
+    stops: list[bool] = []
+    monkeypatch.setattr(audio_client, "shutdown_all", lambda: stops.append(True))
+    monkeypatch.setattr(gpu_scheduler, "free_device_memory", lambda device: None)
+    workers = gpu_scheduler.LocalWorkers(AppSettings())
+    asyncio.run(workers.release("audio", "cuda:0"))
+    assert stops == [True]  # single lane: the visual stage gets all memory back
+    workers.keep_audio_warm = True
+    asyncio.run(workers.release("audio", "dml:1"))
+    assert stops == [True]  # multi lane: models stay loaded for the next job
+
+    multi = GPUScheduler(mock_mode=False, gpu_config={"mode": "auto"}, compute=MIXED, settings=AppSettings())
+    single = GPUScheduler(mock_mode=False, gpu_config={"mode": "single"}, compute=MIXED, settings=AppSettings())
+    assert multi.workers.keep_audio_warm is True and single.workers.keep_audio_warm is False

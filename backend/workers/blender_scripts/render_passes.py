@@ -8,6 +8,10 @@ Run by ``blender_3d_worker.py`` as::
 Passes are rendered with Cycles (1 sample) using emission-only override materials, so the
 output does not depend on the compositor API (which changed in Blender 5.x):
 ``DIR/depth_####.png`` (near = white) and ``DIR/normal_####.png`` (camera-space, 0.5-centred).
+
+Minimum Blender: 3.2 (``bpy.context.temp_override``, needed to bake the rigid-body cache headless).
+Verified on 5.3. Avoids the APIs Blender 4.0 broke (operator context dicts, node-group interfaces,
+Principled BSDF input names) and the 5.x compositor, so 4.x is expected to work but is untested.
 """
 
 import argparse
@@ -17,6 +21,8 @@ import sys
 from pathlib import Path
 
 import bpy  # type: ignore[import-not-found]
+
+MIN_BLENDER = (3, 2, 0)
 
 
 def parse_args():
@@ -207,6 +213,12 @@ def render_pass(scene, out_dir, prefix):
 
 
 def main():
+    if tuple(bpy.app.version) < MIN_BLENDER:
+        sys.stderr.write(
+            f"OpenAuteur needs Blender {'.'.join(map(str, MIN_BLENDER))}+ for its 3D/sim passes; "
+            f"found {bpy.app.version_string}." + "\n"
+        )
+        sys.exit(2)
     args = parse_args()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -11,5 +11,6 @@
   "comfy_video_workflow": null,
   "comfy_image_workflow": null,
   "caption_font_path": null,
-  "cloud_provider": null
+  "cloud_provider": null,
+  "audiocraft_python": null
 }

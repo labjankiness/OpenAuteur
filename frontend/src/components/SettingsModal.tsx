@@ -207,6 +207,14 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   onChange={(e) => set({ caption_font_path: e.target.value.trim() || null })}
                 />
               </Field>
+              <Field label="AudioCraft Python (music / SFX venv)">
+                <input
+                  className={inputClass}
+                  placeholder="Backend's own Python"
+                  value={draft.audiocraft_python ?? ''}
+                  onChange={(e) => set({ audiocraft_python: e.target.value.trim() || null })}
+                />
+              </Field>
             </Section>
           </>
         )}

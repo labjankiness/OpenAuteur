@@ -31,3 +31,5 @@ class AppSettings(BaseModel):
     caption_font_path: Optional[str] = None
     # Registered name in backend/providers/ used when local ComfyUI is unreachable; null = local only
     cloud_provider: Optional[str] = None
+    # Python of a separate venv with AudioCraft (it pins an old torch); null = the backend's own Python
+    audiocraft_python: Optional[str] = None

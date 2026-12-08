@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import importlib.util
 import logging
 import os
 import platform
@@ -36,6 +37,7 @@ from models.timeline import Clip, Timeline, Transform
 
 from . import gpu_detect, paths
 from .binaries import resolve_ffmpeg, resolve_ffprobe
+from .devices import torch_device  # noqa: F401 - re-exported for callers/tests
 from .settings import load_settings
 
 log = logging.getLogger(__name__)
@@ -55,52 +57,40 @@ def detect_compute_backend() -> dict[str, Any]:
     """``{"backend": "cuda"|"mps"|"cpu", "devices": [{"id", "name", "memory_gb", "vendor", "runtime"}],
     "torch_available": bool}``.
 
-    CUDA devices come from torch, or from ``nvidia-smi`` when torch isn't installed yet. Non-NVIDIA
-    GPUs on Windows (e.g. an AMD card next to an NVIDIA one) are appended as ``dml:N`` so they can
-    host the audio lane / export encoder in mixed-vendor dual-GPU mode.
+    Same order as CLAUDE.md rule 3 (CUDA, then Apple MPS, then CPU) without importing torch: the API
+    process never runs models (they live in ComfyUI and the audio worker process), and importing torch
+    here cost 10-40 s on the first ``/api/hardware`` request. If torch is already loaded in this process
+    its answers are used; otherwise CUDA devices come from ``nvidia-smi`` (PCI bus order, which the audio
+    worker also uses via ``CUDA_DEVICE_ORDER=PCI_BUS_ID``) and MPS from Apple Silicon detection.
+    Non-NVIDIA GPUs on Windows (e.g. an AMD card next to an NVIDIA one) are appended as ``dml:N`` so they
+    can host the audio lane / export encoder in mixed-vendor dual-GPU mode.
     """
     cpu = {"id": "cpu", "name": platform.processor() or platform.machine() or "CPU", "memory_gb": None,
            "vendor": "cpu", "runtime": "cpu"}
-    torch_available = True
+    torch = sys.modules.get("torch")
+    torch_available = torch is not None or importlib.util.find_spec("torch") is not None
+    mps = {"backend": "mps", "devices": [{"id": "mps", "name": "Apple Silicon (unified memory)", "memory_gb": None,
+                                         "vendor": "apple", "runtime": "mps"}], "torch_available": torch_available}
     cuda_devices: list[dict[str, Any]] = []
     try:
-        import torch  # type: ignore[import-not-found]
-    except Exception:  # noqa: BLE001 - missing or broken torch install
-        torch = None
-        torch_available = False
-    try:
-        if torch is not None and torch.cuda.is_available():
-            for idx in range(torch.cuda.device_count()):
-                props = torch.cuda.get_device_properties(idx)
-                cuda_devices.append({"id": f"cuda:{idx}", "name": props.name,
-                                     "memory_gb": round(props.total_memory / 1024**3, 1), "vendor": "nvidia", "runtime": "cuda"})
-        elif torch is not None and getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
-            return {
-                "backend": "mps",
-                "devices": [{"id": "mps", "name": "Apple Silicon (unified memory)", "memory_gb": None,
-                             "vendor": "apple", "runtime": "mps"}],
-                "torch_available": True,
-            }
+        if torch is not None:
+            if torch.cuda.is_available():
+                for idx in range(torch.cuda.device_count()):
+                    props = torch.cuda.get_device_properties(idx)
+                    cuda_devices.append({"id": f"cuda:{idx}", "name": props.name,
+                                         "memory_gb": round(props.total_memory / 1024**3, 1), "vendor": "nvidia", "runtime": "cuda"})
+            elif getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+                return mps
+        else:
+            cuda_devices = gpu_detect.nvidia_smi_devices()
+            if not cuda_devices and platform.system() == "Darwin" and platform.machine() == "arm64" and torch_available:
+                return mps
     except Exception as exc:  # noqa: BLE001 - driver errors shouldn't crash detection
         log.warning("GPU probe failed: %s", exc)
-    if not cuda_devices and torch is None:
-        cuda_devices = gpu_detect.nvidia_smi_devices()  # visible before torch is installed
     aux = gpu_detect.secondary_gpus()
     if cuda_devices:
         return {"backend": "cuda", "devices": cuda_devices + aux, "torch_available": torch_available}
     return {"backend": "cpu", "devices": [cpu] + aux, "torch_available": torch_available}
-
-
-def torch_device(device: str) -> Any:
-    """Map a lane device id to something torch accepts. ``dml:N`` -> DirectML, or ``"cpu"`` if unavailable."""
-    if device.startswith("dml"):
-        try:
-            import torch_directml  # type: ignore[import-not-found]
-
-            return torch_directml.device(int(device.split(":")[1]) if ":" in device else 0)
-        except Exception:  # noqa: BLE001
-            return "cpu"
-    return device
 
 
 def device_label(device: str, compute: dict[str, Any]) -> str:
@@ -244,32 +234,44 @@ class Workers(Protocol):
 
 
 class LocalWorkers:
-    """Real inference via backend/workers/* (imports are lazy so missing packages only fail their task)."""
+    """Real inference via backend/workers/* (imports are lazy so missing packages only fail their task).
+
+    Audio models (Kokoro, faster-whisper, AudioCraft) run in a separate worker process
+    (``workers.audio_client``): cancelling a job kills it mid-inference, and models stay warm between
+    jobs. ``keep_audio_warm`` (set by the scheduler in multi-lane mode, where audio has its own device)
+    keeps that process alive between stages; otherwise it is stopped so the visual stage gets all memory.
+    """
 
     def __init__(self, settings: AppSettings) -> None:
         self.settings = settings
         self.ffprobe = resolve_ffprobe(resolve_ffmpeg(settings.ffmpeg_path).path).path
+        self.keep_audio_warm = False
 
     async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
-        from workers import audio_worker
+        from workers import audio_client
 
         stem = ctx.out_dir / f"{clip.id}_{uuid.uuid4().hex[:6]}"
+        stem.parent.mkdir(parents=True, exist_ok=True)
         if clip.type == "tts":
-            media = await asyncio.to_thread(audio_worker.synthesize_speech, clip.text or "", clip.prompt, stem, ctx.device)
+            media = await audio_client.synthesize_speech(clip.text or "", clip.prompt, stem, ctx.device)
         elif clip.type == "music":
-            media = await asyncio.to_thread(audio_worker.generate_music, clip.prompt, clip.duration_sec, stem, ctx.device)
+            media = await audio_client.generate_music(
+                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python
+            )
         else:
-            media = await asyncio.to_thread(audio_worker.generate_sfx, clip.prompt, clip.duration_sec, stem, ctx.device)
+            media = await audio_client.generate_sfx(
+                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python
+            )
         return media.path, media.duration_sec
 
     async def transcribe(self, vo: Clip, audio_path: Optional[Path], ctx: TaskContext) -> list[dict[str, Any]]:
-        from workers import audio_worker
+        from workers import audio_client, audio_worker
         from workers.base import WorkerUnavailable
 
         if audio_path is None or not audio_path.is_file():
             return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
         try:
-            return list(await asyncio.to_thread(audio_worker.transcribe_words, audio_path, ctx.device))
+            return await audio_client.transcribe_words(audio_path, ctx.device)
         except WorkerUnavailable as exc:
             log.warning("%s - falling back to evenly spaced captions", exc)
             return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
@@ -320,9 +322,12 @@ class LocalWorkers:
 
     async def release(self, lane: Lane, device: str) -> None:
         if lane == "audio":
-            from workers import audio_worker
+            from workers import audio_client
 
-            audio_worker.unload()
+            # Single lane: stop the worker so the next stage gets every byte back (CUDA context included).
+            # Multi lane: audio has its own device, so keep the models loaded for the next job.
+            if not self.keep_audio_warm:
+                await asyncio.to_thread(audio_client.shutdown_all)
         else:
             from workers import visual_worker
 
@@ -455,6 +460,7 @@ class GPUScheduler:
             self.workers = MockWorkers(resolve_ffmpeg(self.settings.ffmpeg_path).path, _mock_delay())
         else:
             self.workers = LocalWorkers(self.settings)
+            self.workers.keep_audio_warm = self.mode == "multi"
 
     # ------------------------------------------------------------------ public
     async def run_timeline(
