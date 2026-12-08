@@ -891,3 +891,12 @@ def test_llm_written_voice_falls_back_to_a_kokoro_voice():
     assert audio_worker.kokoro_voice(None) == "af_heart"
     assert audio_worker.kokoro_voice(" BM_George ") == "bm_george"
     assert audio_worker.kokoro_voice("zf_xiaobei") == "zf_xiaobei"
+
+
+def test_llm_plans_keep_at_most_two_sfx_per_scene():
+    from api.showrunner import GeneratePlanRequest, normalize_plan
+
+    raw = {"title": "t", "audio": {"music_prompt": "m"}, "thumbnail": {"prompt": "p"},
+           "scenes": [{"duration_sec": 4, "visual_prompt": "v", "camera": "static", "narration": "",
+                       "requires_3d": False, "requires_sim": False, "sfx": [f"fx{i}" for i in range(8)]}]}
+    assert normalize_plan(raw, GeneratePlanRequest(concept="c"), "ollama").scenes[0].sfx == ["fx0", "fx1"]

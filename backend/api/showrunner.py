@@ -35,8 +35,11 @@ Rules:
 - narration is the voiceover spoken during that scene (may be empty).
 - Set requires_3d=true only when precise 3D camera tracking/geometry is essential.
 - Set requires_sim=true only for physics (falling objects, cloth, fluids, collisions) and explain in sim_notes.
-- sfx is a short list of sound effects for the scene.
+- sfx is a list of at most 2 sound effects for the scene (each one is slow to generate).
 - music_prompt describes background music; thumbnail.prompt describes a striking thumbnail."""
+
+# The LLM tends to over-produce effects, and each costs minutes on CPU. Users can still add more.
+MAX_SFX_PER_SCENE = 2
 
 # JSON schema handed to Ollama's structured-output ``format`` field (LLM-facing subset).
 LLM_PLAN_SCHEMA: dict[str, Any] = {
@@ -56,7 +59,7 @@ LLM_PLAN_SCHEMA: dict[str, Any] = {
                     "requires_3d": {"type": "boolean"},
                     "requires_sim": {"type": "boolean"},
                     "sim_notes": {"type": ["string", "null"]},
-                    "sfx": {"type": "array", "items": {"type": "string"}},
+                    "sfx": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
                 },
                 "required": ["duration_sec", "visual_prompt", "camera", "narration", "requires_3d", "requires_sim"],
             },
@@ -114,7 +117,7 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: Litera
                 "id": f"scene_{index:02d}",
                 "order": index,
                 "duration_sec": min(max(float(duration), 1.0), 60.0),
-                "sfx": [str(s) for s in scene.get("sfx") or []],
+                "sfx": [str(s) for s in scene.get("sfx") or []][:MAX_SFX_PER_SCENE],
             }
         )
     return ProductionPlan.model_validate(

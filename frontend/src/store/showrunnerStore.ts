@@ -19,6 +19,8 @@ export interface JobState {
   lastMessage: string;
   events: ProgressEvent[];
   outputUrl: string | null;
+  /** Project the job was started from (undefined for jobs stored by an older version). */
+  projectId?: string;
 }
 
 interface ShowrunnerStore {
@@ -46,7 +48,7 @@ interface ShowrunnerStore {
 }
 
 const ACTIVE_JOBS_KEY = 'openauteur.activeJobs';
-type StoredJob = { job_id: string; kind: JobKind };
+type StoredJob = { job_id: string; kind: JobKind; projectId?: string };
 
 function readStoredJobs(): StoredJob[] {
   try {
@@ -68,17 +70,25 @@ let msgCounter = 0;
 const msg = (role: ChatMessage['role'], content: string): ChatMessage => ({ id: `m${++msgCounter}`, role, content });
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MAX_EVENTS = 300;
+const GREETING = 'Describe your video. I will draft a Production Plan you can edit before anything renders.';
+const currentProject = () => useTimelineStore.getState().timeline.project_id;
+
+/** The newest job of `kind` started from `projectId`, so its progress and download link follow the project. */
+function latestJob(jobs: Record<string, JobState>, kind: JobKind, projectId: string): string | null {
+  const mine = Object.values(jobs).filter((j) => j.kind === kind && j.projectId === projectId);
+  return mine.length ? mine[mine.length - 1].job_id : null;
+}
 
 export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
   const pushMessage = (m: ChatMessage) => set((s) => ({ messages: [...s.messages, m] }));
 
   /** Track a backend job over WebSocket and reflect clip statuses into the timeline store. */
-  const trackJob = (job_id: string, kind: JobKind, wsUrl: string) => {
-    rememberJob({ job_id, kind });
+  const trackJob = (job_id: string, kind: JobKind, wsUrl: string, projectId: string | undefined) => {
+    rememberJob({ job_id, kind, projectId });
     set((s) => ({
       jobs: {
         ...s.jobs,
-        [job_id]: { job_id, kind, status: 'running', progress: 0, lastMessage: 'Queued', events: [], outputUrl: null },
+        [job_id]: { job_id, kind, status: 'running', progress: 0, lastMessage: 'Queued', events: [], outputUrl: null, projectId },
       },
     }));
     const seen = new Set<string>();
@@ -90,14 +100,18 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       seen.add(key);
 
       const tl = useTimelineStore.getState();
-      if (event.clip_id) {
+      // Clip ids repeat between projects, so a job only touches the project it was started from.
+      const elsewhere = projectId !== undefined && tl.timeline.project_id !== projectId;
+      if (event.clip_id && !elsewhere) {
         if (event.status === 'running') tl.setClipStatus(event.clip_id, 'generating');
         else if (event.status === 'completed') tl.setClipStatus(event.clip_id, 'ready');
         else if (event.status === 'failed') tl.setClipStatus(event.clip_id, 'failed');
       }
       const done = event.stage === 'done';
       const serverTimeline = done && event.status === 'completed' ? event.result?.timeline : undefined;
-      if (serverTimeline) {
+      if (serverTimeline && elsewhere) {
+        void api.saveProject(serverTimeline).catch(() => undefined); // keep the result with its own project
+      } else if (serverTimeline) {
         // After a reload the local timeline may be empty or another project: adopt the server's.
         if (tl.timeline.project_id !== serverTimeline.project_id || timelineDuration(tl.timeline) === 0) {
           tl.setTimeline(serverTimeline, false);
@@ -125,7 +139,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       if (done) {
         sub.close();
         forgetJob(job_id);
-        if (kind === 'render') {
+        if (kind === 'render' && !elsewhere) {
           pushMessage(
             msg(
               event.status === 'completed' ? 'assistant' : 'system',
@@ -147,12 +161,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
   };
 
   return {
-    messages: [
-      msg(
-        'assistant',
-        'Describe your video. I will draft a Production Plan you can edit before anything renders.',
-      ),
-    ],
+    messages: [msg('assistant', GREETING)],
     draftPlan: null,
     isGenerating: false,
     isApproving: false,
@@ -189,8 +198,9 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
           scene_count: sceneCount,
           history,
         });
+        if (currentProject() !== timeline.project_id) return; // switched projects while drafting
         set({ draftPlan: res.plan });
-        const summary = `Drafted “${res.plan.title}” — ${res.plan.scenes.length} scenes. Review and edit the plan below, then approve to render.`;
+        const summary = `Drafted “${res.plan.title}” — ${res.plan.scenes.length} ${res.plan.scenes.length === 1 ? 'scene' : 'scenes'}. Review and edit the plan below, then approve to render.`;
         pushMessage(msg('assistant', res.source === 'mock' ? `${summary}\n(Template plan: ${res.warning ?? 'Ollama unavailable'})` : summary));
       } catch (e) {
         pushMessage(msg('system', `Plan generation failed: ${errorText(e)}`));
@@ -225,7 +235,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         void useTimelineStore.getState().saveProject(); // persist the approved timeline right away
         set({ draftPlan: null, activeRenderJobId: res.job_id });
         pushMessage(msg('assistant', `Plan approved. Rendering started (job ${res.job_id}).`));
-        trackJob(res.job_id, 'render', res.ws_url);
+        trackJob(res.job_id, 'render', res.ws_url, res.timeline.project_id);
       } catch (e) {
         pushMessage(msg('system', `Approval failed: ${errorText(e)}`));
       } finally {
@@ -238,7 +248,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       try {
         useTimelineStore.getState().setClipStatus(clipId, 'queued');
         const res = await api.regenerateClip(timeline, clipId);
-        trackJob(res.job_id, 'regenerate', res.ws_url);
+        trackJob(res.job_id, 'regenerate', res.ws_url, timeline.project_id);
       } catch (e) {
         useTimelineStore.getState().setClipStatus(clipId, 'failed');
         pushMessage(msg('system', `Regenerate failed: ${errorText(e)}`));
@@ -254,9 +264,11 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
             forgetJob(stored.job_id);
             continue;
           }
-          if (stored.kind === 'render') set({ activeRenderJobId: stored.job_id });
-          if (stored.kind === 'export') set({ activeExportJobId: stored.job_id });
-          trackJob(stored.job_id, stored.kind, `/ws/progress?job_id=${encodeURIComponent(stored.job_id)}`);
+          if (!stored.projectId || stored.projectId === currentProject()) {
+            if (stored.kind === 'render') set({ activeRenderJobId: stored.job_id });
+            if (stored.kind === 'export') set({ activeExportJobId: stored.job_id });
+          }
+          trackJob(stored.job_id, stored.kind, `/ws/progress?job_id=${encodeURIComponent(stored.job_id)}`, stored.projectId);
         } catch {
           forgetJob(stored.job_id); // backend restarted: the in-memory job is gone
         }
@@ -268,10 +280,22 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       try {
         const res = await api.exportTimeline(timeline);
         set({ activeExportJobId: res.job_id });
-        trackJob(res.job_id, 'export', res.ws_url);
+        trackJob(res.job_id, 'export', res.ws_url, timeline.project_id);
       } catch (e) {
         pushMessage(msg('system', `Export failed: ${errorText(e)}`));
       }
     },
   };
+});
+
+// New / Open project: drop the previous project's chat, draft plan, progress card and download link.
+useTimelineStore.subscribe((state, prev) => {
+  const projectId = state.timeline.project_id;
+  if (projectId === prev.timeline.project_id) return;
+  useShowrunnerStore.setState((s) => ({
+    messages: [msg('assistant', GREETING)],
+    draftPlan: s.draftPlan?.project_id === projectId ? s.draftPlan : null,
+    activeRenderJobId: latestJob(s.jobs, 'render', projectId),
+    activeExportJobId: latestJob(s.jobs, 'export', projectId),
+  }));
 });

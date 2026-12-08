@@ -257,6 +257,13 @@ export function PreviewMonitor() {
           {layers.map(({ track, clip, held }) => (
             <VisualLayer key={clip.id} clip={clip} track={track} pxPerUnit={pxPerUnit} fps={timeline.fps} held={held} />
           ))}
+          {layers.some(({ clip }) => /_mock\.\w+$/.test(clip.source_path ?? '')) && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center">
+              <span className="rounded bg-black/80 px-2 py-1 text-[11px] text-amber-300">
+                Mock placeholder, not AI video. Turn off mock mode in Settings and render again.
+              </span>
+            </div>
+          )}
           {safeZones && <SafeZones aspect={timeline.aspect_ratio} />}
           <AudioEngine />
         </div>

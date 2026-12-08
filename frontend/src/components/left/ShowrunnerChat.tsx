@@ -72,14 +72,15 @@ export function ShowrunnerChat() {
             }
           }}
         />
-        <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400">
+        <div className="mt-1 flex flex-wrap items-center gap-2 whitespace-nowrap text-[11px] text-zinc-400">
           <span>Length</span>
-          <div className="w-14">
+          <div className="w-16 shrink-0">
             <NumberInput value={duration} min={2} max={600} step={1} onChange={(n) => setDuration(Math.max(2, n))} />
           </div>
           <span>s · Scenes</span>
+          <div className="w-16 shrink-0">
           <select
-            className={`${inputClass} w-16`}
+            className={inputClass}
             value={scenes ?? ''}
             onChange={(e) => setScenes(e.target.value ? Number(e.target.value) : null)}
           >
@@ -90,6 +91,7 @@ export function ShowrunnerChat() {
               </option>
             ))}
           </select>
+          </div>
           <Button variant="primary" className="ml-auto" disabled={isGenerating || !concept.trim()} onClick={submit}>
             Plan
           </Button>
