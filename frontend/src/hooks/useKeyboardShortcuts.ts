@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { timelineDuration } from '../lib/timelineOps';
 import { useTimelineStore } from '../store/timelineStore';
+import { useUiStore } from '../store/uiStore';
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -29,6 +30,8 @@ export function useKeyboardShortcuts() {
         return;
       }
       if (isTyping(e.target)) return;
+      const ui = useUiStore.getState();
+      if (ui.setupOpen || ui.newProjectOpen) return; // modal dialogs handle their own keys
       if (e.key === '?') {
         e.preventDefault();
         s.setShortcutsOpen(!s.shortcutsOpen);

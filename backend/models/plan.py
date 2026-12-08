@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .timeline import AspectRatio
+from .timeline import AspectRatio, PlatformPreset
 
 PlanStatus = Literal["draft", "approved", "rendering", "complete", "failed"]
 PlanSource = Literal["ollama", "mock"]
@@ -49,6 +49,8 @@ class ProductionPlan(_Model):
     concept: str = ""
     title: str = "Untitled OpenAuteur Production"
     aspect_ratio: AspectRatio = "16:9"
+    # v1.4.0 contract: the platform the video is for (sets the timeline's export settings on approval)
+    platform_preset: PlatformPreset = "custom"
     scenes: list[Scene] = Field(min_length=1)
     audio: PlanAudio = Field(default_factory=PlanAudio)
     thumbnail: PlanThumbnail = Field(default_factory=PlanThumbnail)

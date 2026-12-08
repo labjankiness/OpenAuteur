@@ -1,9 +1,9 @@
 /**
- * TypeScript mirror of `shared/timeline_schema.json` (v1.3.0).
+ * TypeScript mirror of `shared/timeline_schema.json` (v1.4.0).
  * Keep in lock-step with `backend/models/timeline.py` (CLAUDE.md rule 1).
  */
 
-export const SCHEMA_VERSION = '1.3.0';
+export const SCHEMA_VERSION = '1.4.0';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 export type GpuMode = 'auto' | 'single' | 'multi';
@@ -21,6 +21,11 @@ export type ClipType =
 export type ClipStatus = 'planned' | 'queued' | 'generating' | 'ready' | 'failed';
 export type Transition = 'none' | 'crossfade' | 'fade_black' | 'dip_white' | 'wipe_left';
 export type Easing = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';
+/** v1.4.0 */
+export type PlatformPreset = 'custom' | 'youtube' | 'youtube_shorts' | 'tiktok' | 'instagram_reels';
+export type CaptionStyle = 'standard' | 'bold_centered';
+export type ExportResolution = '720p' | '1080p' | '1440p' | '2160p';
+export type H264Profile = 'baseline' | 'main' | 'high';
 export type TrackName = 'overlay_text' | 'b_roll' | 'video_main' | 'voiceover' | 'sfx' | 'music';
 
 /** Top-to-bottom display order in the NLE. */
@@ -56,6 +61,14 @@ export interface Keyframe extends Transform {
   easing: Easing;
 }
 
+/** v1.4.0: Pro-mode generation overrides for AI clips; `null` fields use the workflow's own values. */
+export interface GenOverrides {
+  model: string | null;
+  seed: number | null;
+  steps: number | null;
+  cfg: number | null;
+}
+
 export interface Clip {
   id: string;
   type: ClipType;
@@ -75,6 +88,8 @@ export interface Clip {
   /** v1.2.0: length of `transition_in` in seconds (0.1-3.0, default 0.5; clamped to the clip length). */
   transition_duration_sec: number;
   keyframes: Keyframe[];
+  /** v1.4.0: optional (older projects and clips created before v1.4.0 have none). */
+  gen_overrides?: GenOverrides | null;
 }
 
 export interface TrackState {
@@ -108,6 +123,42 @@ export interface Marker {
 
 export const MARKER_COLORS: readonly string[] = ['#f59e0b', '#ef4444', '#22c55e', '#3b82f6', '#a855f7', '#ec4899'];
 
+/** v1.4.0: how the export is encoded; platform presets fill these, Pro mode edits them. */
+export interface ExportSettings {
+  resolution: ExportResolution;
+  video_codec: 'h264';
+  h264_profile: H264Profile;
+  /** null = constant quality. */
+  video_bitrate_kbps: number | null;
+  audio_codec: 'aac';
+  audio_bitrate_kbps: number;
+  audio_sample_rate: 44100 | 48000;
+  /** Integrated loudness target in LUFS; null = no normalisation. */
+  loudness_lufs: number | null;
+  true_peak_db: number;
+  /** Platform length limit; longer exports still render but warn. */
+  max_duration_sec: number | null;
+  thumbnail_width: number;
+  thumbnail_height: number;
+}
+
+export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
+  resolution: '1080p',
+  video_codec: 'h264',
+  h264_profile: 'high',
+  video_bitrate_kbps: null,
+  audio_codec: 'aac',
+  audio_bitrate_kbps: 192,
+  audio_sample_rate: 48000,
+  loudness_lufs: -14,
+  true_peak_db: -1,
+  max_duration_sec: null,
+  thumbnail_width: 1280,
+  thumbnail_height: 720,
+};
+
+export const EXPORT_RESOLUTIONS: readonly ExportResolution[] = ['720p', '1080p', '1440p', '2160p'];
+
 export interface Timeline {
   schema_version: string;
   project_id: string;
@@ -120,6 +171,11 @@ export interface Timeline {
   /** v1.3.0: sorted by `time_sec`; older projects load with `[]`. */
   markers: Marker[];
   thumbnail: Thumbnail;
+  /** v1.4.0: older projects load as `custom` with the default export settings. */
+  platform_preset: PlatformPreset;
+  target_duration_sec: number | null;
+  caption_style: CaptionStyle;
+  export_settings: ExportSettings;
 }
 
 export const DEFAULT_TRANSFORM: Transform = { x: 0, y: 0, scale: 1, rotation: 0 };

@@ -1,6 +1,7 @@
 import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, TRACK_LABELS, findClip, transformAt, upsertKeyframe } from '../../lib/timelineOps';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { useTimelineStore } from '../../store/timelineStore';
+import { useIsPro } from '../../store/uiStore';
 import {
   AI_CLIP_TYPES,
   AUDIO_TRACKS,
@@ -12,13 +13,15 @@ import {
   type Transition,
 } from '../../types/timeline';
 import { Button, Field, NumberInput, Section, StatusBadge, inputClass } from '../ui';
+import { GenOverridesSection, PlatformSection } from './PlatformPanels';
 
 function ProjectInfo() {
   const timeline = useTimelineStore((s) => s.timeline);
   const hardware = useShowrunnerStore((s) => s.hardware);
   const setTitle = useTimelineStore((s) => s.setTitle);
+  const pro = useIsPro();
   return (
-    <>
+    <div className="h-full overflow-y-auto">
       <Section title="Project">
         <Field label="Title">
           <input className={inputClass} value={timeline.title} onChange={(e) => setTitle(e.target.value)} />
@@ -27,7 +30,8 @@ function ProjectInfo() {
           {timeline.aspect_ratio} · {timeline.fps} fps · GPU mode {timeline.gpu_config.mode}
         </div>
       </Section>
-      {hardware && (
+      <PlatformSection />
+      {pro && hardware && (
         <Section title="Compute">
           <div className="space-y-0.5 text-[11px] text-zinc-400">
             <div>
@@ -41,7 +45,7 @@ function ProjectInfo() {
         </Section>
       )}
       <div className="p-3 text-[11px] text-zinc-500">Select a clip on the timeline to inspect it.</div>
-    </>
+    </div>
   );
 }
 
@@ -52,6 +56,7 @@ export function ClipInspector() {
   const playhead = useTimelineStore((s) => s.playhead);
   const { updateClip, extendClip, deleteClip, setPlayhead } = useTimelineStore.getState();
   const regenerateClip = useShowrunnerStore((s) => s.regenerateClip);
+  const pro = useIsPro();
 
   const hit = selectedId ? findClip(timeline, selectedId) : null;
   if (!hit) return <ProjectInfo />;
@@ -184,7 +189,9 @@ export function ClipInspector() {
         </Section>
       )}
 
-      {isVisual && (
+      {pro && (clip.type === 'ai_video' || clip.type === 'ai_image') && <GenOverridesSection clip={clip} locked={locked} />}
+
+      {isVisual && pro && (
         <Section
           title="Keyframes"
           actions={

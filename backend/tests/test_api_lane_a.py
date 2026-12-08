@@ -211,8 +211,7 @@ def test_v1_2_project_loads_as_v1_3_with_no_markers(client):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / TIMELINE_FILE).write_text(json.dumps(tl), encoding="utf-8")
     loaded = client.get("/api/projects/v12_project").json()
-    assert SCHEMA_VERSION == "1.3.0"
-    assert loaded["schema_version"] == "1.3.0"
+    assert loaded["schema_version"] == SCHEMA_VERSION
     assert loaded["markers"] == []
 
 

@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.4.0",
+  "presets": [
+    {
+      "id": "youtube",
+      "label": "YouTube",
+      "description": "Landscape 16:9 video of any length, 1080p or 4K, with a 1280×720 thumbnail.",
+      "aspect_ratio": "16:9",
+      "target_duration_sec": 60,
+      "caption_style": "standard",
+      "resolutions": ["1080p", "2160p"],
+      "export_settings": {
+        "resolution": "1080p",
+        "video_codec": "h264",
+        "h264_profile": "high",
+        "video_bitrate_kbps": null,
+        "audio_codec": "aac",
+        "audio_bitrate_kbps": 192,
+        "audio_sample_rate": 48000,
+        "loudness_lufs": -14.0,
+        "true_peak_db": -1.0,
+        "max_duration_sec": null,
+        "thumbnail_width": 1280,
+        "thumbnail_height": 720
+      }
+    },
+    {
+      "id": "youtube_shorts",
+      "label": "YouTube Shorts",
+      "description": "Vertical 9:16, best under 60 s (up to 3 min), bold centred captions kept clear of the app's buttons.",
+      "aspect_ratio": "9:16",
+      "target_duration_sec": 30,
+      "caption_style": "bold_centered",
+      "resolutions": ["1080p"],
+      "export_settings": {
+        "resolution": "1080p",
+        "video_codec": "h264",
+        "h264_profile": "high",
+        "video_bitrate_kbps": null,
+        "audio_codec": "aac",
+        "audio_bitrate_kbps": 192,
+        "audio_sample_rate": 48000,
+        "loudness_lufs": -14.0,
+        "true_peak_db": -1.0,
+        "max_duration_sec": 180,
+        "thumbnail_width": 1080,
+        "thumbnail_height": 1920
+      }
+    },
+    {
+      "id": "tiktok",
+      "label": "TikTok",
+      "description": "Vertical 9:16, best under 60 s (up to 3 min), bold centred captions kept clear of the app's buttons.",
+      "aspect_ratio": "9:16",
+      "target_duration_sec": 30,
+      "caption_style": "bold_centered",
+      "resolutions": ["1080p"],
+      "export_settings": {
+        "resolution": "1080p",
+        "video_codec": "h264",
+        "h264_profile": "high",
+        "video_bitrate_kbps": null,
+        "audio_codec": "aac",
+        "audio_bitrate_kbps": 192,
+        "audio_sample_rate": 48000,
+        "loudness_lufs": -14.0,
+        "true_peak_db": -1.0,
+        "max_duration_sec": 180,
+        "thumbnail_width": 1080,
+        "thumbnail_height": 1920
+      }
+    },
+    {
+      "id": "instagram_reels",
+      "label": "Instagram Reels",
+      "description": "Vertical 9:16, best under 60 s (up to 3 min), bold centred captions kept clear of the app's buttons.",
+      "aspect_ratio": "9:16",
+      "target_duration_sec": 30,
+      "caption_style": "bold_centered",
+      "resolutions": ["1080p"],
+      "export_settings": {
+        "resolution": "1080p",
+        "video_codec": "h264",
+        "h264_profile": "high",
+        "video_bitrate_kbps": null,
+        "audio_codec": "aac",
+        "audio_bitrate_kbps": 192,
+        "audio_sample_rate": 48000,
+        "loudness_lufs": -14.0,
+        "true_peak_db": -1.0,
+        "max_duration_sec": 180,
+        "thumbnail_width": 1080,
+        "thumbnail_height": 1920
+      }
+    }
+  ]
+}

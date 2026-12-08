@@ -1,0 +1,130 @@
+"""First-run checks for ``GET /api/status?setup=true``: is Ollama up with the chosen model, does ComfyUI have
+every model file the video/image workflows load, is FFmpeg found, are the audio packages installed.
+
+Read-only: nothing is downloaded or started here. The frontend's first-run guide turns the result into
+"what is missing and how to fix it".
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+from pathlib import Path, PurePosixPath
+from typing import Any, Optional
+
+import httpx
+
+from models.settings import AppSettings
+
+log = logging.getLogger(__name__)
+
+# Loader input name -> ComfyUI models folder (the names ComfyUI's ``GET /models/{folder}`` accepts).
+MODEL_INPUTS: dict[str, str] = {
+    "ckpt_name": "checkpoints",
+    "unet_name": "diffusion_models",
+    "vae_name": "vae",
+    "clip_name": "text_encoders",
+    "clip_name1": "text_encoders",
+    "clip_name2": "text_encoders",
+    "clip_name3": "text_encoders",
+    "lora_name": "loras",
+}
+# Python packages the local audio workers import (AudioCraft usually lives in its own venv, see audio_warnings).
+AUDIO_PACKAGES = ("torch", "kokoro", "faster_whisper")
+
+
+def required_models(workflow: dict[str, Any]) -> list[tuple[str, str]]:
+    """``(folder, file)`` for every model file a ComfyUI API-format workflow loads (templated values skipped)."""
+    found: list[tuple[str, str]] = []
+    for node in workflow.values():
+        inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
+        for key, folder in MODEL_INPUTS.items():
+            value = inputs.get(key)
+            if isinstance(value, str) and value and "{{" not in value and (folder, value) not in found:
+                found.append((folder, value))
+    return found
+
+
+def _workflows(settings: AppSettings) -> list[tuple[str, dict[str, Any]]]:
+    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW
+
+    out = []
+    for name, configured, default in (
+        ("video", settings.comfy_video_workflow, DEFAULT_VIDEO_WORKFLOW),
+        ("image", settings.comfy_image_workflow, DEFAULT_IMAGE_WORKFLOW),
+    ):
+        path = Path(configured).expanduser() if configured else default
+        try:
+            out.append((name, json.loads(path.read_text(encoding="utf-8"))))
+        except (OSError, json.JSONDecodeError) as exc:
+            log.warning("Setup check could not read the %s workflow %s: %s", name, path, exc)
+    return out
+
+
+def _basename(name: str) -> str:
+    return PurePosixPath(name.replace("\\", "/")).name
+
+
+async def comfyui_missing_models(settings: AppSettings, client: httpx.AsyncClient) -> dict[str, Any]:
+    needed = [(wf, folder, file) for wf, data in _workflows(settings) for folder, file in required_models(data)]
+    listings: dict[str, set[str]] = {}
+    try:
+        for folder in sorted({folder for _, folder, _ in needed}):
+            res = await client.get(f"{settings.comfyui_url.rstrip('/')}/models/{folder}")
+            if res.status_code == 404:
+                return {"checked": False, "missing": [], "error": "This ComfyUI version cannot list its models; update ComfyUI."}
+            res.raise_for_status()
+            listings[folder] = {_basename(str(name)) for name in res.json()}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"checked": False, "missing": [], "error": type(exc).__name__}
+    missing = [
+        {"workflow": wf, "folder": folder, "file": file}
+        for wf, folder, file in needed
+        if _basename(file) not in listings.get(folder, set())
+    ]
+    return {"checked": True, "missing": missing}
+
+
+def model_installed(model: str, installed: list[str]) -> bool:
+    """Ollama names a model ``name:tag``; a bare name means ``name:latest``."""
+    wanted = model if ":" in model else f"{model}:latest"
+    return wanted in installed or model in installed
+
+
+async def ollama_check(settings: AppSettings, client: httpx.AsyncClient) -> dict[str, Any]:
+    url = settings.ollama_url
+    result: dict[str, Any] = {"url": url, "reachable": False, "model": settings.ollama_model, "model_installed": False, "models": []}
+    try:
+        res = await client.get(f"{url.rstrip('/')}/api/tags")
+        res.raise_for_status()
+        models = [str(m.get("name")) for m in res.json().get("models", []) if isinstance(m, dict) and m.get("name")]
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        result["error"] = type(exc).__name__
+        return result
+    result.update(reachable=True, models=models, model_installed=model_installed(settings.ollama_model, models))
+    return result
+
+
+async def setup_check(settings: AppSettings, comfy_reachable: bool, client: Optional[httpx.AsyncClient] = None) -> dict[str, Any]:
+    from .hardware import resolve_ffmpeg
+
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=2.0)
+    try:
+        ollama = await ollama_check(settings, client)
+        comfy = (
+            await comfyui_missing_models(settings, client)
+            if comfy_reachable
+            else {"checked": False, "missing": [], "error": "ComfyUI is not running"}
+        )
+    finally:
+        if own:
+            await client.aclose()
+    ffmpeg = resolve_ffmpeg(settings).path
+    return {
+        "ollama": ollama,
+        "comfyui_models": comfy,
+        "ffmpeg": {"found": bool(ffmpeg), "path": ffmpeg},
+        "packages": {name: importlib.util.find_spec(name) is not None for name in AUDIO_PACKAGES},
+    }

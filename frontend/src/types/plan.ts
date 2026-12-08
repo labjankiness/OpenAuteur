@@ -1,5 +1,5 @@
 /** TypeScript mirror of `shared/production_plan_schema.json` / `backend/models/plan.py`. */
-import type { AspectRatio } from './timeline';
+import type { AspectRatio, PlatformPreset } from './timeline';
 
 export type PlanStatus = 'draft' | 'approved' | 'rendering' | 'complete' | 'failed';
 export type PlanSource = 'ollama' | 'mock';
@@ -33,6 +33,8 @@ export interface ProductionPlan {
   concept: string;
   title: string;
   aspect_ratio: AspectRatio;
+  /** v1.4.0 (backend default `custom`). */
+  platform_preset?: PlatformPreset;
   scenes: Scene[];
   audio: PlanAudio;
   thumbnail: { prompt: string };

@@ -3,7 +3,10 @@ import { Timeline } from './components/bottom/Timeline';
 import { PreviewMonitor } from './components/center/PreviewMonitor';
 import { LeftPanel } from './components/left/LeftPanel';
 import { ClipInspector } from './components/right/ClipInspector';
+import { MockBadge, ModeToggle } from './components/ModeBar';
+import { NewProjectDialog } from './components/NewProjectDialog';
 import { ProjectMenu } from './components/ProjectMenu';
+import { SetupGuide } from './components/SetupGuide';
 import { SettingsModal } from './components/SettingsModal';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { Button } from './components/ui';
@@ -11,6 +14,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePlayback } from './hooks/usePlayback';
 import { useShowrunnerStore } from './store/showrunnerStore';
 import { LAST_PROJECT_KEY, hasUnsavedChanges, useTimelineStore } from './store/timelineStore';
+import { useUiStore } from './store/uiStore';
 
 function HardwareBadge({ onClick }: { onClick: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
@@ -42,6 +46,8 @@ export default function App() {
   useKeyboardShortcuts();
   useEffect(() => {
     void loadHardware();
+    // First visit: open the setup check so a missing model or mock mode is explained up front.
+    if (!useUiStore.getState().firstRunDone) useUiStore.getState().openSetup();
   }, [loadHardware]);
   useEffect(() => {
     // Reopen the last project, then re-attach to any job that was running before a reload.
@@ -69,7 +75,12 @@ export default function App() {
         <ProjectMenu />
         <span className="truncate text-xs text-zinc-500">{title}</span>
         <div className="ml-auto flex items-center gap-2">
+          <MockBadge />
+          <ModeToggle />
           <HardwareBadge onClick={() => setSettingsOpen(true)} />
+          <Button variant="ghost" onClick={() => useUiStore.getState().openSetup()} title="Check Ollama, ComfyUI, models and FFmpeg">
+            Setup check
+          </Button>
           <Button variant="ghost" onClick={() => useTimelineStore.getState().setShortcutsOpen(true)} title="Keyboard shortcuts (?)">
             ?
           </Button>
@@ -97,6 +108,8 @@ export default function App() {
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <ShortcutSheet />
+      <SetupGuide />
+      <NewProjectDialog />
     </div>
   );
 }

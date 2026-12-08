@@ -9,6 +9,10 @@
   (text passed through files, so no escaping; titles with a transition fade in).
 * Audio: per-clip trim/gain/delay; music beds loop; music is side-chain ducked under the voiceover.
 * ``track_state``: muted tracks are skipped; if any track is solo, only soloed tracks render.
+* ``export_settings`` (v1.4.0): output resolution (transform x/y are 1080p units and scale with it), H.264
+  profile, constant quality or a target bitrate, AAC bitrate / sample rate, single-pass ``loudnorm`` to the
+  loudness target, and a warning when the video is longer than the platform allows. ``caption_style``
+  ``bold_centered`` draws big outlined captions, wrapped and placed inside the short-form safe zone.
 * Keyframes animate x/y/rotation and scale. Animated scale re-scales every frame (``scale ... eval=frame``)
   and pads into a fixed transparent box sized for the largest scale, so later filters see a constant size.
 
@@ -34,7 +38,7 @@ from core import paths
 from core.binaries import filter_script_flag, resolve_ffmpeg, resolve_ffprobe, select_working_encoder
 from core.proc import kill_process
 from models.settings import AppSettings
-from models.timeline import Clip, Keyframe, Timeline
+from models.timeline import Clip, ExportSettings, Keyframe, Timeline
 from workers.base import has_audio_stream
 
 log = logging.getLogger(__name__)
@@ -42,7 +46,15 @@ log = logging.getLogger(__name__)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 RESOLUTIONS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
+SHORT_SIDE = {"720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}
 TRANSITION_SEC = 0.5  # default transition length (contract default of transition_duration_sec)
+
+
+def output_size(aspect_ratio: str, resolution: str = "1080p") -> tuple[int, int]:
+    """Frame size for an aspect ratio at an export resolution (the short side, e.g. 2160p 16:9 = 3840x2160)."""
+    base_w, base_h = RESOLUTIONS.get(aspect_ratio, RESOLUTIONS["16:9"])
+    k = SHORT_SIDE.get(resolution, 1080) / 1080
+    return _even(base_w * k), _even(base_h * k)
 
 
 def transition_len(clip: Clip) -> float:
@@ -60,6 +72,56 @@ DEFAULT_FONTS = {
         Path("/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"),
     ],
 }
+
+# Rate-control flags kept when a target bitrate replaces the constant-quality settings above.
+BITRATE_ARGS: dict[str, list[str]] = {
+    "libx264": ["-preset", "medium"],
+    "h264_nvenc": ["-preset", "p5", "-rc", "vbr"],
+    "h264_amf": ["-quality", "balanced", "-rc", "vbr_peak"],
+    "h264_qsv": ["-preset", "medium"],
+    "h264_videotoolbox": ["-allow_sw", "1"],
+    "h264_vaapi": ["-rc_mode", "VBR"],
+}
+CAPTION_SAFE = {
+    # bold_centered: (centre x, usable width, bottom edge of the text block) as fractions of the frame.
+    # 9:16 keeps clear of the platform UI: top bar ~8 %, caption/CTA area bottom 20 %, action rail right 14 %.
+    "vertical": (0.45, 0.72, 0.70),
+    "other": (0.5, 0.80, 0.86),
+}
+
+
+def video_args(encoder: str, es: ExportSettings) -> list[str]:
+    """Encoder flags: H.264 profile plus constant quality (default) or the target bitrate."""
+    if es.video_bitrate_kbps:
+        kbps = es.video_bitrate_kbps
+        rate = [*BITRATE_ARGS.get(encoder, []), "-b:v", f"{kbps}k", "-maxrate", f"{round(kbps * 1.5)}k",
+                "-bufsize", f"{kbps * 2}k"]
+    else:
+        rate = ENCODER_ARGS.get(encoder, [])
+    return [*rate, "-profile:v", es.h264_profile]
+
+
+def audio_master_filter(es: ExportSettings) -> str:
+    """Final audio stage: peak limiter, optional loudness normalisation, output sample rate."""
+    chain = "alimiter=limit=0.95"
+    if es.loudness_lufs is not None:
+        # loudnorm resamples to 192 kHz internally, so resample back afterwards.
+        chain += f",loudnorm=I={_num(es.loudness_lufs)}:TP={_num(es.true_peak_db)}:LRA=11,aresample={es.audio_sample_rate}"
+    elif es.audio_sample_rate != 48000:
+        chain += f",aresample={es.audio_sample_rate}"
+    return chain
+
+
+def wrap_caption(text: str, max_chars: int) -> list[str]:
+    """Greedy word wrap (a single word longer than the line stays whole)."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and len(lines[-1]) + 1 + len(word) <= max_chars:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    return lines
+
 
 ENCODER_ARGS: dict[str, list[str]] = {
     "libx264": ["-preset", "medium", "-crf", "20"],
@@ -158,7 +220,10 @@ def build_ffmpeg_command(
     script_flag: str = "-/filter_complex",
 ) -> CompilePlan:
     """Pure-ish builder (only touches the filesystem to check media exists / probe audio)."""
-    width, height = RESOLUTIONS.get(timeline.aspect_ratio, RESOLUTIONS["16:9"])
+    es = timeline.export_settings
+    width, height = output_size(timeline.aspect_ratio, es.resolution)
+    # Transform x/y and caption offsets are authored in 1080p pixels.
+    unit = SHORT_SIDE.get(es.resolution, 1080) / 1080
     fps = timeline.fps
     live = active_tracks(timeline)
     duration = max(
@@ -257,6 +322,8 @@ def build_ffmpeg_command(
             local = f"(t-{_num(clip.start_sec)})"
             x = keyframe_expr(kfs, "x", clip.transform.x, local)
             y = keyframe_expr(kfs, "y", clip.transform.y, local)
+            if unit != 1:
+                x, y = f"({x})*{_num(unit)}", f"({y})*{_num(unit)}"
             x_expr = f"(W-w)/2+({x})"
             y_expr = f"(H-h)/2+({y})"
             enable = f"between(t,{_num(clip.start_sec)},{_num(clip.start_sec + length)})"
@@ -281,22 +348,43 @@ def build_ffmpeg_command(
         for n, clip in enumerate(sorted(timeline.tracks.overlay_text, key=lambda c: c.start_sec)):
             if not (clip.text or "").strip():
                 continue
-            text_path = workdir / f"text_{n:03d}.txt"
-            text_files[str(text_path)] = clip.text or ""
-            size = max(12, round(height * 0.05 * (clip.transform.scale or 1)))
-            x = f"(w-text_w)/2+{_num(clip.transform.x)}"
-            y = f"h*0.9-text_h+{_num(clip.transform.y)}" if clip.type == "caption" else f"(h-text_h)/2+{_num(clip.transform.y)}"
-            out = f"base{layer + 1}"
             # Titles have no frame to colour-fade or wipe: any transition_in is an alpha fade-in.
             alpha = (
                 f"alpha='min(1,max(0,(t-{_num(clip.start_sec)})/{_num(transition_len(clip))}))':"
                 if clip.transition_in != "none"
                 else ""
             )
+            enable = f"enable='between(t,{_num(clip.start_sec)},{_num(clip.end_sec)})'"
+            dx, dy = _num(clip.transform.x * unit), _num(clip.transform.y * unit)
+            if clip.type == "caption" and timeline.caption_style == "bold_centered":
+                # One drawtext per wrapped line, each centred on its own (drawtext can't centre lines).
+                cx, safe_w, bottom = CAPTION_SAFE["vertical" if height > width else "other"]
+                size = max(12, round(min(width, height) * 0.075 * (clip.transform.scale or 1)))
+                lines = wrap_caption(clip.text or "", max(8, int(width * safe_w / (size * 0.55))))
+                line_h = round(size * 1.3)
+                for k, line in enumerate(lines):
+                    text_path = workdir / f"text_{n:03d}_{k}.txt"
+                    text_files[str(text_path)] = line
+                    top = f"h*{_num(bottom)}-{(len(lines) - k) * line_h}+{dy}"
+                    out = f"base{layer + 1}"
+                    filters.append(
+                        f"[{base}]drawtext={font_opt}textfile={escape_filter_value(text_path.as_posix())}:expansion=none:"
+                        f"fontsize={size}:fontcolor=white:borderw={max(2, size // 12)}:bordercolor=black:{alpha}"
+                        f"x='w*{_num(cx)}-text_w/2+{dx}':y='{top}':{enable}[{out}]"
+                    )
+                    base = out
+                    layer += 1
+                continue
+            text_path = workdir / f"text_{n:03d}.txt"
+            text_files[str(text_path)] = clip.text or ""
+            size = max(12, round(height * 0.05 * (clip.transform.scale or 1)))
+            x = f"(w-text_w)/2+{dx}"
+            y = f"h*0.9-text_h+{dy}" if clip.type == "caption" else f"(h-text_h)/2+{dy}"
+            out = f"base{layer + 1}"
             filters.append(
                 f"[{base}]drawtext={font_opt}textfile={escape_filter_value(text_path.as_posix())}:expansion=none:"
                 f"fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw={max(4, size // 4)}:{alpha}"
-                f"x='{x}':y='{y}':enable='between(t,{_num(clip.start_sec)},{_num(clip.end_sec)})'[{out}]"
+                f"x='{x}':y='{y}':{enable}[{out}]"
             )
             base = out
             layer += 1
@@ -341,7 +429,13 @@ def build_ffmpeg_command(
         mix_inputs += [x for x in (voice, music) if x]
     if other:
         mix_inputs.append(other)
-    filters.append(f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:normalize=0:duration=first,alimiter=limit=0.95[aout]")
+    filters.append(f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:normalize=0:duration=first,{audio_master_filter(es)}[aout]")
+
+    if es.max_duration_sec and duration > es.max_duration_sec + 0.05:
+        warnings.append(
+            f"This video is {duration:.0f} s long; the {timeline.platform_preset.replace('_', ' ')} preset allows "
+            f"at most {es.max_duration_sec:.0f} s. Trim it or set an In/Out range before uploading."
+        )
 
     pre = ["-vaapi_device", "/dev/dri/renderD128"] if encoder == "h264_vaapi" else []
     script_path = workdir / "graph.txt"
@@ -350,9 +444,9 @@ def build_ffmpeg_command(
         *pre, *inputs,
         script_flag, str(script_path),
         "-map", "[vout]", "-map", "[aout]",
-        "-r", str(fps), "-c:v", encoder, *ENCODER_ARGS.get(encoder, []),
+        "-r", str(fps), "-c:v", encoder, *video_args(encoder, es),
         *([] if encoder == "h264_vaapi" else ["-pix_fmt", "yuv420p"]),
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-c:a", "aac", "-b:a", f"{es.audio_bitrate_kbps}k", "-ar", str(es.audio_sample_rate),
         "-t", _num(duration), "-movflags", "+faststart",
         str(output_path),
     ]
@@ -486,4 +580,31 @@ async def _run_ffmpeg(args: list[str], duration: float, emit: Emit) -> None:
         raise RuntimeError(f"ffmpeg exited with {code}:\n{tail}")
 
 
-__all__ = ["build_ffmpeg_command", "compile_timeline", "active_tracks", "keyframe_expr"]
+# =========================================================================== thumbnail
+def thumbnail_args(ffmpeg: str, src: Path, dst: Path, width: int, height: int) -> list[str]:
+    """Scale-crop a generated thumbnail to the export's thumbnail size (e.g. YouTube 1280x720)."""
+    return [
+        ffmpeg, "-hide_banner", "-y", "-i", str(src),
+        "-vf", f"scale=w={width}:h={height}:force_original_aspect_ratio=increase,crop={width}:{height}",
+        "-frames:v", "1", "-update", "1", str(dst),
+    ]
+
+
+def fit_thumbnail(src: Path, width: int, height: int, ffmpeg: Optional[str] = None) -> Optional[Path]:
+    """Write ``<stem>_<w>x<h>.png`` next to ``src``; returns it, or ``None`` if FFmpeg is missing or fails."""
+    ffmpeg = ffmpeg or resolve_ffmpeg(None).path
+    if not ffmpeg or not src.is_file():
+        return None
+    dst = src.with_name(f"{src.stem}_{width}x{height}.png")
+    try:
+        done = subprocess.run(thumbnail_args(ffmpeg, src, dst, width, height), capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("Thumbnail resize failed: %s", exc)
+        return None
+    if done.returncode != 0 or not dst.is_file():
+        log.warning("Thumbnail resize failed: %s", done.stderr.decode("utf-8", "replace")[-300:])
+        return None
+    return dst
+
+
+__all__ = ["build_ffmpeg_command", "compile_timeline", "active_tracks", "keyframe_expr", "fit_thumbnail", "output_size"]
