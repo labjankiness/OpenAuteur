@@ -104,7 +104,14 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       const elsewhere = projectId !== undefined && tl.timeline.project_id !== projectId;
       if (event.clip_id && !elsewhere) {
         if (event.status === 'running') tl.setClipStatus(event.clip_id, 'generating');
-        else if (event.status === 'completed') tl.setClipStatus(event.clip_id, 'ready');
+        else if (event.status === 'completed') {
+          const done = event.result?.clip;
+          if (done) {
+            // Play it now instead of after the whole job (which can wait on slow CPU audio).
+            const { id, ...media } = done;
+            tl.updateClip(id, { ...media, status: 'ready' }, false);
+          } else tl.setClipStatus(event.clip_id, 'ready');
+        }
         else if (event.status === 'failed') tl.setClipStatus(event.clip_id, 'failed');
       }
       const done = event.stage === 'done';

@@ -73,13 +73,16 @@ def plan_to_timeline(plan: ProductionPlan, settings: AppSettings | None = None) 
                     status="ready",
                 )
             )
+        # A scene's effects play one after another: stacked full-length clips hide each other on the
+        # track, and shorter clips generate faster (AudioGen time grows with length).
+        slot = scene.duration_sec / max(len(scene.sfx), 1)
         for n, effect in enumerate(scene.sfx):
             tracks.sfx.append(
                 Clip(
                     id=f"sfx_{sid}_{n:02d}",
                     type="sfx",
-                    start_sec=round(cursor, 3),
-                    duration_sec=scene.duration_sec,
+                    start_sec=round(cursor + n * slot, 3),
+                    duration_sec=round(slot, 3),
                     prompt=effect,
                     volume_db=SFX_DB,
                 )

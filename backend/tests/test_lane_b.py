@@ -900,3 +900,14 @@ def test_llm_plans_keep_at_most_two_sfx_per_scene():
            "scenes": [{"duration_sec": 4, "visual_prompt": "v", "camera": "static", "narration": "",
                        "requires_3d": False, "requires_sim": False, "sfx": [f"fx{i}" for i in range(8)]}]}
     assert normalize_plan(raw, GeneratePlanRequest(concept="c"), "ollama").scenes[0].sfx == ["fx0", "fx1"]
+
+
+def test_completed_clip_events_carry_their_media():
+    rec = Recorder()
+    sched = GPUScheduler(mock_mode=False, workers=FakeWorkers(), compute=CPU)
+    asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec))
+    done = {e["clip_id"]: e["result"] for e in rec.events if e.get("status") == "completed" and e.get("clip_id")}
+    assert done["v1"] == {"clip": {"id": "v1", "source_path": "lane_b_test/generated/v1.mp4",
+                                   "source_in_sec": 0.0, "duration_sec": 4.0}}
+    assert done["vo1"]["clip"]["duration_sec"] == 2.5  # narration length travels with it
+    assert all(e.get("result") is None for e in rec.events if e.get("stage") == "captions")

@@ -20,7 +20,14 @@ export interface ProgressEvent {
   progress: number;
   device: string | null;
   message: string;
-  result: { timeline?: Timeline; output_url?: string | null; output_path?: string | null; engine?: string } | null;
+  result: {
+    timeline?: Timeline;
+    output_url?: string | null;
+    output_path?: string | null;
+    engine?: string;
+    /** A finished clip's media, sent with its task's `completed` event. */
+    clip?: { id: string; source_path: string; source_in_sec: number; duration_sec: number };
+  } | null;
   timestamp: string;
 }
 

@@ -577,7 +577,20 @@ class GPUScheduler:
                 tl.thumbnail.status = "failed"
             await state.finish({**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
             return
-        await state.finish({**base, "status": "completed", "message": f"{task.id} done"})
+        await state.finish({**base, "status": "completed", "message": f"{task.id} done",
+                            "result": self._clip_result(task, tl)})
+
+    @staticmethod
+    def _clip_result(task: Task, tl: Timeline) -> Optional[dict[str, Any]]:
+        """The finished clip's media, so the editor can play it before the whole job ends."""
+        if task.stage not in ("audio", "visual") or not task.clip_id:
+            return None
+        found = tl.find_clip(task.clip_id)
+        if not found or not found[1].source_path:
+            return None
+        clip = found[1]
+        return {"clip": {"id": clip.id, "source_path": clip.source_path, "source_in_sec": clip.source_in_sec,
+                         "duration_sec": clip.duration_sec}}
 
     def _describe(self, task: Task, tl: Timeline) -> str:
         found = tl.find_clip(task.clip_id) if task.clip_id else None

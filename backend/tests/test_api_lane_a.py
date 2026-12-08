@@ -231,3 +231,14 @@ def test_markers_round_trip_and_are_ignored_by_export(client, tmp_path):
     a = ffmpeg_compiler.build_ffmpeg_command(with_markers, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path)
     b = ffmpeg_compiler.build_ffmpeg_command(without, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path)
     assert a.filter_script == b.filter_script and a.args == b.args and a.duration_sec == b.duration_sec
+
+
+def test_scene_sfx_are_laid_out_one_after_another():
+    plan = ProductionPlan.model_validate({
+        "plan_id": "p", "project_id": "proj_sfx", "title": "t", "concept": "c",
+        "scenes": [{"id": "scene_01", "order": 1, "duration_sec": 4, "visual_prompt": "v", "camera": "static",
+                    "narration": "", "sfx": ["wind", "thud"]}],
+        "audio": {"music_prompt": ""}, "thumbnail": {"prompt": "p"},
+    })
+    sfx = plan_to_timeline(plan).tracks.sfx
+    assert [(c.start_sec, c.duration_sec) for c in sfx] == [(0.0, 2.0), (2.0, 2.0)]

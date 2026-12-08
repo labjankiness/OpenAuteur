@@ -61,7 +61,7 @@ Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
 - `stage`: `"queued" \| "audio" \| "captions" \| "3d" \| "sim" \| "visual" \| "thumbnail" \| "export" \| "done"`
 - `status`: `"pending" \| "running" \| "completed" \| "failed"`
 - `progress`: 0.0–1.0 (job-level)
-- `result`: optional object. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
+- `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
 
 ## Settings (`settings.example.json`)
 
