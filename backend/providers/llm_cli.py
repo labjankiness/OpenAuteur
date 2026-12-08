@@ -123,15 +123,12 @@ class CliProvider(LLMProvider):
 
 def _prompt_with_schema(req: LLMRequest) -> str:
     """Flatten the chat into one prompt for a CLI that takes a single message."""
-    lines = [req.system, ""]
+    lines = [req.system, ""] if req.system else []
     for message in req.messages[:-1]:
         lines.append(f"{message['role'].upper()}: {message['content']}")
-    lines += [
-        req.messages[-1]["content"] if req.messages else "",
-        "",
-        "Reply with ONLY one JSON object (no Markdown, no prose) matching this JSON schema:",
-        json.dumps(req.schema),
-    ]
+    lines.append(req.messages[-1]["content"] if req.messages else "")
+    if req.schema is not None:
+        lines += ["", "Reply with ONLY one JSON object (no Markdown, no prose) matching this JSON schema:", json.dumps(req.schema)]
     return "\n".join(lines)
 
 
@@ -171,17 +168,18 @@ class CodexCliProvider(CliProvider):
         exe = self.require_ready_exe()
         with tempfile.TemporaryDirectory(prefix="openauteur_codex_") as tmp:
             work = Path(tmp)
-            (work / "schema.json").write_text(json.dumps(strict_schema(req.schema)), encoding="utf-8")
             # Relative file names + cwd keep temp paths out of the argument list; the prompt goes on stdin.
             args = [
                 exe, "exec",
                 "--skip-git-repo-check",
                 "--sandbox", "read-only",
                 "--color", "never",
-                "--output-schema", "schema.json",
                 "--output-last-message", "plan.json",
             ]
-            model = self.model(settings)
+            if req.schema is not None:
+                (work / "schema.json").write_text(json.dumps(strict_schema(req.schema)), encoding="utf-8")
+                args += ["--output-schema", "schema.json"]
+            model = self.resolve_model(req, settings)
             if model:
                 args += ["--model", model]
             args.append("-")

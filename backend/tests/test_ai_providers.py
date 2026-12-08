@@ -393,3 +393,29 @@ def test_alternating_history() -> None:
     msgs = [{"role": "assistant", "content": "hi"}, {"role": "user", "content": "a"}, {"role": "user", "content": "b"},
             {"role": "assistant", "content": "c"}, {"role": "user", "content": "d"}]
     assert llm.alternating(msgs) == [{"role": "user", "content": "a\n\nb"}, {"role": "assistant", "content": "c"}, {"role": "user", "content": "d"}]
+
+
+def test_complete_limits_concurrency_and_allows_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from models.settings import AppSettings
+
+    provider = llm.get("ollama")
+    running, peak = 0, 0
+
+    async def fake(req: llm.LLMRequest, settings: Any, timeout: float) -> str:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return f"{req.model}:{req.schema is None}"
+
+    monkeypatch.setattr(provider, "generate_json", fake)
+
+    async def main() -> list[str]:
+        s = AppSettings()
+        return await asyncio.gather(*(provider.complete([{"role": "user", "content": "hi"}], settings=s, model=f"m{i}") for i in range(4)))
+
+    assert asyncio.run(main()) == ["m0:True", "m1:True", "m2:True", "m3:True"]
+    assert peak == 1  # local Ollama: one call at a time

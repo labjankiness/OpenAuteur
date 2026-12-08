@@ -15,9 +15,11 @@ provider's own structured-output feature. The Showrunner validates the result wi
 from __future__ import annotations
 
 import abc
+import asyncio
 import copy
 import json
 import time
+import weakref
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
@@ -36,10 +38,13 @@ class ProviderError(RuntimeError):
 class LLMRequest:
     system: str
     messages: list[dict[str, str]]  # {"role": "user"|"assistant", "content": str}; last one is the user turn
-    schema: dict[str, Any]
+    # JSON schema for structured output; None = plain text
+    schema: Optional[dict[str, Any]] = None
     schema_name: str = "production_plan"
     temperature: float = 0.7
     max_tokens: int = 8192
+    # Per-call model; None = the model chosen in Settings for this provider
+    model: Optional[str] = None
 
 
 @dataclass
@@ -128,9 +133,65 @@ class LLMProvider(abc.ABC):
     default_model: str = ""
     models: list[ModelOption] = []
     description: str = ""
+    # Calls allowed at once (several chats may share a provider). A local GPU serves one at a time.
+    default_concurrency: int = 1
+
+    def __init__(self) -> None:
+        # One semaphore per event loop, so the shared provider objects work under any loop (tests, workers).
+        self._limits: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]]" = (
+            weakref.WeakKeyDictionary()
+        )
 
     def model(self, settings: Any) -> str:
         return (getattr(settings, "llm_models", None) or {}).get(self.id) or self.default_model
+
+    def resolve_model(self, req: LLMRequest, settings: Any) -> str:
+        return req.model or self.model(settings)
+
+    def concurrency(self, settings: Any) -> int:
+        value = (getattr(settings, "llm_concurrency", None) or {}).get(self.id)
+        return max(1, int(value)) if value else self.default_concurrency
+
+    def _semaphore(self, settings: Any) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        limit = self.concurrency(settings)
+        entry = self._limits.get(loop)
+        if entry is None or entry[0] != limit:  # a changed limit applies to calls started after the change
+            entry = (limit, asyncio.Semaphore(limit))
+            self._limits[loop] = entry
+        return entry[1]
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        schema: Optional[dict[str, Any]] = None,
+        system: str = "",
+        settings: Any = None,
+        model: Optional[str] = None,
+        timeout: Optional[float] = None,
+        temperature: float = 0.7,
+        max_tokens: int = 8192,
+        schema_name: str = "result",
+    ) -> str:
+        """Common entry point: chat ``messages`` in, text out (JSON text when ``schema`` is given).
+
+        Safe to call from many concurrent tasks; at most ``concurrency(settings)`` calls run at
+        once per provider, the rest wait their turn. ``settings`` defaults to the saved settings.
+        """
+        if settings is None:
+            from core.settings import load_settings  # noqa: PLC0415 - avoid an import cycle at module load
+
+            settings = load_settings()
+        req = LLMRequest(system=system, messages=messages, schema=schema, schema_name=schema_name,
+                         temperature=temperature, max_tokens=max_tokens, model=model)
+        wait = timeout if timeout is not None else getattr(settings, "llm_timeout_sec", 120.0)
+        return await self.run(req, settings, wait)
+
+    async def run(self, req: LLMRequest, settings: Any, timeout: float) -> str:
+        """``generate_json`` under this provider's concurrency limit."""
+        async with self._semaphore(settings):
+            return await self.generate_json(req, settings, timeout)
 
     def api_key(self) -> Optional[str]:
         return keystore.get_key(self.id) if self.needs_key else None
@@ -143,7 +204,10 @@ class LLMProvider(abc.ABC):
 
     @abc.abstractmethod
     async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        """Return the model's JSON text (parsed and validated by the caller)."""
+        """One call: JSON text when ``req.schema`` is set (validated by the caller), else plain text.
+
+        Call :meth:`complete` or :meth:`run` instead, which apply the concurrency limit.
+        """
 
     @abc.abstractmethod
     async def test(self, settings: Any) -> TestResult: ...
@@ -163,6 +227,7 @@ class LLMProvider(abc.ABC):
             "needs_key": self.needs_key,
             "key_url": self.key_url,
             "default_model": self.default_model,
+            "default_concurrency": self.default_concurrency,
             "models": [o.__dict__ for o in self.models],
             "description": self.description,
         }
@@ -195,13 +260,15 @@ class OllamaProvider(LLMProvider):
         return getattr(settings, "ollama_model", None) or self.default_model
 
     async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        payload = {
-            "model": self.model(settings),
-            "messages": [{"role": "system", "content": req.system}, *req.messages],
+        system = [{"role": "system", "content": req.system}] if req.system else []
+        payload: dict[str, Any] = {
+            "model": self.resolve_model(req, settings),
+            "messages": [*system, *req.messages],
             "stream": False,
-            "format": req.schema,
             "options": {"temperature": req.temperature},
         }
+        if req.schema is not None:
+            payload["format"] = req.schema
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(f"{settings.ollama_url.rstrip('/')}/api/chat", json=payload)
@@ -271,6 +338,8 @@ class OpenAICompatibleProvider(LLMProvider):
         return {"Authorization": f"Bearer {key}"} if key else {}
 
     def response_formats(self, req: LLMRequest) -> list[Optional[dict[str, Any]]]:
+        if req.schema is None:
+            return [None]
         # Not every local server supports json_schema; fall back to JSON mode, then plain prompting.
         return [
             {"type": "json_schema", "json_schema": {"name": req.schema_name, "schema": req.schema, "strict": False}},
@@ -282,10 +351,11 @@ class OpenAICompatibleProvider(LLMProvider):
         return {}
 
     async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        model = self.model(settings)
+        model = self.resolve_model(req, settings)
         if not model:
             raise ProviderError(f"Pick a model for {self.label}.")
-        messages = [{"role": "system", "content": req.system}, *req.messages]
+        system = [{"role": "system", "content": req.system}] if req.system else []
+        messages = [*system, *req.messages]
         last_exc: Optional[Exception] = None
         key = self.api_key()
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -329,6 +399,7 @@ class OpenAICompatibleProvider(LLMProvider):
 
 # --------------------------------------------------------------------------- cloud
 class AnthropicProvider(LLMProvider):
+    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
     id = "anthropic"
     label = "Anthropic (Claude)"
     kind = "cloud"
@@ -349,22 +420,27 @@ class AnthropicProvider(LLMProvider):
 
     async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
         key = self.require_key()
-        tool = {"name": "submit_plan", "description": "Submit the result as structured JSON.", "input_schema": req.schema}
-        payload = {
-            "model": self.model(settings),
+        payload: dict[str, Any] = {
+            "model": self.resolve_model(req, settings),
             "max_tokens": req.max_tokens,
-            "system": req.system,
             "messages": alternating(req.messages),
-            "tools": [tool],
-            "tool_choice": {"type": "tool", "name": "submit_plan"},
         }
+        if req.system:
+            payload["system"] = req.system
+        if req.schema is not None:
+            tool = {"name": "submit_plan", "description": "Submit the result as structured JSON.", "input_schema": req.schema}
+            payload["tools"] = [tool]
+            payload["tool_choice"] = {"type": "tool", "name": "submit_plan"}
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(f"{self.base}/messages", json=payload, headers=self._headers(key))
                 response.raise_for_status()
         except httpx.HTTPError as exc:
             raise _http_error(self.label, exc, key) from exc
-        for block in response.json().get("content") or []:
+        blocks = response.json().get("content") or []
+        if req.schema is None:
+            return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+        for block in blocks:
             if block.get("type") == "tool_use":
                 return json.dumps(block.get("input") or {})
             if block.get("type") == "text" and block.get("text", "").strip().startswith("{"):
@@ -385,6 +461,7 @@ class AnthropicProvider(LLMProvider):
 
 
 class OpenAIProvider(LLMProvider):
+    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
     id = "openai"
     label = "OpenAI (ChatGPT models)"
     kind = "cloud"
@@ -401,13 +478,17 @@ class OpenAIProvider(LLMProvider):
 
     async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
         key = self.require_key()
-        payload = {
-            "model": self.model(settings),
-            "instructions": req.system,
+        payload: dict[str, Any] = {
+            "model": self.resolve_model(req, settings),
             "input": req.messages,
             "max_output_tokens": req.max_tokens,
-            "text": {"format": {"type": "json_schema", "name": req.schema_name, "schema": strict_schema(req.schema), "strict": True}},
         }
+        if req.system:
+            payload["instructions"] = req.system
+        if req.schema is not None:
+            payload["text"] = {
+                "format": {"type": "json_schema", "name": req.schema_name, "schema": strict_schema(req.schema), "strict": True}
+            }
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(f"{self.base}/responses", json=payload, headers={"Authorization": f"Bearer {key}"})
@@ -442,6 +523,7 @@ class OpenAIProvider(LLMProvider):
 
 
 class GeminiProvider(LLMProvider):
+    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
     id = "gemini"
     label = "Google Gemini"
     kind = "cloud"
@@ -461,9 +543,13 @@ class GeminiProvider(LLMProvider):
         contents = [
             {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in req.messages
         ]
-        config: dict[str, Any] = {"responseMimeType": "application/json", "responseJsonSchema": req.schema, "temperature": req.temperature}
-        payload = {"systemInstruction": {"parts": [{"text": req.system}]}, "contents": contents, "generationConfig": config}
-        url = f"{self.base}/models/{self.model(settings)}:generateContent"
+        config: dict[str, Any] = {"temperature": req.temperature, "maxOutputTokens": req.max_tokens}
+        if req.schema is not None:
+            config.update({"responseMimeType": "application/json", "responseJsonSchema": req.schema})
+        payload: dict[str, Any] = {"contents": contents, "generationConfig": config}
+        if req.system:
+            payload["systemInstruction"] = {"parts": [{"text": req.system}]}
+        url = f"{self.base}/models/{self.resolve_model(req, settings)}:generateContent"
         headers = {"x-goog-api-key": key}
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -495,6 +581,7 @@ class GeminiProvider(LLMProvider):
 
 
 class OpenRouterProvider(OpenAICompatibleProvider):
+    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
     id = "openrouter"
     label = "OpenRouter"
     kind = "cloud"
@@ -522,6 +609,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         return {"Authorization": f"Bearer {key}", "X-Title": "OpenAuteur"}
 
     def response_formats(self, req: LLMRequest) -> list[Optional[dict[str, Any]]]:
+        if req.schema is None:
+            return [None]
         return [{"type": "json_schema", "json_schema": {"name": req.schema_name, "schema": req.schema, "strict": False}}, None]
 
     async def test(self, settings: Any) -> TestResult:

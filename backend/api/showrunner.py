@@ -202,7 +202,7 @@ async def ask_provider_for_plan(provider: llm_providers.LLMProvider, req: Genera
     llm_req = llm_providers.LLMRequest(system=SYSTEM_PROMPT, messages=_chat_messages(req), schema=LLM_PLAN_SCHEMA)
     last: Exception = ValueError("no answer")
     for _attempt in range(2):
-        text = await provider.generate_json(llm_req, settings, settings.llm_timeout_sec)
+        text = await provider.run(llm_req, settings, settings.llm_timeout_sec)
         try:
             raw = json.loads(llm_providers.extract_json_text(text))
             if not isinstance(raw, dict):
@@ -313,7 +313,7 @@ async def polish_prompt(req: PolishRequest) -> PolishResponse:
     for pid in provider_chain(settings.llm_polish_provider, settings):
         try:
             provider = llm_providers.get(pid)
-            raw = json.loads(llm_providers.extract_json_text(await provider.generate_json(llm_req, settings, settings.llm_timeout_sec)))
+            raw = json.loads(llm_providers.extract_json_text(await provider.run(llm_req, settings, settings.llm_timeout_sec)))
             text = str(raw.get("prompt") or "").strip() if isinstance(raw, dict) else ""
             if len(text) < 8:
                 raise ValueError("empty prompt")
