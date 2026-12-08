@@ -5,7 +5,9 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { useIsPro } from '../../store/uiStore';
 import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
+import { appendTranscript } from '../../lib/voice';
 import { PlanApprovalCard } from './PlanApprovalCard';
+import { VoiceButton } from './VoiceButton';
 
 export function ShowrunnerChat() {
   const messages = useShowrunnerStore((s) => s.messages);
@@ -23,6 +25,7 @@ export function ShowrunnerChat() {
   const [concept, setConcept] = useState('');
   const [duration, setDuration] = useState(target ?? 16);
   const [scenes, setScenes] = useState<number | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // A new platform (or project) brings its own target length.
@@ -77,7 +80,7 @@ export function ShowrunnerChat() {
       <div className="border-t border-zinc-800 p-2">
         <textarea
           className={`${inputClass} h-16 resize-none`}
-          placeholder="Describe your video concept…"
+          placeholder="Describe your video concept, or click the mic and say it…"
           value={concept}
           onChange={(e) => setConcept(e.target.value)}
           onKeyDown={(e) => {
@@ -125,16 +128,23 @@ export function ShowrunnerChat() {
               </div>
             </>
           )}
-          <Button
-            variant="primary"
-            className="ml-auto"
-            disabled={isGenerating || !concept.trim()}
-            onClick={submit}
-            title={pro ? 'Draft a production plan' : 'Draft a plan you can check, then make the video'}
-          >
-            {pro ? 'Plan' : '▶ Make video'}
-          </Button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <VoiceButton
+              disabled={isGenerating}
+              onText={(text) => setConcept((c) => appendTranscript(c, text))}
+              onError={setVoiceError}
+            />
+            <Button
+              variant="primary"
+              disabled={isGenerating || !concept.trim()}
+              onClick={submit}
+              title={pro ? 'Draft a production plan' : 'Draft a plan you can check, then make the video'}
+            >
+              {pro ? 'Plan' : '▶ Make video'}
+            </Button>
+          </div>
         </div>
+        {voiceError && <div className="mt-1 text-[11px] text-amber-400">{voiceError}</div>}
         {maxDuration !== null && duration > maxDuration && (
           <div className="mt-1 text-[11px] text-amber-400">
             {PRESET_LABELS[preset]} allows at most {maxDuration} s.

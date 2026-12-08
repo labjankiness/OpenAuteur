@@ -100,6 +100,13 @@ export const api = {
       body: form,
     });
   },
+  /** Speech → text with the local Whisper (Showrunner voice input). */
+  transcribeVoice: (audio: Blob) => {
+    const form = new FormData();
+    const ext = audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm';
+    form.append('file', audio, `speech.${ext}`);
+    return request<{ text: string; device: string }>('/api/voice/transcribe', { method: 'POST', body: form });
+  },
 };
 
 /** Forward-slash relative `source_path` → browser URL. */
