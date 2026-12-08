@@ -54,6 +54,7 @@ export function makeClip(partial: Partial<Clip> & Pick<Clip, 'type'>): Clip {
     volume_db: 0,
     transform: { ...DEFAULT_TRANSFORM },
     transition_in: 'none',
+    transition_duration_sec: TRANSITION_SEC,
     keyframes: [],
     ...partial,
   };
@@ -298,6 +299,35 @@ export function moveClips(tl: Timeline, ids: readonly string[], delta: number): 
   return next;
 }
 
+/**
+ * Copy clips onto their own tracks, `delta` seconds later (Alt-drag, Duplicate). Copies get new ids;
+ * clips on locked tracks are skipped. Returns the new timeline and the copies' ids in input order.
+ */
+export function duplicateClips(tl: Timeline, ids: readonly string[], delta: number): { timeline: Timeline; ids: string[] } {
+  let next = tl;
+  const created: string[] = [];
+  for (const id of ids) {
+    const hit = findClip(tl, id);
+    if (!hit || isLocked(tl, hit.track)) continue;
+    const copy: Clip = {
+      ...hit.clip,
+      id: newId(hit.clip.id.split('_')[0] || 'clip'),
+      start_sec: round(Math.max(0, hit.clip.start_sec + delta)),
+      keyframes: [...hit.clip.keyframes],
+    };
+    next = addClip(next, hit.track, copy);
+    created.push(copy.id);
+  }
+  return { timeline: next, ids: created };
+}
+
+/** Time span covered by the clips (for "duplicate after the selection"); null when none exist. */
+export function clipsSpan(tl: Timeline, ids: readonly string[]): { start: number; end: number } | null {
+  const hits = ids.map((id) => findClip(tl, id)).filter((h): h is NonNullable<typeof h> => h !== null);
+  if (hits.length === 0) return null;
+  return { start: Math.min(...hits.map((h) => h.clip.start_sec)), end: Math.max(...hits.map((h) => clipEnd(h.clip))) };
+}
+
 /** Ids of clips on `tracks` that overlap the time span [t0, t1] (box / marquee selection). */
 export function clipsInBox(tl: Timeline, tracks: readonly TrackName[], t0: number, t1: number): string[] {
   const lo = Math.min(t0, t1);
@@ -342,26 +372,45 @@ export function pasteClips(tl: Timeline, items: readonly ClipboardItem[], at: nu
 }
 
 // ---------------------------------------------------------------------------- transitions
-/** Length of every `transition_in`, matching the FFmpeg compiler's TRANSITION_SEC. */
+/** Default `transition_duration_sec` (contract v1.2.0) and its allowed range. */
 export const TRANSITION_SEC = 0.5;
+export const MIN_TRANSITION_SEC = 0.1;
+export const MAX_TRANSITION_SEC = 3.0;
+
+/** Effective `transition_in` length: the clip's own duration setting, at most the clip length (as the export does). */
+export function transitionLength(clip: Clip): number {
+  return Math.max(0, Math.min(clip.transition_duration_sec ?? TRANSITION_SEC, clip.duration_sec));
+}
+
+/** Set a clip's transition length, clamped to 0.1-3.0 s. */
+export function setTransitionDuration(tl: Timeline, id: string, seconds: number): Timeline {
+  const sec = round(Math.min(MAX_TRANSITION_SEC, Math.max(MIN_TRANSITION_SEC, seconds)));
+  return mapClip(tl, id, (c) => (c.transition_duration_sec === sec ? c : { ...c, transition_duration_sec: sec }));
+}
 
 /** Progress 0..1 of a clip's `transition_in` at `localTime`, or null when no transition is running. */
 export function transitionProgress(clip: Clip, localTime: number): number | null {
-  if (clip.transition_in === 'none' || localTime < 0 || localTime >= TRANSITION_SEC) return null;
-  return localTime / TRANSITION_SEC;
+  const len = transitionLength(clip);
+  if (clip.transition_in === 'none' || len <= 0 || localTime < 0 || localTime >= len) return null;
+  return localTime / len;
 }
 
 /**
  * Clips held on screen past their end because the next clip on the same track crossfades in
- * from them (the compiler freezes the outgoing clip's last frame for TRANSITION_SEC).
+ * from them (the compiler freezes the outgoing clip's last frame for the incoming clip's transition length).
  */
 export function crossfadeHeldClips(tl: Timeline, track: TrackName, time: number): Clip[] {
   const clips = tl.tracks[track];
   return clips.filter((prev) => {
     const end = clipEnd(prev);
-    if (time < end || time >= end + TRANSITION_SEC) return false;
+    if (time < end) return false;
     return clips.some(
-      (n) => n.id !== prev.id && n.transition_in === 'crossfade' && Math.abs(n.start_sec - end) < 0.05 && time >= n.start_sec,
+      (n) =>
+        n.id !== prev.id &&
+        n.transition_in === 'crossfade' &&
+        Math.abs(n.start_sec - end) < 0.05 &&
+        time >= n.start_sec &&
+        time < end + transitionLength(n),
     );
   });
 }

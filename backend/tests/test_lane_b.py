@@ -675,3 +675,17 @@ def test_audio_release_stops_worker_only_in_single_lane_mode(monkeypatch):
     multi = GPUScheduler(mock_mode=False, gpu_config={"mode": "auto"}, compute=MIXED, settings=AppSettings())
     single = GPUScheduler(mock_mode=False, gpu_config={"mode": "single"}, compute=MIXED, settings=AppSettings())
     assert multi.workers.keep_audio_warm is True and single.workers.keep_audio_warm is False
+
+
+def test_transition_length_is_per_clip_and_capped(tmp_path):
+    tl = _media_timeline(tmp_path)
+    v2 = tl.find_clip("v2")[1]
+    v2.transition_duration_sec = 1.5  # v2 crossfades in from v1
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    assert "fade=t=in:st=0:d=1.5:alpha=1" in g
+    assert "tpad=stop_mode=clone:stop_duration=5.5" in g  # v1 (4 s) held for 1.5 s
+    v2.transition_in = "wipe_left"
+    v2.transition_duration_sec = 3.0
+    v2.duration_sec = 2.0  # capped at the clip length
+    g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
+    assert "a='if(gte(X,W*(1-T/2)),alpha(X,Y),0)':enable='lt(t,2)'" in g

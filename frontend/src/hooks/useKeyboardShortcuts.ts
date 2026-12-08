@@ -11,7 +11,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 /**
  * Space play/pause · C razor split · Delete/Backspace delete selection (Shift = ripple delete) · S snap ·
- * +/- zoom · ←/→ nudge playhead one frame (Shift = 1s) · Home/End · Ctrl/Cmd+Z undo, +Shift redo ·
+ * +/- zoom · ←/→ move playhead one frame (Shift = 1s), Alt+←/→ nudge the selection · Home/End · Ctrl/Cmd+Z undo, +Shift redo ·
  * Ctrl/Cmd+C/X/V copy/cut/paste at playhead · Ctrl/Cmd+S save.
  */
 export function useKeyboardShortcuts() {
@@ -82,8 +82,10 @@ export function useKeyboardShortcuts() {
         case 'arrowleft':
         case 'arrowright': {
           e.preventDefault();
-          const step = e.shiftKey ? 1 : 1 / s.timeline.fps;
-          s.setPlayhead(s.playhead + (key === 'arrowleft' ? -step : step));
+          const step = (e.shiftKey ? 1 : 1 / s.timeline.fps) * (key === 'arrowleft' ? -1 : 1);
+          // Alt nudges the selected clips; otherwise the arrows move the playhead.
+          if (e.altKey) s.nudgeSelected(step);
+          else s.setPlayhead(s.playhead + step);
           break;
         }
         case 'home':

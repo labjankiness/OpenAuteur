@@ -7,6 +7,7 @@ import { TRACK_NAMES, type TrackName } from '../../types/timeline';
 import { mediaUrl } from '../../lib/api';
 import { MEDIA_DRAG_TYPE } from '../left/MediaBin';
 import { Button, ProgressBar, ToggleButton } from '../ui';
+import { ClipContextMenu } from './ClipContextMenu';
 import { TimelineClip } from './TimelineClip';
 
 const HEADER_W = 176;
@@ -232,6 +233,7 @@ export function Timeline() {
   return (
     <div className="flex h-full flex-col">
       <Toolbar />
+      <ClipContextMenu />
       <div className="flex min-h-0 flex-1 overflow-auto">
         {/* Track headers (sticky left) */}
         <div className="sticky left-0 z-20 shrink-0 border-r border-zinc-800 bg-zinc-950" style={{ width: HEADER_W }}>

@@ -1,9 +1,9 @@
 /**
- * TypeScript mirror of `shared/timeline_schema.json` (v1.1.0).
+ * TypeScript mirror of `shared/timeline_schema.json` (v1.2.0).
  * Keep in lock-step with `backend/models/timeline.py` (CLAUDE.md rule 1).
  */
 
-export const SCHEMA_VERSION = '1.1.0';
+export const SCHEMA_VERSION = '1.2.0';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1';
 export type GpuMode = 'auto' | 'single' | 'multi';
@@ -72,6 +72,8 @@ export interface Clip {
   volume_db: number;
   transform: Transform;
   transition_in: Transition;
+  /** v1.2.0: length of `transition_in` in seconds (0.1-3.0, default 0.5; clamped to the clip length). */
+  transition_duration_sec: number;
   keyframes: Keyframe[];
 }
 

@@ -1,4 +1,4 @@
-import { TRACK_LABELS, findClip, transformAt, upsertKeyframe } from '../../lib/timelineOps';
+import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, TRACK_LABELS, findClip, transformAt, upsertKeyframe } from '../../lib/timelineOps';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { useTimelineStore } from '../../store/timelineStore';
 import {
@@ -169,6 +169,18 @@ export function ClipInspector() {
               </option>
             ))}
           </select>
+          {clip.transition_in !== 'none' && (
+            <Field label={`Length (s) · ${MIN_TRANSITION_SEC}-${MAX_TRANSITION_SEC}`}>
+              <NumberInput
+                value={clip.transition_duration_sec}
+                step={0.1}
+                min={MIN_TRANSITION_SEC}
+                max={MAX_TRANSITION_SEC}
+                disabled={locked}
+                onChange={(n) => useTimelineStore.getState().setTransitionDuration(clip.id, n)}
+              />
+            </Field>
+          )}
         </Section>
       )}
 

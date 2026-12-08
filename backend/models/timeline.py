@@ -1,4 +1,4 @@
-"""Pydantic v2 mirror of ``shared/timeline_schema.json`` (v1.1.0).
+"""Pydantic v2 mirror of ``shared/timeline_schema.json`` (v1.2.0).
 
 Keep in lock-step with ``shared/timeline_schema.json`` and
 ``frontend/src/types/timeline.ts`` (CLAUDE.md rule 1).
@@ -10,7 +10,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 
 AspectRatio = Literal["16:9", "9:16", "1:1"]
 GpuMode = Literal["auto", "single", "multi"]
@@ -79,6 +79,8 @@ class Clip(_Model):
     volume_db: float = 0.0
     transform: Transform = Field(default_factory=Transform)
     transition_in: Transition = "none"
+    # v1.2.0: length of transition_in (clamped to the clip length when rendering)
+    transition_duration_sec: float = Field(default=0.5, ge=0.1, le=3.0)
     keyframes: list[Keyframe] = Field(default_factory=list)
 
     @property

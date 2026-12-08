@@ -82,7 +82,7 @@ function AudioEngine() {
 
 /**
  * One visual clip. `held` renders the clip frozen on its last frame (the outgoing side of a
- * crossfade). `transition_in` is previewed over the first TRANSITION_SEC like the FFmpeg export:
+ * crossfade). `transition_in` is previewed over its transition_duration_sec (capped at the clip length) like the FFmpeg export:
  * crossfade = alpha fade-in over the held clip, fade_black / dip_white = colour fade, wipe_left =
  * reveal from the right edge.
  */

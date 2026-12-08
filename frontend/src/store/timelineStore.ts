@@ -2,7 +2,15 @@ import { create } from 'zustand';
 import { api } from '../lib/api';
 import * as ops from '../lib/timelineOps';
 import type { MediaItem } from '../types/api';
-import type { AspectRatio, Clip, Timeline, TrackName, TrackState } from '../types/timeline';
+import type { AspectRatio, Clip, Timeline, TrackName, TrackState, Transition } from '../types/timeline';
+
+/** Right-click menu on a clip: screen position, the clip, and the timeline time under the cursor. */
+export interface ClipMenuState {
+  x: number;
+  y: number;
+  clipId: string;
+  time: number;
+}
 
 const HISTORY_LIMIT = 100;
 export const LAST_PROJECT_KEY = 'openauteur.lastProject';
@@ -22,6 +30,7 @@ interface TimelineStore {
   /** Every selected clip (Shift-click adds/removes); always contains selectedClipId when set. */
   selectedClipIds: string[];
   clipboard: ops.ClipboardItem[];
+  clipMenu: ClipMenuState | null;
   playhead: number;
   isPlaying: boolean;
   /** Pixels per second. */
@@ -67,6 +76,16 @@ interface TimelineStore {
   extendClip: (id: string, seconds: number) => void;
   deleteClip: (id: string) => void;
   deleteSelected: (ripple?: boolean) => void;
+  /** Copy the selection to just after itself (same tracks) and select the copies. */
+  duplicateSelected: () => void;
+  /** Move the selection by `seconds` (Alt+arrow nudge); one undo step per call. */
+  nudgeSelected: (seconds: number) => void;
+  setTransitionDuration: (id: string, seconds: number, record?: boolean) => void;
+  /** Set `transition_in` on every selected clip (one undo step). */
+  setSelectionTransition: (transition: Transition) => void;
+  /** Razor one clip at `time`. */
+  splitClipAt: (id: string, time: number) => void;
+  openClipMenu: (menu: ClipMenuState | null) => void;
   copySelected: () => void;
   cutSelected: () => void;
   pasteAtPlayhead: () => void;
@@ -108,6 +127,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     selectedClipId: null,
     selectedClipIds: [],
     clipboard: [],
+    clipMenu: null,
     playhead: 0,
     isPlaying: false,
     zoom: 60,
@@ -235,6 +255,35 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       commit(ripple ? ops.rippleDelete(timeline, selectedClipIds, linkedRipple) : ops.deleteClips(timeline, selectedClipIds));
       pruneSelection();
     },
+    duplicateSelected: () => {
+      const { timeline, selectedClipIds } = get();
+      const span = ops.clipsSpan(timeline, selectedClipIds);
+      if (!span) return;
+      const { timeline: next, ids } = ops.duplicateClips(timeline, selectedClipIds, span.end - span.start);
+      if (ids.length === 0) return;
+      commit(next);
+      set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1] });
+    },
+    nudgeSelected: (seconds) => {
+      const { timeline, selectedClipIds, selectedClipId } = get();
+      if (!selectedClipIds.length) return;
+      // Land the primary clip exactly on the frame grid, so repeated frame nudges don't drift
+      // (positions are stored rounded to milliseconds, and a frame at 24 fps isn't a whole number of them).
+      const primary = selectedClipId ? ops.findClip(timeline, selectedClipId) : null;
+      const fps = timeline.fps || 24;
+      const delta = primary
+        ? Math.round((primary.clip.start_sec + seconds) * fps) / fps - primary.clip.start_sec
+        : seconds;
+      commit(ops.moveClips(timeline, selectedClipIds, delta));
+    },
+    setTransitionDuration: (id, seconds, record = true) =>
+      commit(ops.setTransitionDuration(get().timeline, id, seconds), record),
+    setSelectionTransition: (transition) => {
+      const { timeline, selectedClipIds } = get();
+      commit(selectedClipIds.reduce((tl, id) => ops.updateClip(tl, id, { transition_in: transition }), timeline));
+    },
+    splitClipAt: (id, time) => commit(ops.splitClip(get().timeline, id, time).timeline),
+    openClipMenu: (clipMenu) => set({ clipMenu }),
     copySelected: () => {
       const { timeline, selectedClipIds } = get();
       const items = ops.copyClips(timeline, selectedClipIds);

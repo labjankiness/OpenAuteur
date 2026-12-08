@@ -42,7 +42,12 @@ log = logging.getLogger(__name__)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 RESOLUTIONS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
-TRANSITION_SEC = 0.5
+TRANSITION_SEC = 0.5  # default transition length (contract default of transition_duration_sec)
+
+
+def transition_len(clip: Clip) -> float:
+    """Effective ``transition_in`` length: the clip's ``transition_duration_sec``, at most the clip length."""
+    return max(0.0, min(clip.transition_duration_sec, clip.duration_sec))
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 VISUAL_ORDER = ("video_main", "b_roll")
 AUDIO_TRACKS = ("voiceover", "sfx", "music")
@@ -191,7 +196,7 @@ def build_ffmpeg_command(
                 missing.append(clip.id)
                 continue
             nxt = clips[idx + 1] if idx + 1 < len(clips) else None
-            hold = TRANSITION_SEC if nxt and nxt.transition_in == "crossfade" and abs(nxt.start_sec - clip.end_sec) < 0.05 else 0.0
+            hold = transition_len(nxt) if nxt and nxt.transition_in == "crossfade" and abs(nxt.start_sec - clip.end_sec) < 0.05 else 0.0
             length = clip.duration_sec + hold
             is_image = src.suffix.lower() in IMAGE_EXTS
             if is_image:
@@ -231,19 +236,20 @@ def build_ffmpeg_command(
             chain.append(f"tpad=stop_mode=clone:stop_duration={_num(length)}")
             chain.append(f"trim=duration={_num(length)}")
             tr = clip.transition_in
+            td = _num(transition_len(clip))
             if tr == "wipe_left":
                 # Reveal from the right edge: pixels left of the moving edge are transparent.
-                edge = f"W*(1-T/{_num(TRANSITION_SEC)})"
+                edge = f"W*(1-T/{td})"
                 chain.append(
                     f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gte(X,{edge}),alpha(X,Y),0)'"
-                    f":enable='lt(t,{_num(TRANSITION_SEC)})'"
+                    f":enable='lt(t,{td})'"
                 )
             elif tr == "crossfade":
-                chain.append(f"fade=t=in:st=0:d={_num(TRANSITION_SEC)}:alpha=1")
+                chain.append(f"fade=t=in:st=0:d={td}:alpha=1")
             elif tr == "fade_black":
-                chain.append(f"fade=t=in:st=0:d={_num(TRANSITION_SEC)}:color=black")
+                chain.append(f"fade=t=in:st=0:d={td}:color=black")
             elif tr == "dip_white":
-                chain.append(f"fade=t=in:st=0:d={_num(TRANSITION_SEC)}:color=white")
+                chain.append(f"fade=t=in:st=0:d={td}:color=white")
             chain.append(f"setpts=PTS-STARTPTS+{_num(clip.start_sec)}/TB")
             label = f"v{layer}"
             filters.append(",".join(chain) + f"[{label}]")
@@ -283,7 +289,7 @@ def build_ffmpeg_command(
             out = f"base{layer + 1}"
             # Titles have no frame to colour-fade or wipe: any transition_in is an alpha fade-in.
             alpha = (
-                f"alpha='min(1,max(0,(t-{_num(clip.start_sec)})/{_num(TRANSITION_SEC)}))':"
+                f"alpha='min(1,max(0,(t-{_num(clip.start_sec)})/{_num(transition_len(clip))}))':"
                 if clip.transition_in != "none"
                 else ""
             )

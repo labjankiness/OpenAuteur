@@ -13,7 +13,7 @@ single source of truth. Mirrors:
 
 Changing any field means updating **all three** places in the same change (CLAUDE.md rule 1).
 
-## Timeline (`timeline_schema.json`, v1.1.0)
+## Timeline (`timeline_schema.json`, v1.2.0)
 
 | Field | Type / Enum | Notes |
 |---|---|---|
@@ -40,6 +40,7 @@ Changing any field means updating **all three** places in the same change (CLAUD
 | `volume_db` | float (default 0.0) | Clip gain in dB; −60 or lower = silent. |
 | `transform` | `{x, y, scale, rotation}` | x/y in output pixels from centre, scale multiplier, rotation degrees. |
 | `transition_in` | `"none" \| "crossfade" \| "fade_black" \| "dip_white" \| "wipe_left"` | Applied at the clip's head. |
+| `transition_duration_sec` | float 0.1–3.0 (default 0.5) | *v1.2.0.* Length of `transition_in`; rendering clamps it to the clip's length. A crossfade holds the previous clip's last frame for this long. |
 | `keyframes` | `[{time_sec, x, y, scale, rotation, easing}]` | `time_sec` is relative to clip start; `easing` ∈ `"linear" \| "ease_in" \| "ease_out" \| "ease_in_out"`. Linear interpolation between keyframes overrides `transform`. |
 
 ## Production Plan (`production_plan_schema.json`)

@@ -179,3 +179,19 @@ def test_project_save_load_list(client):
     assert client.get("/api/projects/missing").status_code == 404
     assert client.get("/api/projects/bad.id").status_code == 400
     assert client.put("/api/projects/other", json=tl).status_code == 400
+
+
+def test_v1_1_project_loads_as_v1_2_with_default_transition_length(client):
+    from api.projects import TIMELINE_FILE
+
+    tl = json.loads((SHARED / "timeline_schema.json").read_text(encoding="utf-8"))
+    tl["project_id"] = "old_project"
+    tl["schema_version"] = "1.1.0"
+    for clip in tl["tracks"]["video_main"]:
+        clip.pop("transition_duration_sec")
+    folder = MEDIA_ROOT / "old_project"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / TIMELINE_FILE).write_text(json.dumps(tl), encoding="utf-8")
+    loaded = client.get("/api/projects/old_project").json()
+    assert loaded["schema_version"] == "1.2.0"
+    assert loaded["tracks"]["video_main"][0]["transition_duration_sec"] == 0.5

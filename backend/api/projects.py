@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
 
-from models.timeline import Timeline
+from models.timeline import SCHEMA_VERSION, Timeline
 
 from .paths import MEDIA_ROOT, project_dir
 from .scheduler_bridge import normalize_timeline_paths
@@ -56,9 +56,12 @@ def load_project(project_id: str) -> Timeline:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Project not found")
     try:
-        return Timeline.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        timeline = Timeline.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (json.JSONDecodeError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail=f"Stored timeline is invalid: {exc}") from exc
+    # Contract changes are additive, so validation already filled any newer fields with defaults.
+    timeline.schema_version = SCHEMA_VERSION
+    return timeline
 
 
 @router.put("/{project_id}")

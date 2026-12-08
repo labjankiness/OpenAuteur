@@ -3,6 +3,10 @@ import sharedExample from '../../../shared/timeline_schema.json';
 import type { Timeline } from '../types/timeline';
 import {
   clipsInBox,
+  clipsSpan,
+  duplicateClips,
+  setTransitionDuration,
+  transitionLength,
   copyClips,
   createEmptyTimeline,
   crossfadeHeldClips,
@@ -301,5 +305,48 @@ describe('box selection', () => {
     expect(clipsInBox(tl, ['video_main', 'music'], 5.5, 4.5)).toEqual(['b', 'c', 'm']);
     expect(clipsInBox(tl, ['video_main'], 4.2, 4.8)).toEqual(['b']);
     expect(clipsInBox(tl, ['sfx'], 0, 100)).toEqual([]);
+  });
+});
+
+describe('transition length (contract v1.2.0)', () => {
+  it('defaults to 0.5 s, clamps edits to 0.1-3.0 and renders at most the clip length', () => {
+    const tl = threeClips(); // c is 1 s long
+    expect(findClip(tl, 'b')!.clip.transition_duration_sec).toBe(0.5);
+    let out = setTransitionDuration(tl, 'b', 9);
+    expect(findClip(out, 'b')!.clip.transition_duration_sec).toBe(3);
+    out = setTransitionDuration(out, 'b', 0);
+    expect(findClip(out, 'b')!.clip.transition_duration_sec).toBe(0.1);
+    out = setTransitionDuration(tl, 'c', 2.5);
+    expect(transitionLength(findClip(out, 'c')!.clip)).toBe(1);
+  });
+
+  it('drives preview progress and the crossfade hold', () => {
+    const tl = setTransitionDuration(threeClips(), 'b', 2);
+    tl.tracks.video_main[1] = { ...findClip(tl, 'b')!.clip, transition_in: 'crossfade' };
+    const b = findClip(tl, 'b')!.clip;
+    expect(transitionProgress(b, 1)).toBeCloseTo(0.5);
+    expect(transitionProgress(b, 2)).toBeNull();
+    expect(crossfadeHeldClips(tl, 'video_main', 3.9).map((c) => c.id)).toEqual(['a']); // held for 2 s, not 0.5
+    expect(crossfadeHeldClips(tl, 'video_main', 4.1)).toEqual([]);
+  });
+});
+
+describe('duplicate', () => {
+  it('copies clips onto their tracks with new ids, offset by delta', () => {
+    const tl = threeClips();
+    const span = clipsSpan(tl, ['a', 'b'])!;
+    expect(span).toEqual({ start: 0, end: 5 });
+    const { timeline, ids } = duplicateClips(tl, ['a', 'b'], span.end - span.start);
+    expect(ids).toHaveLength(2);
+    expect(ids.map((id) => findClip(timeline, id)!.clip.start_sec)).toEqual([5, 7]);
+    expect(timeline.tracks.video_main).toHaveLength(5);
+    expect(findClip(timeline, 'a')!.clip.start_sec).toBe(0); // originals untouched
+  });
+
+  it('skips locked tracks', () => {
+    const tl = threeClips();
+    tl.track_state.music.locked = true;
+    expect(duplicateClips(tl, ['m', 'a'], 0).ids).toHaveLength(1);
+    expect(clipsSpan(tl, ['nope'])).toBeNull();
   });
 });
