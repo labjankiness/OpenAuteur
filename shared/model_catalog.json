@@ -1,0 +1,423 @@
+{
+  "catalog_version": "1.0.0",
+  "checked": "2026-12-09",
+  "notes": "Sizes and licences checked at the sources on the date above (Hugging Face model API, ollama registry, GitHub). See shared/MODEL_CATALOG.md. commercial: yes = allowed, limited = allowed under a revenue cap or extra terms, no = non-commercial weights.",
+  "tasks": {
+    "plan_llm": {"label": "Plan writer (LLM)", "engine_hint": "Ollama / LM Studio / cloud (see AI providers)"},
+    "video": {"label": "Video", "engine_hint": "ComfyUI"},
+    "image": {"label": "Image & thumbnail", "engine_hint": "ComfyUI"},
+    "tts": {"label": "Narration voice", "engine_hint": "audio worker"},
+    "captions": {"label": "Captions (speech to text)", "engine_hint": "audio worker"},
+    "music": {"label": "Music", "engine_hint": "AudioCraft venv"},
+    "sfx": {"label": "Sound effects", "engine_hint": "AudioCraft venv"},
+    "upscale": {"label": "Upscale", "engine_hint": "FFmpeg / ComfyUI"}
+  },
+  "tiers": [
+    {
+      "id": "6gb",
+      "label": "Up to 6 GB (e.g. RTX 3060 Laptop, RTX 2060)",
+      "min_vram_gb": 0,
+      "max_vram_gb": 7.5,
+      "defaults": {
+        "plan_llm": "llama3.2:3b",
+        "video": "wan21_1_3b",
+        "image": "sdxl_lightning_4step",
+        "tts": "kokoro",
+        "captions": "whisper_base",
+        "music": "musicgen_small",
+        "sfx": "audiogen_medium",
+        "upscale": "ffmpeg_lanczos"
+      },
+      "video_resolution": "360p",
+      "comfyui_flags": ["--lowvram", "--reserve-vram", "0.5"],
+      "audio_order": "after_visual",
+      "unload_between_stages": true,
+      "unload_llm_before_render": true,
+      "notes": "Text encoder stays in fp8 and is offloaded to system RAM (16 GB RAM or more recommended). Audio runs after the video; every model is unloaded between stages."
+    },
+    {
+      "id": "12gb",
+      "label": "8 to 12 GB (e.g. RTX 3060 12 GB, RTX 4070)",
+      "min_vram_gb": 7.5,
+      "max_vram_gb": 13.5,
+      "defaults": {
+        "plan_llm": "qwen2.5:7b",
+        "video": "wan21_1_3b",
+        "image": "sdxl_lightning_4step",
+        "tts": "kokoro",
+        "captions": "whisper_small",
+        "music": "musicgen_small",
+        "sfx": "audiogen_medium",
+        "upscale": "ffmpeg_lanczos"
+      },
+      "video_resolution": "480p",
+      "comfyui_flags": ["--reserve-vram", "0.8"],
+      "audio_order": "after_visual",
+      "unload_between_stages": true,
+      "unload_llm_before_render": true,
+      "notes": "Wan 2.1 1.3B at its native 480p. Wan 2.2 5B and the GGUF 14B models fit with offloading but are slow."
+    },
+    {
+      "id": "16gb",
+      "label": "16 GB (e.g. RTX 4060 Ti 16 GB, RTX 5060 Ti 16 GB, RTX 4080)",
+      "min_vram_gb": 13.5,
+      "max_vram_gb": 22,
+      "defaults": {
+        "plan_llm": "qwen2.5:7b",
+        "video": "wan21_1_3b",
+        "image": "flux_schnell_fp8",
+        "tts": "kokoro",
+        "captions": "whisper_small",
+        "music": "musicgen_small",
+        "sfx": "audiogen_medium",
+        "upscale": "ffmpeg_lanczos"
+      },
+      "video_resolution": "480p",
+      "comfyui_flags": [],
+      "audio_order": "after_visual",
+      "unload_between_stages": true,
+      "unload_llm_before_render": false,
+      "notes": "Fast default (measured: about 7.6 min for a 4 s clip on an RTX 5060 Ti 16 GB, mostly model loading). Wan 2.2 5B (720p) is the step up."
+    },
+    {
+      "id": "24gb",
+      "label": "24 GB (e.g. RTX 3090, RTX 4090)",
+      "min_vram_gb": 22,
+      "max_vram_gb": 40,
+      "defaults": {
+        "plan_llm": "qwen2.5:14b",
+        "video": "wan21_14b_fp8",
+        "image": "flux_schnell_fp8",
+        "tts": "kokoro",
+        "captions": "whisper_large_v3_turbo",
+        "music": "musicgen_small",
+        "sfx": "audiogen_medium",
+        "upscale": "ffmpeg_lanczos"
+      },
+      "video_resolution": "480p",
+      "comfyui_flags": [],
+      "audio_order": "after_visual",
+      "unload_between_stages": true,
+      "unload_llm_before_render": false,
+      "notes": "Wan 2.1 14B fp8 with the lightx2v 4-step LoRA: a large quality step over 1.3B."
+    },
+    {
+      "id": "48gb",
+      "label": "48 GB or more (e.g. RTX 6000 Ada, A6000, RTX 5090 + offload)",
+      "min_vram_gb": 40,
+      "max_vram_gb": null,
+      "defaults": {
+        "plan_llm": "qwen2.5:32b",
+        "video": "wan22_14b_fp8",
+        "image": "flux_schnell_fp8",
+        "tts": "kokoro",
+        "captions": "whisper_large_v3_turbo",
+        "music": "musicgen_small",
+        "sfx": "audiogen_medium",
+        "upscale": "ffmpeg_lanczos"
+      },
+      "video_resolution": "720p",
+      "comfyui_flags": ["--highvram"],
+      "audio_order": "after_visual",
+      "unload_between_stages": false,
+      "unload_llm_before_render": false,
+      "notes": "Wan 2.2 A14B (both experts stay in VRAM) at 720p."
+    }
+  ],
+  "models": [
+    {
+      "id": "llama3.2:3b", "task": "plan_llm", "name": "Llama 3.2 3B", "engine": "ollama", "engine_model": "llama3.2:3b", "supported": true,
+      "min_vram_gb": 3, "quality": 2, "speed": 5, "size_gb": 2.02,
+      "license": {"name": "Llama 3.2 Community License", "commercial": "limited", "note": "Commercial use allowed below 700M monthly users; attribution required.", "url": "https://www.llama.com/llama3_2/license/"},
+      "source": "https://ollama.com/library/llama3.2", "download": "ollama", "notes": "Small enough to share a 6 GB GPU; unloaded before rendering."
+    },
+    {
+      "id": "qwen2.5:1.5b", "task": "plan_llm", "name": "Qwen 2.5 1.5B", "engine": "ollama", "engine_model": "qwen2.5:1.5b", "supported": true,
+      "min_vram_gb": 2, "quality": 1, "speed": 5, "size_gb": 0.99,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct"},
+      "source": "https://ollama.com/library/qwen2.5", "download": "ollama", "notes": "Runs on CPU too; plans are simpler."
+    },
+    {
+      "id": "qwen2.5:7b", "task": "plan_llm", "name": "Qwen 2.5 7B", "engine": "ollama", "engine_model": "qwen2.5:7b", "supported": true,
+      "min_vram_gb": 6, "quality": 3, "speed": 4, "size_gb": 4.68,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct"},
+      "source": "https://ollama.com/library/qwen2.5", "download": "ollama", "notes": "The default since Prompt B3."
+    },
+    {
+      "id": "gemma3:12b", "task": "plan_llm", "name": "Gemma 3 12B", "engine": "ollama", "engine_model": "gemma3:12b", "supported": true,
+      "min_vram_gb": 10, "quality": 4, "speed": 3, "size_gb": 8.16,
+      "license": {"name": "Gemma Terms of Use", "commercial": "limited", "note": "Commercial use allowed under Google's prohibited-use policy.", "url": "https://ai.google.dev/gemma/terms"},
+      "source": "https://ollama.com/library/gemma3", "download": "ollama"
+    },
+    {
+      "id": "qwen2.5:14b", "task": "plan_llm", "name": "Qwen 2.5 14B", "engine": "ollama", "engine_model": "qwen2.5:14b", "supported": true,
+      "min_vram_gb": 11, "quality": 4, "speed": 3, "size_gb": 8.99,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct"},
+      "source": "https://ollama.com/library/qwen2.5", "download": "ollama"
+    },
+    {
+      "id": "mistral-small3.2:24b", "task": "plan_llm", "name": "Mistral Small 3.2 24B", "engine": "ollama", "engine_model": "mistral-small3.2:24b", "supported": true,
+      "min_vram_gb": 18, "quality": 4, "speed": 2, "size_gb": 15.18,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"},
+      "source": "https://ollama.com/library/mistral-small3.2", "download": "ollama"
+    },
+    {
+      "id": "qwen2.5:32b", "task": "plan_llm", "name": "Qwen 2.5 32B", "engine": "ollama", "engine_model": "qwen2.5:32b", "supported": true,
+      "min_vram_gb": 22, "quality": 5, "speed": 2, "size_gb": 19.85,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Qwen/Qwen2.5-32B-Instruct"},
+      "source": "https://ollama.com/library/qwen2.5", "download": "ollama"
+    },
+
+    {
+      "id": "wan21_1_3b", "task": "video", "name": "Wan 2.1 T2V 1.3B (+ CausVid LoRA for fast)", "engine": "comfyui", "supported": true, "verified": true,
+      "min_vram_gb": 6, "quality": 2, "speed": 4, "size_gb": 9.92,
+      "license": {"name": "Apache-2.0 (model); CC BY-NC-SA 4.0 (CausVid LoRA)", "commercial": "limited",
+                  "note": "The Wan model is Apache-2.0. The CausVid step-distillation LoRA used by the fast preset comes from CausVid, which is CC BY-NC-SA 4.0 (non-commercial). Use the quality preset for commercial videos.",
+                  "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"},
+      "source": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+      "workflows": {"fast": "wan21_t2v_fast_api.json", "quality": "wan21_t2v_api.json"},
+      "sampler": {"fast": {"steps": 8, "cfg": 1.0}, "quality": {"steps": 30, "cfg": 6.0}},
+      "fps": 16, "frame_step": 4, "size_multiple": 16, "native_resolution": "480p",
+      "files": [
+        {"folder": "diffusion_models", "file": "wan2.1_t2v_1.3B_fp16.safetensors", "size_gb": 2.84, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan_2.1_vae.safetensors", "size_gb": 0.25, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors"},
+        {"folder": "loras", "file": "Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors", "size_gb": 0.09, "preset": "fast", "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors"}
+      ],
+      "notes": "Proven on the RTX 5060 Ti 16 GB. On 6 GB use 360p and ComfyUI --lowvram."
+    },
+    {
+      "id": "ltxv_2b_distilled", "task": "video", "name": "LTX-Video 2B 0.9.8 distilled (fp8)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 6, "quality": 2, "speed": 5, "size_gb": 9.62,
+      "license": {"name": "LTXV Open Weights License 0.X", "commercial": "limited", "note": "Free, including commercial use, for entities with under US$10M annual revenue; larger companies need a paid licence.", "url": "https://huggingface.co/Lightricks/LTX-Video/blob/main/LTX-Video-Open-Weights-License-0.X.txt"},
+      "source": "https://huggingface.co/Lightricks/LTX-Video",
+      "workflows": {"fast": "ltxv_2b_t2v_api.json"},
+      "sampler": {"fast": {"steps": 8, "cfg": 1.0}},
+      "fps": 24, "frame_step": 8, "size_multiple": 32, "native_resolution": "480p",
+      "files": [
+        {"folder": "checkpoints", "file": "ltxv-2b-0.9.8-distilled-fp8.safetensors", "size_gb": 4.46, "url": "https://huggingface.co/Lightricks/LTX-Video/resolve/main/ltxv-2b-0.9.8-distilled-fp8.safetensors"},
+        {"folder": "text_encoders", "file": "t5xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 5.16, "url": "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/t5xxl_fp8_e4m3fn_scaled.safetensors"}
+      ],
+      "notes": "Fastest option and smallest model; softer motion than Wan. 24 fps."
+    },
+    {
+      "id": "wan22_5b", "task": "video", "name": "Wan 2.2 TI2V 5B", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 8, "quality": 3, "speed": 2, "size_gb": 18.15,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B"},
+      "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+      "workflows": {"quality": "wan22_ti2v_5b_api.json"},
+      "sampler": {"quality": {"steps": 20, "cfg": 5.0}},
+      "fps": 24, "frame_step": 4, "size_multiple": 32, "native_resolution": "720p",
+      "files": [
+        {"folder": "diffusion_models", "file": "wan2.2_ti2v_5B_fp16.safetensors", "size_gb": 10.0, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan2.2_vae.safetensors", "size_gb": 1.41, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors"}
+      ],
+      "notes": "720p at 24 fps natively. No step-distillation LoRA yet, so 20 steps."
+    },
+    {
+      "id": "wan21_14b_gguf", "task": "video", "name": "Wan 2.1 T2V 14B (GGUF Q4_K_M + lightx2v)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 10, "quality": 4, "speed": 2, "size_gb": 17.43,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/city96/Wan2.1-T2V-14B-gguf"},
+      "source": "https://huggingface.co/city96/Wan2.1-T2V-14B-gguf",
+      "requires_nodes": [{"class_type": "UnetLoaderGGUF", "package": "ComfyUI-GGUF", "url": "https://github.com/city96/ComfyUI-GGUF"}],
+      "workflows": {"fast": "wan21_14b_t2v_gguf_fast_api.json"},
+      "sampler": {"fast": {"steps": 4, "cfg": 1.0}},
+      "fps": 16, "frame_step": 4, "size_multiple": 16, "native_resolution": "480p",
+      "files": [
+        {"folder": "unet", "check_folder": "unet_gguf", "file": "wan2.1-t2v-14b-Q4_K_M.gguf", "size_gb": 10.12, "url": "https://huggingface.co/city96/Wan2.1-T2V-14B-gguf/resolve/main/wan2.1-t2v-14b-Q4_K_M.gguf"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan_2.1_vae.safetensors", "size_gb": 0.25, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors"},
+        {"folder": "loras", "file": "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors", "size_gb": 0.32, "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors"}
+      ],
+      "notes": "14B quality on 12 GB cards. Needs the ComfyUI-GGUF custom node."
+    },
+    {
+      "id": "wan21_14b_fp8", "task": "video", "name": "Wan 2.1 T2V 14B (fp8 + lightx2v)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 16, "quality": 4, "speed": 2, "size_gb": 21.6,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "note": "lightx2v step-distill LoRA: Apache-2.0.", "url": "https://huggingface.co/lightx2v/Wan2.1-T2V-14B-StepDistill-CfgDistill"},
+      "source": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+      "workflows": {"fast": "wan21_14b_t2v_fast_api.json", "quality": "wan21_14b_t2v_api.json"},
+      "sampler": {"fast": {"steps": 4, "cfg": 1.0}, "quality": {"steps": 30, "cfg": 6.0}},
+      "fps": 16, "frame_step": 4, "size_multiple": 16, "native_resolution": "480p",
+      "files": [
+        {"folder": "diffusion_models", "file": "wan2.1_t2v_14B_fp8_scaled.safetensors", "size_gb": 14.29, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/diffusion_models/wan2.1_t2v_14B_fp8_scaled.safetensors"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan_2.1_vae.safetensors", "size_gb": 0.25, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors"},
+        {"folder": "loras", "file": "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors", "size_gb": 0.32, "preset": "fast", "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors"}
+      ],
+      "notes": "Best value on 24 GB. On 16 GB it runs with weight offloading (needs 32 GB system RAM)."
+    },
+    {
+      "id": "wan22_14b_gguf", "task": "video", "name": "Wan 2.2 T2V A14B (GGUF Q4_K_M + lightx2v)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 12, "quality": 5, "speed": 2, "size_gb": 28.75,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF"},
+      "source": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF",
+      "requires_nodes": [{"class_type": "UnetLoaderGGUF", "package": "ComfyUI-GGUF", "url": "https://github.com/city96/ComfyUI-GGUF"}],
+      "workflows": {"fast": "wan22_t2v_14b_gguf_fast_api.json"},
+      "sampler": {"fast": {"steps": 4, "cfg": 1.0}},
+      "fps": 16, "frame_step": 4, "size_multiple": 16, "native_resolution": "480p",
+      "files": [
+        {"folder": "unet", "check_folder": "unet_gguf", "file": "Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf", "size_gb": 9.65, "url": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF/resolve/main/HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"},
+        {"folder": "unet", "check_folder": "unet_gguf", "file": "Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf", "size_gb": 9.65, "url": "https://huggingface.co/QuantStack/Wan2.2-T2V-A14B-GGUF/resolve/main/LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan_2.1_vae.safetensors", "size_gb": 0.25, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors"},
+        {"folder": "loras", "file": "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "size_gb": 1.23, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"},
+        {"folder": "loras", "file": "wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "size_gb": 1.23, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors"}
+      ],
+      "notes": "Two 14B experts (high noise, then low noise), one in VRAM at a time. Needs ComfyUI-GGUF and 32 GB system RAM."
+    },
+    {
+      "id": "wan22_14b_fp8", "task": "video", "name": "Wan 2.2 T2V A14B (fp8 + lightx2v)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 24, "quality": 5, "speed": 2, "size_gb": 38.03,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B"},
+      "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+      "workflows": {"fast": "wan22_t2v_14b_fast_api.json"},
+      "sampler": {"fast": {"steps": 4, "cfg": 1.0}},
+      "fps": 16, "frame_step": 4, "size_multiple": 16, "native_resolution": "720p",
+      "files": [
+        {"folder": "diffusion_models", "file": "wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors", "size_gb": 14.29, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors"},
+        {"folder": "diffusion_models", "file": "wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors", "size_gb": 14.29, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors"},
+        {"folder": "text_encoders", "file": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "size_gb": 6.74, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"},
+        {"folder": "vae", "file": "wan_2.1_vae.safetensors", "size_gb": 0.25, "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors"},
+        {"folder": "loras", "file": "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "size_gb": 1.23, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"},
+        {"folder": "loras", "file": "wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "size_gb": 1.23, "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors"}
+      ],
+      "notes": "Best open video quality listed here. 48 GB keeps both experts loaded; 24 GB swaps them from system RAM."
+    },
+
+    {
+      "id": "sdxl_lightning_4step", "task": "image", "name": "SDXL-Lightning 4-step", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 6, "quality": 3, "speed": 5, "size_gb": 6.94,
+      "license": {"name": "CreativeML OpenRAIL++-M", "commercial": "yes", "note": "Use-based restrictions apply (OpenRAIL).", "url": "https://huggingface.co/ByteDance/SDXL-Lightning"},
+      "source": "https://huggingface.co/ByteDance/SDXL-Lightning",
+      "workflows": {"default": "sdxl_lightning_t2i_api.json"},
+      "image_sizes": {"16:9": [1344, 768], "9:16": [768, 1344], "1:1": [1024, 1024]},
+      "files": [
+        {"folder": "checkpoints", "file": "sdxl_lightning_4step.safetensors", "size_gb": 6.94, "url": "https://huggingface.co/ByteDance/SDXL-Lightning/resolve/main/sdxl_lightning_4step.safetensors"}
+      ],
+      "notes": "SDXL-Turbo class speed with a commercial-friendly licence."
+    },
+    {
+      "id": "sdxl_turbo", "task": "image", "name": "SDXL-Turbo (1 step)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 6, "quality": 2, "speed": 5, "size_gb": 6.94,
+      "license": {"name": "Stability AI Community License", "commercial": "limited", "note": "Commercial use free under US$1M annual revenue.", "url": "https://huggingface.co/stabilityai/sdxl-turbo/blob/main/LICENSE.md"},
+      "source": "https://huggingface.co/stabilityai/sdxl-turbo",
+      "workflows": {"default": "sdxl_turbo_t2i_api.json"},
+      "image_sizes": {"16:9": [896, 512], "9:16": [512, 896], "1:1": [512, 512]},
+      "files": [
+        {"folder": "checkpoints", "file": "sd_xl_turbo_1.0_fp16.safetensors", "size_gb": 6.94, "url": "https://huggingface.co/stabilityai/sdxl-turbo/resolve/main/sd_xl_turbo_1.0_fp16.safetensors"}
+      ],
+      "notes": "Trained at 512 px; the export upscales it."
+    },
+    {
+      "id": "flux_schnell_fp8", "task": "image", "name": "Flux.1 Schnell (fp8)", "engine": "comfyui", "supported": true, "verified": true,
+      "min_vram_gb": 8, "quality": 4, "speed": 3, "size_gb": 17.24,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/black-forest-labs/FLUX.1-schnell"},
+      "source": "https://huggingface.co/Comfy-Org/flux1-schnell",
+      "workflows": {"default": "flux_schnell_t2i_api.json"},
+      "files": [
+        {"folder": "checkpoints", "file": "flux1-schnell-fp8.safetensors", "size_gb": 17.24, "url": "https://huggingface.co/Comfy-Org/flux1-schnell/resolve/main/flux1-schnell-fp8.safetensors"}
+      ],
+      "notes": "Loading takes minutes on 16 GB; thumbnails come from a video frame by default."
+    },
+    {
+      "id": "flux_dev_fp8", "task": "image", "name": "Flux.1 Dev (fp8)", "engine": "comfyui", "supported": true, "verified": false,
+      "min_vram_gb": 12, "quality": 5, "speed": 2, "size_gb": 17.25,
+      "license": {"name": "FLUX.1 [dev] Non-Commercial License", "commercial": "no", "note": "Non-commercial weights. The licence lets you use generated outputs commercially, but read it first.", "url": "https://huggingface.co/black-forest-labs/FLUX.1-dev/blob/main/LICENSE.md"},
+      "source": "https://huggingface.co/Comfy-Org/flux1-dev",
+      "workflows": {"default": "flux_dev_t2i_api.json"},
+      "files": [
+        {"folder": "checkpoints", "file": "flux1-dev-fp8.safetensors", "size_gb": 17.25, "url": "https://huggingface.co/Comfy-Org/flux1-dev/resolve/main/flux1-dev-fp8.safetensors"}
+      ],
+      "notes": "Best image quality listed here; 20 steps."
+    },
+
+    {
+      "id": "kokoro", "task": "tts", "name": "Kokoro 82M", "engine": "kokoro", "engine_model": "hexgrad/Kokoro-82M", "supported": true, "verified": true,
+      "min_vram_gb": 0, "quality": 3, "speed": 5, "size_gb": 0.33,
+      "license": {"name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/hexgrad/Kokoro-82M"},
+      "source": "https://huggingface.co/hexgrad/Kokoro-82M", "download": "on_first_use",
+      "notes": "Runs fine on the CPU."
+    },
+    {
+      "id": "f5_tts", "task": "tts", "name": "F5-TTS v1 (voice cloning)", "engine": "f5_tts", "engine_model": "SWivid/F5-TTS", "supported": false,
+      "min_vram_gb": 4, "quality": 4, "speed": 3, "size_gb": 1.35,
+      "license": {"name": "CC BY-NC 4.0 (weights); MIT (code)", "commercial": "no", "url": "https://huggingface.co/SWivid/F5-TTS"},
+      "source": "https://huggingface.co/SWivid/F5-TTS", "download": "on_first_use",
+      "notes": "Not wired into the audio worker yet."
+    },
+
+    {
+      "id": "whisper_tiny", "task": "captions", "name": "Whisper tiny", "engine": "faster_whisper", "engine_model": "tiny", "supported": true,
+      "min_vram_gb": 0, "quality": 1, "speed": 5, "size_gb": 0.08,
+      "license": {"name": "MIT", "commercial": "yes", "url": "https://huggingface.co/Systran/faster-whisper-tiny"},
+      "source": "https://huggingface.co/Systran/faster-whisper-tiny", "download": "on_first_use"
+    },
+    {
+      "id": "whisper_base", "task": "captions", "name": "Whisper base", "engine": "faster_whisper", "engine_model": "base", "supported": true,
+      "min_vram_gb": 0, "quality": 2, "speed": 5, "size_gb": 0.15,
+      "license": {"name": "MIT", "commercial": "yes", "url": "https://huggingface.co/Systran/faster-whisper-base"},
+      "source": "https://huggingface.co/Systran/faster-whisper-base", "download": "on_first_use",
+      "notes": "Word timings for narration you wrote are fine with base."
+    },
+    {
+      "id": "whisper_small", "task": "captions", "name": "Whisper small", "engine": "faster_whisper", "engine_model": "small", "supported": true, "verified": true,
+      "min_vram_gb": 0, "quality": 3, "speed": 4, "size_gb": 0.48,
+      "license": {"name": "MIT", "commercial": "yes", "url": "https://huggingface.co/Systran/faster-whisper-small"},
+      "source": "https://huggingface.co/Systran/faster-whisper-small", "download": "on_first_use"
+    },
+    {
+      "id": "whisper_large_v3_turbo", "task": "captions", "name": "Whisper large-v3-turbo", "engine": "faster_whisper", "engine_model": "large-v3-turbo", "supported": true,
+      "min_vram_gb": 3, "quality": 5, "speed": 3, "size_gb": 1.62,
+      "license": {"name": "MIT", "commercial": "yes", "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo"},
+      "source": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo", "download": "on_first_use",
+      "notes": "Needs faster-whisper 1.1 or newer."
+    },
+
+    {
+      "id": "musicgen_small", "task": "music", "name": "MusicGen small", "engine": "audiocraft", "engine_model": "facebook/musicgen-small", "supported": true, "verified": true,
+      "min_vram_gb": 2, "quality": 2, "speed": 4, "size_gb": 1.08,
+      "license": {"name": "CC BY-NC 4.0", "commercial": "no", "note": "Non-commercial weights: do not use the music in monetised videos.", "url": "https://huggingface.co/facebook/musicgen-small"},
+      "source": "https://huggingface.co/facebook/musicgen-small", "download": "on_first_use"
+    },
+    {
+      "id": "musicgen_medium", "task": "music", "name": "MusicGen medium", "engine": "audiocraft", "engine_model": "facebook/musicgen-medium", "supported": true,
+      "min_vram_gb": 6, "quality": 3, "speed": 3, "size_gb": 3.92,
+      "license": {"name": "CC BY-NC 4.0", "commercial": "no", "url": "https://huggingface.co/facebook/musicgen-medium"},
+      "source": "https://huggingface.co/facebook/musicgen-medium", "download": "on_first_use"
+    },
+    {
+      "id": "audiogen_medium", "task": "sfx", "name": "AudioGen medium", "engine": "audiocraft", "engine_model": "facebook/audiogen-medium", "supported": true, "verified": true,
+      "min_vram_gb": 6, "quality": 3, "speed": 2, "size_gb": 3.92,
+      "license": {"name": "CC BY-NC 4.0", "commercial": "no", "note": "Non-commercial weights.", "url": "https://huggingface.co/facebook/audiogen-medium"},
+      "source": "https://huggingface.co/facebook/audiogen-medium", "download": "on_first_use",
+      "notes": "The only public AudioGen checkpoint (plus its T5 encoder, about 6 GB on disk in total)."
+    },
+    {
+      "id": "stable_audio_open_small", "task": "sfx", "name": "Stable Audio Open Small", "engine": "stable_audio", "engine_model": "stabilityai/stable-audio-open-small", "supported": false,
+      "min_vram_gb": 2, "quality": 3, "speed": 5, "size_gb": 1.68,
+      "license": {"name": "Stability AI Community License", "commercial": "limited", "note": "Gated on Hugging Face; commercial use free under US$1M annual revenue.", "url": "https://huggingface.co/stabilityai/stable-audio-open-small"},
+      "source": "https://huggingface.co/stabilityai/stable-audio-open-small", "download": "on_first_use",
+      "notes": "Not wired yet (needs stable-audio-tools)."
+    },
+
+    {
+      "id": "ffmpeg_lanczos", "task": "upscale", "name": "FFmpeg Lanczos scale (built in)", "engine": "ffmpeg", "supported": true,
+      "min_vram_gb": 0, "quality": 2, "speed": 5, "size_gb": 0,
+      "license": {"name": "LGPL/GPL (FFmpeg)", "commercial": "yes", "url": "https://ffmpeg.org/legal.html"},
+      "source": "https://ffmpeg.org", "download": "none",
+      "notes": "What the exporter does today: resize to the export size."
+    },
+    {
+      "id": "realesrgan_x4plus", "task": "upscale", "name": "Real-ESRGAN x4plus", "engine": "comfyui", "supported": false,
+      "min_vram_gb": 2, "quality": 4, "speed": 3, "size_gb": 0.07,
+      "license": {"name": "BSD-3-Clause", "commercial": "yes", "url": "https://github.com/xinntao/Real-ESRGAN"},
+      "source": "https://huggingface.co/Comfy-Org/Real-ESRGAN_repackaged",
+      "files": [
+        {"folder": "upscale_models", "file": "RealESRGAN_x4plus.safetensors", "size_gb": 0.07, "url": "https://huggingface.co/Comfy-Org/Real-ESRGAN_repackaged/resolve/main/RealESRGAN_x4plus.safetensors"}
+      ],
+      "notes": "Upscale step comes with Prompt B9."
+    }
+  ]
+}

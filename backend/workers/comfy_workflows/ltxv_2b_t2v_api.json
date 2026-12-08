@@ -1,0 +1,146 @@
+{
+ "1": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "ltxv-2b-0.9.8-distilled-fp8.safetensors"
+  }
+ },
+ "38": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "t5xxl_fp8_e4m3fn_scaled.safetensors",
+   "type": "ltxv",
+   "device": "default"
+  }
+ },
+ "6": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "{{PROMPT}}",
+   "clip": [
+    "38",
+    0
+   ]
+  }
+ },
+ "7": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "{{NEGATIVE}}",
+   "clip": [
+    "38",
+    0
+   ]
+  }
+ },
+ "69": {
+  "class_type": "LTXVConditioning",
+  "inputs": {
+   "positive": [
+    "6",
+    0
+   ],
+   "negative": [
+    "7",
+    0
+   ],
+   "frame_rate": "{{FPS}}"
+  }
+ },
+ "40": {
+  "class_type": "EmptyLTXVLatentVideo",
+  "inputs": {
+   "width": "{{WIDTH}}",
+   "height": "{{HEIGHT}}",
+   "length": "{{LENGTH}}",
+   "batch_size": 1
+  }
+ },
+ "73": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler"
+  }
+ },
+ "71": {
+  "class_type": "LTXVScheduler",
+  "inputs": {
+   "steps": "{{STEPS}}",
+   "max_shift": 2.05,
+   "base_shift": 0.95,
+   "stretch": true,
+   "terminal": 0.1,
+   "latent": [
+    "40",
+    0
+   ]
+  }
+ },
+ "3": {
+  "class_type": "SamplerCustom",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "add_noise": true,
+   "noise_seed": "{{SEED}}",
+   "cfg": "{{CFG}}",
+   "positive": [
+    "69",
+    0
+   ],
+   "negative": [
+    "69",
+    1
+   ],
+   "sampler": [
+    "73",
+    0
+   ],
+   "sigmas": [
+    "71",
+    0
+   ],
+   "latent_image": [
+    "40",
+    0
+   ]
+  }
+ },
+ "8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "3",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "50": {
+  "class_type": "CreateVideo",
+  "inputs": {
+   "images": [
+    "8",
+    0
+   ],
+   "fps": "{{FPS}}"
+  }
+ },
+ "51": {
+  "class_type": "SaveVideo",
+  "inputs": {
+   "video": [
+    "50",
+    0
+   ],
+   "filename_prefix": "{{FILENAME_PREFIX}}",
+   "format": "mp4",
+   "format.codec": "h264"
+  }
+ }
+}

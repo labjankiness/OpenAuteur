@@ -61,3 +61,10 @@ class AppSettings(BaseModel):
     # Base URL of a local OpenAI-compatible server (LM Studio, llama.cpp llama-server, vLLM)
     openai_compat_url: str = "http://127.0.0.1:1234/v1"
     llm_timeout_sec: float = Field(default=120.0, gt=0, le=900)
+    # --- Hardware tiers & per-task models (Prompt B10, shared/model_catalog.json)
+    # Tier id ("6gb" | "12gb" | "16gb" | "24gb" | "48gb"); null = detect from the visual GPU's VRAM
+    hardware_tier: Optional[str] = None
+    # Catalog model id per task (plan_llm, video, image, tts, captions, music, sfx, upscale); missing = tier default
+    model_choices: dict[str, str] = Field(default_factory=dict)
+    # ComfyUI install folder (holds models/); used by the model Download buttons. null = OPENAUTEUR_COMFYUI_DIR
+    comfyui_dir: Optional[str] = None

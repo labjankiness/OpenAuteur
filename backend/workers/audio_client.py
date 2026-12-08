@@ -260,8 +260,9 @@ async def generate_sfx(
     return _media(await get_process(python).call("sfx", prompt=prompt, duration=duration, out=str(out), device=device, model=model))
 
 
-async def transcribe_words(audio_path: Path, device: str) -> list[dict[str, Any]]:
-    return list(await get_process().call("transcribe", path=str(audio_path), device=device))
+async def transcribe_words(audio_path: Path, device: str, model: Optional[str] = None) -> list[dict[str, Any]]:
+    """``model``: faster-whisper size (``tiny`` / ``base`` / ``small`` / ``large-v3-turbo``); None = worker default."""
+    return list(await get_process().call("transcribe", path=str(audio_path), device=device, model=model))
 
 
 # ---------------------------------------------------------------------------- pre-warming

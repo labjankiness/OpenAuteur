@@ -16,6 +16,11 @@ Video presets (``video_preset`` setting): **fast** (default) loads a step-distil
 original 30-step, cfg 6 graph. If the LoRA file is missing from ComfyUI, fast falls back to quality.
 Thumbnails come from a frame of the rendered video by default (:func:`extract_thumbnail_frame`);
 Flux is opt-in (``thumbnail_source: "flux"``).
+
+Per-task model choice (Prompt B10): :class:`VideoOptions` / :func:`generate_image` take a model entry from
+``shared/model_catalog.json`` (see :mod:`core.model_catalog`). The entry names the bundled graph per preset, its
+sampler defaults, fps, frame step and size multiple, so LTX-Video, Wan 2.2 5B or a 14B model run without a custom
+workflow. ``None`` keeps the Wan 2.1 1.3B behaviour described above.
 """
 
 from __future__ import annotations
@@ -67,34 +72,68 @@ class VideoOptions:
     resolution: Optional[str] = None  # "360p" | "480p" | "720p"
     lora: str = FAST_VIDEO_LORA
     lora_strength: float = 0.95
+    model: Optional[dict[str, Any]] = None  # catalog entry (core.model_catalog); None = Wan 2.1 1.3B
+
+
+DEFAULT_VIDEO_MODEL_ID = "wan21_1_3b"
 
 
 PRESET_DEFAULTS = {"fast": {"steps": 8, "cfg": 1.0}, "quality": {"steps": 30, "cfg": 6.0}}
 
 
-def video_options_from_settings(settings: Any) -> VideoOptions:
-    """Build :class:`VideoOptions` from ``AppSettings`` (missing attributes use defaults)."""
+def video_options_from_settings(settings: Any, profile: Optional[dict[str, Any]] = None) -> VideoOptions:
+    """Build :class:`VideoOptions` from ``AppSettings`` (missing attributes use defaults).
+
+    ``profile`` (:func:`core.model_catalog.build_profile`) supplies the chosen video model and the tier's
+    resolution; an explicit ``video_resolution`` setting still wins."""
+    from core.model_catalog import get_model
+
     preset = getattr(settings, "video_preset", None) or "fast"
+    model = get_model(profile["models"]["video"]["id"]) if profile else None
     return VideoOptions(
         preset=preset if preset in PRESET_DEFAULTS else "fast",
         steps=getattr(settings, "video_steps", None),
         cfg=getattr(settings, "video_cfg", None),
-        resolution=getattr(settings, "video_resolution", None),
+        resolution=getattr(settings, "video_resolution", None) or (profile or {}).get("video_resolution"),
         lora=getattr(settings, "video_fast_lora", None) or FAST_VIDEO_LORA,
         lora_strength=float(getattr(settings, "video_fast_lora_strength", None) or 0.95),
+        model=model,
     )
 
 
-def video_size(aspect_ratio: str, resolution: Optional[str]) -> tuple[int, int]:
+def _round_to(value: int, multiple: int) -> int:
+    return max(multiple, int(round(value / multiple)) * multiple)
+
+
+def video_size(aspect_ratio: str, resolution: Optional[str], multiple: int = 16) -> tuple[int, int]:
+    """Frame size for an aspect ratio and resolution, rounded to the model's size multiple (Wan 2.1: 16;
+    LTX-Video and Wan 2.2 5B: 32)."""
     table = VIDEO_RESOLUTIONS.get(resolution or "480p", VIDEO_SIZES)
-    return table.get(aspect_ratio, table["16:9"])
+    width, height = table.get(aspect_ratio, table["16:9"])
+    return _round_to(width, multiple), _round_to(height, multiple)
+
+
+def is_default_video_model(model: Optional[dict[str, Any]]) -> bool:
+    return model is None or model.get("id") == DEFAULT_VIDEO_MODEL_ID
+
+
+def sampler_defaults(options: VideoOptions, preset: str) -> dict[str, Any]:
+    if not is_default_video_model(options.model):
+        sampler = options.model.get("sampler", {})  # type: ignore[union-attr]
+        if preset in sampler:
+            return sampler[preset]
+        if sampler:
+            return next(iter(sampler.values()))
+    return PRESET_DEFAULTS.get(preset, PRESET_DEFAULTS["fast"])
 
 
 def sampler_values(options: VideoOptions, preset: str) -> dict[str, Any]:
-    base = PRESET_DEFAULTS[preset]
+    base = sampler_defaults(options, preset)
+    steps = int(options.steps) if options.steps else int(base["steps"])
     return {
-        "STEPS": int(options.steps) if options.steps else base["steps"],
-        "CFG": float(options.cfg) if options.cfg is not None else base["cfg"],
+        "STEPS": steps,
+        "CFG": float(options.cfg) if options.cfg is not None else float(base["cfg"]),
+        "SPLIT_STEP": max(1, steps // 2),  # Wan 2.2 A14B: high-noise expert first, low-noise expert after
         "LORA": options.lora,
         "LORA_STRENGTH": options.lora_strength,
     }
@@ -126,9 +165,9 @@ def fill_workflow(node: Any, values: dict[str, Any]) -> Any:
     return node
 
 
-def wan_length(duration_sec: float, fps: int = VIDEO_FPS) -> int:
-    """Wan needs 4k+1 frames."""
-    return 4 * max(1, math.ceil(duration_sec * fps / 4)) + 1
+def wan_length(duration_sec: float, fps: int = VIDEO_FPS, step: int = 4) -> int:
+    """Wan needs 4k+1 frames (``step`` 4); LTX-Video needs 8k+1 (``step`` 8)."""
+    return step * max(1, math.ceil(duration_sec * fps / step)) + 1
 
 
 # --------------------------------------------------------------------------- ComfyUI client
@@ -288,6 +327,8 @@ async def _pick_video_workflow(
     """
     preset = options.preset if options.preset in PRESET_DEFAULTS else "fast"
     variant = "custom"
+    if workflow is None and not is_default_video_model(options.model):
+        return await _pick_catalog_workflow(comfy, values, options, preset)
     if workflow is None:
         if preset == "fast":
             loras = await comfy.list_models("loras")
@@ -298,6 +339,29 @@ async def _pick_video_workflow(
         workflow = load_workflow(None, FAST_VIDEO_WORKFLOW if preset == "fast" else DEFAULT_VIDEO_WORKFLOW)
         variant = preset
     return workflow, {**values, **sampler_values(options, preset)}, variant
+
+
+async def _pick_catalog_workflow(
+    comfy: ComfyUIClient, values: dict[str, Any], options: VideoOptions, preset: str
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Bundled graph of a catalog video model. A fast graph whose fast-only files (its step-distillation LoRA)
+    are missing in ComfyUI falls back to the model's quality graph when it has one."""
+    from core.model_catalog import workflow_for
+
+    model = options.model or {}
+    if preset == "fast" and "quality" in model.get("workflows", {}):
+        fast_only = [f["file"] for f in model.get("files", []) if f.get("preset") == "fast" and f.get("folder") == "loras"]
+        if fast_only:
+            loras = await comfy.list_models("loras")
+            if loras is None or not all(name in loras for name in fast_only):
+                log.warning("%s fast preset needs %s in ComfyUI models/loras; using its quality workflow",
+                            model.get("name"), ", ".join(fast_only))
+                preset = "quality"
+    name, variant = workflow_for(model, preset)
+    if name is None:
+        raise WorkerUnavailable(f"{model.get('name', 'This model')} has no bundled ComfyUI workflow.")
+    workflow = load_workflow(None, WORKFLOW_DIR / name)
+    return workflow, {**values, **sampler_values(options, variant)}, f"{model['id']}:{variant}"
 
 
 async def generate_video(
@@ -314,15 +378,17 @@ async def generate_video(
     options: Optional[VideoOptions] = None,
 ) -> GeneratedMedia:
     options = options or VideoOptions()
-    width, height = video_size(aspect_ratio, options.resolution)
+    model = options.model or {}
+    fps = int(model.get("fps") or VIDEO_FPS)
+    width, height = video_size(aspect_ratio, options.resolution, int(model.get("size_multiple") or 16))
     values = {
         "PROMPT": prompt,
         "NEGATIVE": NEGATIVE_PROMPT,
         "SEED": seed if seed is not None else random.randint(0, 2**31 - 1),
         "WIDTH": width,
         "HEIGHT": height,
-        "LENGTH": wan_length(duration_sec),
-        "FPS": VIDEO_FPS,
+        "LENGTH": wan_length(duration_sec, fps, int(model.get("frame_step") or 4)),
+        "FPS": fps,
         "FILENAME_PREFIX": f"openauteur/{out_stem.name}",
         "CONDITION_IMAGE": "",
     }
@@ -351,8 +417,18 @@ async def generate_image(
     cloud_provider: Optional[str] = None,
     seed: Optional[int] = None,
     client: Optional[httpx.AsyncClient] = None,
+    model: Optional[dict[str, Any]] = None,
 ) -> GeneratedMedia:
-    width, height = IMAGE_SIZES.get(aspect_ratio, IMAGE_SIZES["16:9"])
+    """``model``: catalog image entry (its bundled graph and native sizes); ``workflow_path`` still wins."""
+    sizes = {k: tuple(v) for k, v in (model or {}).get("image_sizes", {}).items()} or IMAGE_SIZES
+    width, height = sizes.get(aspect_ratio, sizes.get("16:9", IMAGE_SIZES["16:9"]))
+    default_workflow = DEFAULT_IMAGE_WORKFLOW
+    if model and model.get("workflows"):
+        from core.model_catalog import workflow_for
+
+        name, _variant = workflow_for(model, "default")
+        if name:
+            default_workflow = WORKFLOW_DIR / name
     values = {
         "PROMPT": prompt,
         "NEGATIVE": NEGATIVE_PROMPT,
@@ -365,7 +441,7 @@ async def generate_image(
         "CONDITION_IMAGE": "",
     }
     try:
-        workflow = load_workflow(workflow_path, DEFAULT_IMAGE_WORKFLOW)
+        workflow = load_workflow(workflow_path, default_workflow)
         path = await _run_workflow(comfyui_url, workflow, values, out_stem, False, None, client)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)

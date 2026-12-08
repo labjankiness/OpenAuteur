@@ -275,10 +275,25 @@ class LocalWorkers:
     keeps that process alive between stages; otherwise it is stopped so the visual stage gets all memory.
     """
 
-    def __init__(self, settings: AppSettings) -> None:
+    def __init__(self, settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> None:
         self.settings = settings
         self.ffprobe = resolve_ffprobe(resolve_ffmpeg(settings.ffmpeg_path).path).path
         self.keep_audio_warm = False
+        self._profile = profile
+
+    @property
+    def profile(self) -> dict[str, Any]:
+        """Hardware tier + chosen model per task (``core.model_catalog.build_profile``), computed once."""
+        if self._profile is None:
+            from .model_catalog import profile_for_settings
+
+            self._profile = profile_for_settings(self.settings)
+        return self._profile
+
+    def model(self, task: str) -> Optional[dict[str, Any]]:
+        from .model_catalog import get_model
+
+        return get_model(self.profile["models"][task]["id"])
 
     async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
         from workers import audio_client
@@ -290,12 +305,12 @@ class LocalWorkers:
         elif clip.type == "music":
             media = await audio_client.generate_music(
                 clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python,
-                self.settings.musicgen_model,
+                engine_model("music", self.settings, lambda: self.profile),
             )
         else:
             media = await audio_client.generate_sfx(
                 clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python,
-                self.settings.audiogen_model,
+                engine_model("sfx", self.settings, lambda: self.profile),
             )
         return media.path, media.duration_sec
 
@@ -306,7 +321,8 @@ class LocalWorkers:
         if audio_path is None or not audio_path.is_file():
             return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
         try:
-            return await audio_client.transcribe_words(audio_path, ctx.device)
+            return await audio_client.transcribe_words(
+                audio_path, ctx.device, engine_model("captions", self.settings, lambda: self.profile))
         except WorkerUnavailable as exc:
             log.warning("%s - falling back to evenly spaced captions", exc)
             return list(audio_worker.even_word_timings(vo.text or "", vo.duration_sec))
@@ -335,14 +351,14 @@ class LocalWorkers:
         if clip.type == "ai_image":
             media = await visual_worker.generate_image(
                 clip.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
-                self.settings.comfy_image_workflow, self.settings.cloud_provider,
+                self.settings.comfy_image_workflow, self.settings.cloud_provider, model=self.model("image"),
             )
         else:
             condition = blender_3d_worker.middle_frame(condition_dir) if condition_dir else None
             media = await visual_worker.generate_video(
                 clip.prompt, clip.duration_sec, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
-                options=visual_worker.video_options_from_settings(self.settings),
+                options=visual_worker.video_options_from_settings(self.settings, self.profile),
             )
             if media.variant:
                 ctx.timing_key = f"visual:{media.variant}"
@@ -365,7 +381,7 @@ class LocalWorkers:
             log.info("No rendered video/image to take a thumbnail frame from; using the Flux workflow")
         media = await visual_worker.generate_image(
             ctx.timeline.thumbnail.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
-            self.settings.comfy_image_workflow, self.settings.cloud_provider,
+            self.settings.comfy_image_workflow, self.settings.cloud_provider, model=self.model("image"),
         )
         return media.path
 
@@ -396,7 +412,42 @@ def thumbnail_source_media(timeline: Timeline) -> Optional[Path]:
     return None
 
 
-def audio_prewarm_groups(timeline: Timeline, settings: AppSettings) -> dict[Optional[str], list[dict[str, Any]]]:
+async def unload_ollama_model(settings: AppSettings) -> bool:
+    """Ask Ollama to drop the plan-writer model from VRAM now (``keep_alive: 0``) instead of after its 5 min idle
+    timeout, so a small GPU has room for the video model. Best effort; True when Ollama confirmed."""
+    if getattr(settings, "llm_provider", "ollama") != "ollama":
+        return False
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            res = await client.post(f"{settings.ollama_url.rstrip('/')}/api/generate",
+                                    json={"model": settings.ollama_model, "keep_alive": 0})
+        return res.status_code == 200
+    except httpx.HTTPError as exc:
+        log.info("Could not ask Ollama to unload %s: %s", settings.ollama_model, exc)
+        return False
+
+
+# Settings that name an audio model directly (they win over the catalog choice / tier default).
+_AUDIO_MODEL_SETTINGS = {"music": "musicgen_model", "sfx": "audiogen_model"}
+
+
+def engine_model(task: str, settings: AppSettings, profile: Callable[[], dict[str, Any]]) -> Optional[str]:
+    """Name the audio worker loads for ``task`` (music, sfx, captions): an explicit ``musicgen_model`` /
+    ``audiogen_model`` setting, else the chosen catalog model's ``engine_model`` (tier default when unset).
+    ``profile`` is called only when needed (it may probe the GPUs)."""
+    explicit = getattr(settings, _AUDIO_MODEL_SETTINGS.get(task, ""), None)
+    if explicit:
+        return explicit
+    from .model_catalog import get_model
+
+    model = get_model(profile()["models"][task]["id"])
+    return model.get("engine_model") if model else None
+
+
+def audio_prewarm_groups(timeline: Timeline, settings: AppSettings,
+                         profile: Optional[dict[str, Any]] = None) -> dict[Optional[str], list[dict[str, Any]]]:
     """What the audio stage of ``timeline`` will load, grouped by worker Python (None = the backend's own).
 
     Mirrors :meth:`LocalWorkers.audio` / :meth:`LocalWorkers.transcribe`: narration (one entry per voice)
@@ -405,6 +456,15 @@ def audio_prewarm_groups(timeline: Timeline, settings: AppSettings) -> dict[Opti
     """
     groups: dict[Optional[str], list[dict[str, Any]]] = {}
     tracks = dict(timeline.tracks.by_name())
+    cached: dict[str, Any] = {"profile": profile}
+
+    def get_profile() -> dict[str, Any]:
+        if cached["profile"] is None:
+            from .model_catalog import profile_for_settings
+
+            cached["profile"] = profile_for_settings(settings)
+        return cached["profile"]
+
     pending = {name: [c for c in clips if c.status != "ready"] for name, clips in tracks.items()}
 
     def add(python: Optional[str], item: dict[str, Any]) -> None:
@@ -417,12 +477,12 @@ def audio_prewarm_groups(timeline: Timeline, settings: AppSettings) -> dict[Opti
             add(None, {"kind": "speech", "voice": clip.prompt or "af_heart"})
     has_tts = any(c.type == "tts" for c in pending.get("voiceover", []))
     if has_tts and any(c.type == "caption" for c in tracks.get("overlay_text", [])):
-        add(None, {"kind": "transcribe"})
+        add(None, {"kind": "transcribe", "model": engine_model("captions", settings, get_profile)})
     ac = settings.audiocraft_python or None
     if any(c.type == "music" for c in pending.get("music", [])):
-        add(ac, {"kind": "music", "model": settings.musicgen_model})
+        add(ac, {"kind": "music", "model": engine_model("music", settings, get_profile)})
     if any(c.type == "sfx" for c in pending.get("sfx", [])):
-        add(ac, {"kind": "sfx", "model": settings.audiogen_model})
+        add(ac, {"kind": "sfx", "model": engine_model("sfx", settings, get_profile)})
     return groups
 
 
@@ -552,7 +612,9 @@ class GPUScheduler:
         elif mock_mode:
             self.workers = MockWorkers(resolve_ffmpeg(self.settings.ffmpeg_path).path, _mock_delay())
         else:
-            self.workers = LocalWorkers(self.settings)
+            from .model_catalog import build_profile
+
+            self.workers = LocalWorkers(self.settings, build_profile(self.settings, self.compute))
             self.workers.keep_audio_warm = self.mode == "multi"
 
     # ------------------------------------------------------------------ public
@@ -579,6 +641,9 @@ class GPUScheduler:
         for task in tasks:
             for cid in self._clip_ids(task, tl):
                 self._set_status(tl, cid, "queued")
+        profile = getattr(self.workers, "_profile", None)
+        if profile and profile.get("unload_llm_before_render") and self.mode == "single":
+            await unload_ollama_model(self.settings)
 
         if self.mode == "multi":
             audio = [t for t in tasks if t.lane == "audio"]
@@ -601,7 +666,12 @@ class GPUScheduler:
                 return "image", None
             if self.settings.comfy_video_workflow:
                 return "visual:custom", clip_sec
-            return f"visual:{getattr(self.settings, 'video_preset', 'fast')}", clip_sec
+            preset = getattr(self.settings, 'video_preset', 'fast')
+            profile = getattr(self.workers, "_profile", None)
+            model_id = profile["models"]["video"]["id"] if profile else None
+            if model_id and model_id != "wan21_1_3b":  # same key as the variant visual_worker reports
+                return f"visual:{model_id}:{preset}", clip_sec
+            return f"visual:{preset}", clip_sec
         if task.stage == "thumbnail":
             return f"thumbnail:{getattr(self.settings, 'thumbnail_source', 'frame')}", None
         return task.stage, clip_sec

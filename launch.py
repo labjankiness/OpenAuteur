@@ -3,14 +3,17 @@
     python launch.py [--comfyui DIR] [--no-browser]
 
 Ollama is started when it is installed but not running, and ComfyUI when its folder is given
-(``--comfyui`` or ``OPENAUTEUR_COMFYUI_DIR``). Anything already running is reused and left alone;
+(``--comfyui`` or ``OPENAUTEUR_COMFYUI_DIR``), with the memory flags of the hardware tier in
+``shared/model_catalog.json`` (e.g. ``--lowvram`` on a 6 GB GPU; override with ``OPENAUTEUR_COMFYUI_FLAGS``). Anything already running is reused and left alone;
 Ctrl+C (or closing the window) stops only what this script started. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -57,13 +60,51 @@ def frontend_command(root: Path, node: str, port: int) -> list[str]:
     return [node, str(vite), "--host", HOST, "--port", str(port), "--strictPort"]
 
 
-def comfyui_command(folder: Path) -> list[str]:
+def gpu0_vram_gb() -> Optional[float]:
+    """Memory of the first NVIDIA GPU (the one ComfyUI runs on) from nvidia-smi, in GB."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits", "--id=0"],
+                             capture_output=True, text=True, timeout=15, check=False).stdout.strip()
+        return round(float(out.splitlines()[0]) / 1024, 1)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def comfyui_tier_flags(root: Path, vram_gb: Optional[float] = None) -> list[str]:
+    """ComfyUI flags for this machine: ``OPENAUTEUR_COMFYUI_FLAGS`` if set, else the tier's flags from
+    ``shared/model_catalog.json`` (the tier forced in Settings, else the one matching the GPU's memory)."""
+    override = os.environ.get("OPENAUTEUR_COMFYUI_FLAGS")
+    if override is not None:
+        return shlex.split(override, posix=True)
+    try:
+        tiers = json.loads((root / "shared" / "model_catalog.json").read_text(encoding="utf-8"))["tiers"]
+    except (OSError, ValueError, KeyError):
+        return []
+    forced = None
+    try:
+        forced = json.loads((root / "backend" / "settings.json").read_text(encoding="utf-8")).get("hardware_tier")
+    except (OSError, ValueError, AttributeError):
+        pass
+    tier = next((t for t in tiers if t["id"] == forced), None)
+    if tier is None:
+        vram = vram_gb if vram_gb is not None else gpu0_vram_gb()
+        if not vram:
+            return []  # no NVIDIA GPU found: leave ComfyUI's own memory management alone
+        tier = next((t for t in tiers if vram >= t["min_vram_gb"] and (t.get("max_vram_gb") is None or vram < t["max_vram_gb"])), tiers[-1])
+    return list(tier.get("comfyui_flags", []))
+
+
+def comfyui_command(folder: Path, extra_flags: Optional[list[str]] = None) -> list[str]:
     python = venv_python(folder / "venv") or venv_python(folder / ".venv")
     if python is None or not (folder / "main.py").is_file():
         raise LaunchError(f"{folder} is not a ComfyUI folder with its own venv.")
     command = [str(python), "main.py", "--listen", HOST, "--port", "8188", "--cuda-device", "0"]
     if has_sageattention(python):
         command.append("--use-sage-attention")  # faster attention; see SETUP_CHECKLIST.md
+    command.extend(extra_flags or [])
     return command
 
 
@@ -133,7 +174,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not responds(f"http://{HOST}:8188/system_stats"):
             if args.comfyui:
                 try:
-                    start("ComfyUI", comfyui_command(Path(args.comfyui)), Path(args.comfyui))
+                    flags = comfyui_tier_flags(root)
+                    if flags:
+                        print(f"[OpenAuteur] ComfyUI memory flags for this GPU: {' '.join(flags)}")
+                    start("ComfyUI", comfyui_command(Path(args.comfyui), flags), Path(args.comfyui))
                 except (LaunchError, OSError) as exc:
                     print(f"[OpenAuteur] ComfyUI not started: {exc}")
             else:
@@ -143,7 +187,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         for port in (args.backend_port, args.frontend_port):
             if port_in_use(port):
                 raise LaunchError(f"Port {port} is already in use. Is OpenAuteur already open? Close it and try again.")
-        backend = start("backend", backend_command(root, backend_python(root), args.backend_port), root / "backend")
+        backend_env = {**os.environ, **({"OPENAUTEUR_COMFYUI_DIR": str(args.comfyui)} if args.comfyui else {})}
+        backend = start("backend", backend_command(root, backend_python(root), args.backend_port), root / "backend",
+                        backend_env)
         frontend = start("frontend", frontend_command(root, node, args.frontend_port), root / "frontend",
                          {**os.environ, "OPENAUTEUR_BACKEND": backend_url})
         wait_for(f"{backend_url}/api/settings", backend, "The backend")

@@ -81,6 +81,12 @@ export interface AppSettings {
   /** Base URL of a local OpenAI-compatible server (LM Studio, llama-server, vLLM). */
   openai_compat_url: string;
   llm_timeout_sec: number;
+  /** Hardware tier id from shared/model_catalog.json ("6gb" … "48gb"); null = detect from VRAM. */
+  hardware_tier?: string | null;
+  /** Catalog model id per task (video, image, tts, captions, …); missing = the tier's default. */
+  model_choices?: Record<string, string>;
+  /** ComfyUI install folder (its models/ subfolder receives downloads); null = OPENAUTEUR_COMFYUI_DIR. */
+  comfyui_dir?: string | null;
 }
 
 export type AiProviderKind = 'local' | 'cloud' | 'cli';
@@ -222,6 +228,98 @@ export interface MissingModel {
   /** ComfyUI models folder, e.g. "diffusion_models", "vae", "text_encoders", "checkpoints". */
   folder: string;
   file: string;
+  /** B10: the catalog model this file belongs to (Settings → Models can download it). */
+  model_id?: string;
+  url?: string;
+  size_gb?: number;
+}
+
+// ---------------------------------------------------------------------------- B10: model catalog & tiers
+export type ModelTask = 'plan_llm' | 'video' | 'image' | 'tts' | 'captions' | 'music' | 'sfx' | 'upscale';
+
+export interface CatalogFile {
+  folder: string;
+  file: string;
+  size_gb: number;
+  url?: string;
+  /** Only needed for this video preset (e.g. the fast LoRA). */
+  preset?: string;
+}
+
+export interface CatalogModel {
+  id: string;
+  task: ModelTask;
+  name: string;
+  engine: string;
+  engine_model?: string;
+  /** false = listed for reference, not wired into a worker yet. */
+  supported: boolean;
+  verified?: boolean;
+  min_vram_gb: number;
+  quality: number;
+  speed: number;
+  size_gb: number;
+  license: { name: string; commercial: 'yes' | 'limited' | 'no'; note?: string; url?: string };
+  source: string;
+  download?: 'ollama' | 'on_first_use' | 'none';
+  files?: CatalogFile[];
+  requires_nodes?: { class_type: string; package: string; url: string }[];
+  notes?: string;
+  /** Status from the running ComfyUI / Ollama; null = can't tell (not running, or downloads on first use). */
+  installed: boolean | null;
+  missing_files: (CatalogFile & { optional: boolean })[];
+  missing_nodes: { class_type: string; package: string; url: string }[];
+}
+
+export interface HardwareTier {
+  id: string;
+  label: string;
+  min_vram_gb: number;
+  max_vram_gb: number | null;
+  defaults: Record<ModelTask, string>;
+  video_resolution: string;
+  comfyui_flags: string[];
+  notes: string;
+}
+
+export interface HardwareProfile {
+  visual_device: string;
+  vram_gb: number | null;
+  detected_tier: string;
+  tier: string;
+  tier_forced: boolean;
+  models: Record<ModelTask, { id: string | null; source: 'choice' | 'tier' }>;
+  video_resolution: string | null;
+  comfyui_flags: string[];
+  warnings: string[];
+}
+
+export interface ModelDownload {
+  id: string;
+  model_id: string;
+  name: string;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  error: string | null;
+  bytes_total: number;
+  bytes_done: number;
+  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number }[];
+}
+
+export interface ModelsResponse {
+  catalog_version: string;
+  checked: string;
+  tasks: Record<ModelTask, { label: string; engine_hint: string }>;
+  tiers: HardwareTier[];
+  models: CatalogModel[];
+  profile: HardwareProfile;
+  comfyui: {
+    reachable: boolean;
+    argv: string[] | null;
+    recommended_flags: string[];
+    missing_flags: string[] | null;
+    models_dir: string | null;
+  };
+  downloads: ModelDownload[];
 }
 
 /** First-run checks (`GET /api/status?setup=true` → `setup`). */

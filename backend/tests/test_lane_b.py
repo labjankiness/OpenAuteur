@@ -783,17 +783,24 @@ def test_audio_prewarm_groups_follow_the_timeline():
     tl.tracks.sfx = [Clip(id="s1", type="sfx", start_sec=0, duration_sec=2, prompt="boom"),
                      Clip(id="s2", type="sfx", start_sec=2, duration_sec=2, prompt="crash")]
     settings = AppSettings(audiocraft_python="X:/ac/python.exe", audiogen_model="my/audiogen")
-    groups = gpu_scheduler.audio_prewarm_groups(tl, settings)
+    from core import model_catalog
+
+    profile = model_catalog.build_profile(settings, {"devices": [{"id": "cuda:0", "memory_gb": 6.0}]})
+    groups = gpu_scheduler.audio_prewarm_groups(tl, settings, profile)
+    # B10: Whisper size and the music model come from the hardware tier (6 GB: base, MusicGen small);
+    # an explicit audiogen_model setting still wins.
     assert groups == {
-        None: [{"kind": "speech", "voice": "af_heart"}, {"kind": "speech", "voice": "bf_emma"}, {"kind": "transcribe"}],
-        "X:/ac/python.exe": [{"kind": "music", "model": None}, {"kind": "sfx", "model": "my/audiogen"}],
+        None: [{"kind": "speech", "voice": "af_heart"}, {"kind": "speech", "voice": "bf_emma"},
+               {"kind": "transcribe", "model": "base"}],
+        "X:/ac/python.exe": [{"kind": "music", "model": "facebook/musicgen-small"}, {"kind": "sfx", "model": "my/audiogen"}],
     }
     # Ready clips need nothing; without audiocraft_python music/SFX load in the backend's own worker.
     for _, clips in tl.tracks.by_name():
         for c in clips:
             if c.type in {"tts", "sfx"}:
                 c.status = "ready"
-    assert gpu_scheduler.audio_prewarm_groups(tl, AppSettings()) == {None: [{"kind": "music", "model": None}]}
+    assert gpu_scheduler.audio_prewarm_groups(tl, AppSettings(), profile) == {
+        None: [{"kind": "music", "model": "facebook/musicgen-small"}]}
 
 
 def test_prewarm_runs_groups_concurrently_and_records_errors(monkeypatch):
