@@ -73,6 +73,24 @@ const MAX_EVENTS = 300;
 const GREETING = 'Describe your video. I will draft a Production Plan you can edit before anything renders.';
 const currentProject = () => useTimelineStore.getState().timeline.project_id;
 
+/** Clips whose task failed in this job (last failure per clip), with the worker's reason. */
+export function failedClips(events: ProgressEvent[]): { clipId: string; reason: string }[] {
+  const byClip = new Map<string, string>();
+  for (const e of events) {
+    if (!e.clip_id) continue;
+    if (e.status === 'failed') byClip.set(e.clip_id, e.message);
+    else if (e.status === 'completed') byClip.delete(e.clip_id);
+  }
+  return [...byClip].map(([clipId, reason]) => ({ clipId, reason }));
+}
+
+export function renderSummary(failures: { clipId: string; reason: string }[]): string {
+  if (failures.length === 0) return 'Render finished — clips are on the timeline.';
+  const list = failures.map((f) => `• ${f.clipId}: ${f.reason.slice(0, 140)}`).join('\n');
+  const n = failures.length;
+  return `Render finished, but ${n} clip${n === 1 ? '' : 's'} failed (red on the timeline):\n${list}\nSelect a red clip and click ↻ Regenerate Clip in the Inspector to retry it.`;
+}
+
 /** The newest job of `kind` started from `projectId`, so its progress and download link follow the project. */
 function latestJob(jobs: Record<string, JobState>, kind: JobKind, projectId: string): string | null {
   const mine = Object.values(jobs).filter((j) => j.kind === kind && j.projectId === projectId);
@@ -147,10 +165,11 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         sub.close();
         forgetJob(job_id);
         if (kind === 'render' && !elsewhere) {
+          const failures = failedClips([...(get().jobs[job_id]?.events ?? []), event]);
           pushMessage(
             msg(
-              event.status === 'completed' ? 'assistant' : 'system',
-              event.status === 'completed' ? 'Render finished — clips are on the timeline.' : `Render failed: ${event.message}`,
+              event.status === 'completed' && failures.length === 0 ? 'assistant' : 'system',
+              event.status === 'completed' ? renderSummary(failures) : `Render failed: ${event.message}`,
             ),
           );
         }

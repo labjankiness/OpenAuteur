@@ -21,3 +21,14 @@ describe('switching projects', () => {
     expect(useShowrunnerStore.getState().activeExportJobId).toBe('e1');
   });
 });
+
+describe('render summary', () => {
+  it('names clips that failed and stayed failed', async () => {
+    const { failedClips, renderSummary } = await import('./showrunnerStore');
+    const ev = (clip_id: string, status: string, message = '') => ({ clip_id, status, message }) as never;
+    const failures = failedClips([ev('vo1', 'failed', 'AssertionError: n'), ev('sfx1', 'failed'), ev('sfx1', 'completed')]);
+    expect(failures).toEqual([{ clipId: 'vo1', reason: 'AssertionError: n' }]);
+    expect(renderSummary(failures)).toContain('1 clip failed');
+    expect(renderSummary([])).toBe('Render finished — clips are on the timeline.');
+  });
+});
