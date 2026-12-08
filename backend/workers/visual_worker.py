@@ -4,11 +4,18 @@ Workflows are ComfyUI graphs exported with *Save (API Format)*. String values ma
 placeholders that are filled per request:
 
 ``{{PROMPT}} {{NEGATIVE}} {{SEED}} {{WIDTH}} {{HEIGHT}} {{LENGTH}} {{FPS}} {{FILENAME_PREFIX}} {{CONDITION_IMAGE}}``
+``{{STEPS}} {{CFG}} {{LORA}} {{LORA_STRENGTH}}`` (video sampler settings, see :class:`VideoOptions`)
 
 A value that is exactly one placeholder is replaced with the typed value (int stays int).
 Bundled defaults live in ``comfy_workflows/``; point ``comfy_video_workflow`` /
 ``comfy_image_workflow`` in Settings at your own exports to use LTX, other Wan sizes, ControlNets, etc.
 If ComfyUI is unreachable and ``cloud_provider`` is set, the cloud adapter is used instead.
+
+Video presets (``video_preset`` setting): **fast** (default) loads a step-distillation LoRA for Wan 2.1 1.3B
+(CausVid) and samples ~8 steps at cfg 1 (one model pass per step instead of two); **quality** is the
+original 30-step, cfg 6 graph. If the LoRA file is missing from ComfyUI, fast falls back to quality.
+Thumbnails come from a frame of the rendered video by default (:func:`extract_thumbnail_frame`);
+Flux is opt-in (``thumbnail_source: "flux"``).
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ import logging
 import math
 import random
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -31,13 +39,65 @@ from .base import GeneratedMedia, WorkerUnavailable
 log = logging.getLogger(__name__)
 
 WORKFLOW_DIR = Path(__file__).resolve().parent / "comfy_workflows"
-DEFAULT_VIDEO_WORKFLOW = WORKFLOW_DIR / "wan21_t2v_api.json"
+DEFAULT_VIDEO_WORKFLOW = WORKFLOW_DIR / "wan21_t2v_api.json"  # "quality" preset
+FAST_VIDEO_WORKFLOW = WORKFLOW_DIR / "wan21_t2v_fast_api.json"  # "fast" preset (step-distillation LoRA)
+FAST_VIDEO_LORA = "Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors"
 DEFAULT_IMAGE_WORKFLOW = WORKFLOW_DIR / "flux_schnell_t2i_api.json"
 NEGATIVE_PROMPT = "blurry, low quality, distorted, watermark, text, jpeg artifacts, deformed"
 VIDEO_FPS = 16  # Wan 2.1 native frame rate
 VIDEO_SIZES = {"16:9": (832, 480), "9:16": (480, 832), "1:1": (624, 624)}
+# Wan needs sides divisible by 16. 1.3B is trained at 480p: 360p is a draft size, 720p is slow and softer.
+VIDEO_RESOLUTIONS = {
+    "360p": {"16:9": (640, 352), "9:16": (352, 640), "1:1": (480, 480)},
+    "480p": VIDEO_SIZES,
+    "720p": {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960)},
+}
 IMAGE_SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".gif", ".webp"}
+
+
+# --------------------------------------------------------------------------- video presets
+@dataclass(frozen=True)
+class VideoOptions:
+    """Sampler settings for one video clip. ``None`` fields take the preset's default."""
+
+    preset: str = "fast"  # "fast" | "quality"
+    steps: Optional[int] = None
+    cfg: Optional[float] = None
+    resolution: Optional[str] = None  # "360p" | "480p" | "720p"
+    lora: str = FAST_VIDEO_LORA
+    lora_strength: float = 0.95
+
+
+PRESET_DEFAULTS = {"fast": {"steps": 8, "cfg": 1.0}, "quality": {"steps": 30, "cfg": 6.0}}
+
+
+def video_options_from_settings(settings: Any) -> VideoOptions:
+    """Build :class:`VideoOptions` from ``AppSettings`` (missing attributes use defaults)."""
+    preset = getattr(settings, "video_preset", None) or "fast"
+    return VideoOptions(
+        preset=preset if preset in PRESET_DEFAULTS else "fast",
+        steps=getattr(settings, "video_steps", None),
+        cfg=getattr(settings, "video_cfg", None),
+        resolution=getattr(settings, "video_resolution", None),
+        lora=getattr(settings, "video_fast_lora", None) or FAST_VIDEO_LORA,
+        lora_strength=float(getattr(settings, "video_fast_lora_strength", None) or 0.95),
+    )
+
+
+def video_size(aspect_ratio: str, resolution: Optional[str]) -> tuple[int, int]:
+    table = VIDEO_RESOLUTIONS.get(resolution or "480p", VIDEO_SIZES)
+    return table.get(aspect_ratio, table["16:9"])
+
+
+def sampler_values(options: VideoOptions, preset: str) -> dict[str, Any]:
+    base = PRESET_DEFAULTS[preset]
+    return {
+        "STEPS": int(options.steps) if options.steps else base["steps"],
+        "CFG": float(options.cfg) if options.cfg is not None else base["cfg"],
+        "LORA": options.lora,
+        "LORA_STRENGTH": options.lora_strength,
+    }
 
 
 # --------------------------------------------------------------------------- workflow templating
@@ -92,6 +152,20 @@ class ComfyUIClient:
             return res.status_code == 200
         except httpx.HTTPError:
             return False
+
+    async def list_models(self, folder: str) -> Optional[list[str]]:
+        """File names in a ComfyUI model folder (``GET /models/<folder>``); None if the server can't say."""
+        try:
+            res = await self._client.get(f"{self.base_url}/models/{folder}", timeout=10.0)
+        except httpx.HTTPError:
+            return None
+        if res.status_code != 200:
+            return None
+        try:
+            body = res.json()
+        except ValueError:
+            return None
+        return [str(x) for x in body] if isinstance(body, list) else None
 
     async def upload_image(self, path: Path) -> str:
         with path.open("rb") as fh:
@@ -173,10 +247,13 @@ async def _run_workflow(
     want_video: bool,
     condition_image: Optional[Path],
     client: Optional[httpx.AsyncClient] = None,
+    video_options: Optional[VideoOptions] = None,
 ) -> Path:
     async with ComfyUIClient(base_url, client=client) as comfy:
         if not await comfy.is_alive():
             raise ConnectionError(f"ComfyUI is not reachable at {base_url}")
+        if video_options is not None:
+            workflow, values = await _pick_video_workflow(comfy, workflow, values, video_options)
         if condition_image is not None and "{{CONDITION_IMAGE}}" in json.dumps(workflow):
             values = {**values, "CONDITION_IMAGE": await comfy.upload_image(condition_image)}
         prompt_id = await comfy.queue(fill_workflow(workflow, values))
@@ -197,6 +274,26 @@ async def _run_workflow(
         return await comfy.download(chosen, out_stem.with_suffix(Path(chosen["filename"]).suffix.lower()))
 
 
+async def _pick_video_workflow(
+    comfy: ComfyUIClient, workflow: Optional[dict[str, Any]], values: dict[str, Any], options: VideoOptions
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Bundled preset graph (``workflow`` is None) or the user's own one, plus the sampler values.
+
+    The fast preset needs its LoRA in ComfyUI's ``models/loras``; without it the quality graph runs
+    (with the quality step count) so a render never fails over a missing optional file.
+    """
+    preset = options.preset if options.preset in PRESET_DEFAULTS else "fast"
+    if workflow is None:
+        if preset == "fast":
+            loras = await comfy.list_models("loras")
+            if loras is None or options.lora not in loras:
+                log.warning("Fast video preset needs %s in ComfyUI models/loras; using the 30-step quality "
+                            "workflow instead", options.lora)
+                preset = "quality"
+        workflow = load_workflow(None, FAST_VIDEO_WORKFLOW if preset == "fast" else DEFAULT_VIDEO_WORKFLOW)
+    return workflow, {**values, **sampler_values(options, preset)}
+
+
 async def generate_video(
     prompt: str,
     duration_sec: float,
@@ -208,8 +305,10 @@ async def generate_video(
     cloud_provider: Optional[str] = None,
     seed: Optional[int] = None,
     client: Optional[httpx.AsyncClient] = None,
+    options: Optional[VideoOptions] = None,
 ) -> GeneratedMedia:
-    width, height = VIDEO_SIZES.get(aspect_ratio, VIDEO_SIZES["16:9"])
+    options = options or VideoOptions()
+    width, height = video_size(aspect_ratio, options.resolution)
     values = {
         "PROMPT": prompt,
         "NEGATIVE": NEGATIVE_PROMPT,
@@ -222,8 +321,10 @@ async def generate_video(
         "CONDITION_IMAGE": "",
     }
     try:
-        workflow = load_workflow(workflow_path, DEFAULT_VIDEO_WORKFLOW)
-        path = await _run_workflow(comfyui_url, workflow, values, out_stem, True, condition_image, client)
+        # None = pick the bundled fast/quality graph once ComfyUI says which LoRAs it has.
+        workflow = load_workflow(workflow_path, DEFAULT_VIDEO_WORKFLOW) if workflow_path else None
+        path = await _run_workflow(comfyui_url, workflow, values, out_stem, True, condition_image, client,  # type: ignore[arg-type]
+                                   video_options=options)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)
         if provider is None:
@@ -264,6 +365,30 @@ async def generate_image(
             raise WorkerUnavailable(f"{exc}. Start ComfyUI or configure a cloud provider.") from exc
         path = await provider.generate_image(prompt, width, height, out_stem)
     return GeneratedMedia(path, None)
+
+
+# --------------------------------------------------------------------------- frame thumbnails
+def thumbnail_frame_command(ffmpeg: str, video: Path, out: Path, width: int, height: int) -> list[str]:
+    """ffmpeg argument list that picks the most representative frame of ``video`` and scales it to fill
+    ``width``x``height`` (centre crop). The ``thumbnail`` filter compares each frame with the batch's average
+    histogram, which skips the blurry first frames of a generated clip and flash frames."""
+    vf = (f"thumbnail=n=32,scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+          f"crop={width}:{height},setsar=1")
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-vf", vf,
+            "-frames:v", "1", "-update", "1", str(out)]
+
+
+def extract_thumbnail_frame(ffmpeg: str, video: Path, aspect_ratio: str, out_stem: Path) -> GeneratedMedia:
+    """Thumbnail from the rendered video: seconds on the CPU instead of minutes of Flux on the GPU."""
+    from core.proc import run_process
+
+    width, height = IMAGE_SIZES.get(aspect_ratio, IMAGE_SIZES["16:9"])
+    out = out_stem.with_suffix(".png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    proc = run_process(thumbnail_frame_command(ffmpeg, video, out, width, height), timeout=120)
+    if proc.returncode != 0 or not out.is_file():
+        raise RuntimeError(f"ffmpeg could not take a thumbnail frame from {video.name}: {proc.stderr[-300:]}")
+    return GeneratedMedia(out, None)
 
 
 def unload() -> None:

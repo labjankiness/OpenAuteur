@@ -62,6 +62,7 @@ Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
 - `status`: `"pending" \| "running" \| "completed" \| "failed"`
 - `progress`: 0.0–1.0 (job-level)
 - `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
+- Timings (scheduler task events, optional): `elapsed_sec` (how long the task took, on `completed`/`failed`), `eta_sec` (estimated seconds left for the whole job), `eta_source` (`"history"` = this machine's past renders, stored in `backend/render_timings.json`; `"default"` = built-in guess), `stage_timings` (seconds per stage so far). A finished render's `result` also has `stage_timings`.
 
 ## Settings (`settings.example.json`)
 
@@ -77,7 +78,13 @@ to ComfyUI workflows exported via *Save (API Format)*; `null` uses the bundled t
 captions. `cloud_provider` names an adapter in `backend/providers/` that is tried when local ComfyUI is
 unreachable (`null` = local only). `audiocraft_python` is the Python executable of a separate venv with
 AudioCraft (it pins an old torch); music/SFX run in a worker process started with it (`null` = the
-backend's own Python). `musicgen_model` / `audiogen_model` pick the AudioCraft checkpoints (Hugging Face id
+backend's own Python). Render speed (B7): `video_preset` `"fast"` (default) adds a step-distillation LoRA
+(`video_fast_lora`, null = `Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors` in ComfyUI `models/loras`)
+and samples ~8 steps at cfg 1, falling back to `"quality"` (30 steps, cfg 6) when the LoRA is missing;
+`video_steps` / `video_cfg` / `video_resolution` (`"360p" | "480p" | "720p"`) override the preset (null = preset
+value). `thumbnail_source` `"frame"` (default) takes the thumbnail from the rendered video, `"flux"` generates it.
+In `auto` mode a `dml:N` GPU without torch-directml doesn't count as a second lane: audio runs on the CUDA GPU,
+`single_lane_audio` `"after_visual"` (default) or `"before_visual"` the video. `musicgen_model` / `audiogen_model` pick the AudioCraft checkpoints (Hugging Face id
 or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`, or the
 `OPENAUTEUR_MUSICGEN_MODEL` / `OPENAUTEUR_AUDIOGEN_MODEL` env vars). AudioGen has only the one public
 checkpoint (~6 GB with its text encoder), so there is no smaller default.

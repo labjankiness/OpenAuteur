@@ -5,7 +5,7 @@ Persisted at ``backend/settings.json`` (git-ignored).
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -36,3 +36,16 @@ class AppSettings(BaseModel):
     # AudioCraft checkpoints (Hugging Face id or local folder); null = facebook/musicgen-small / facebook/audiogen-medium
     musicgen_model: Optional[str] = None
     audiogen_model: Optional[str] = None
+    # Render speed (Prompt B7). "fast" = step-distillation LoRA, ~8 steps at cfg 1; "quality" = 30 steps, cfg 6
+    video_preset: Literal["fast", "quality"] = "fast"
+    # Pro overrides; null = the preset's value. Resolution: "360p" | "480p" | "720p" (Wan 2.1 1.3B is trained at 480p)
+    video_steps: Optional[int] = None
+    video_cfg: Optional[float] = None
+    video_resolution: Optional[Literal["360p", "480p", "720p"]] = None
+    # LoRA file in ComfyUI models/loras used by the fast preset; null = the bundled CausVid 1.3B name
+    video_fast_lora: Optional[str] = None
+    # "frame" = best frame of the rendered video (seconds); "flux" = Flux image (minutes, loads another model)
+    thumbnail_source: Literal["frame", "flux"] = "frame"
+    # Without a usable second accelerator: run narration/music/SFX/captions after the video ("after_visual",
+    # shows the picture sooner) or before it ("before_visual")
+    single_lane_audio: Literal["after_visual", "before_visual"] = "after_visual"

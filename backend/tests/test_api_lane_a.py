@@ -115,8 +115,8 @@ def test_approve_streams_progress_and_completes(client):
     final = events[-1]
     assert final["status"] == "completed", final
     stages = [e["stage"] for e in events if e["status"] == "completed" and e["stage"] != "done"]
-    # Audio/Captions -> 3D/Sim -> Visual ordering
-    assert stages.index("audio") < stages.index("sim") < stages.index("visual")
+    # Single lane, single_lane_audio="after_visual" (default since B7): 3D/Sim -> Visual -> Audio/Captions
+    assert stages.index("sim") < stages.index("visual") < stages.index("audio")
     timeline = final["result"]["timeline"]
     assert all(c["status"] == "ready" for clips in timeline["tracks"].values() for c in clips)
 

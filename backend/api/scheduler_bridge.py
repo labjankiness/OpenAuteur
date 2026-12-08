@@ -170,6 +170,7 @@ async def run_generation(
 
     ids = set(clip_ids) if clip_ids is not None else None
     scheduler_cls = _load_scheduler_cls()
+    stage_timings: Optional[dict[str, float]] = None
     if scheduler_cls is None:
         await emit({"stage": "queued", "status": "running",
                     "message": "Lane B scheduler not installed yet — running mock pipeline (no media generated)."})
@@ -180,8 +181,12 @@ async def run_generation(
         raw = await scheduler.run_timeline(timeline.model_dump(mode="json"), emit, clip_ids=sorted(ids) if ids else None)
         result = Timeline.model_validate(raw)
         engine = "gpu_scheduler"
+        stage_timings = getattr(scheduler, "last_timings", None)
     normalize_timeline_paths(result)
-    return {"timeline": result.model_dump(mode="json"), "engine": engine}
+    out: dict[str, Any] = {"timeline": result.model_dump(mode="json"), "engine": engine}
+    if stage_timings:
+        out["stage_timings"] = stage_timings
+    return out
 
 
 async def run_export(timeline: Timeline, settings: AppSettings, output_path: Path, emit: Emit) -> dict[str, Any]:

@@ -28,6 +28,14 @@ export interface ProgressEvent {
     /** A finished clip's media, sent with its task's `completed` event. */
     clip?: { id: string; source_path: string; source_in_sec: number; duration_sec: number };
   } | null;
+  /** Scheduler task events: seconds this task took (completed/failed events). */
+  elapsed_sec?: number | null;
+  /** Estimated seconds until the whole job is done. */
+  eta_sec?: number | null;
+  /** "history" = from this machine's past renders, "default" = built-in guess. */
+  eta_source?: 'history' | 'default' | null;
+  /** Seconds spent per stage so far in this job. */
+  stage_timings?: Record<string, number> | null;
   timestamp: string;
 }
 
@@ -50,6 +58,18 @@ export interface AppSettings {
   /** AudioCraft checkpoints (HF id or folder); null = musicgen-small / audiogen-medium. */
   musicgen_model: string | null;
   audiogen_model: string | null;
+  /** "fast" = step-distillation LoRA (~8 steps, cfg 1); "quality" = 30 steps, cfg 6. */
+  video_preset?: 'fast' | 'quality';
+  /** Pro overrides; null = the preset's value. */
+  video_steps?: number | null;
+  video_cfg?: number | null;
+  video_resolution?: '360p' | '480p' | '720p' | null;
+  /** LoRA file in ComfyUI models/loras for the fast preset; null = bundled CausVid 1.3B name. */
+  video_fast_lora?: string | null;
+  /** "frame" = best frame of the rendered video; "flux" = generate with Flux (slow). */
+  thumbnail_source?: 'frame' | 'flux';
+  /** Without a usable second GPU: run audio after (default) or before the video. */
+  single_lane_audio?: 'after_visual' | 'before_visual';
 }
 
 export interface ComputeDevice {

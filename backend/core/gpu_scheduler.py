@@ -5,9 +5,16 @@
 
   - **single** (1 CUDA GPU, MPS, CPU): one lane, stages in order
     ``audio -> captions -> 3d -> sim -> visual -> thumbnail`` with explicit model unload +
-    ``torch.cuda/mps.empty_cache()`` between stages.
-  - **multi** (2+ CUDA GPUs): two concurrent lanes - audio/captions on
-    ``secondary_audio_llm_device`` and 3d/sim/visual/thumbnail on ``primary_visual_device``.
+    ``torch.cuda/mps.empty_cache()`` between stages. With ``single_lane_audio: "after_visual"`` (the
+    default since B7) the audio stages run last instead, so the picture is ready sooner and
+    narration/SFX still get the GPU once ComfyUI has freed it.
+  - **multi** (2+ CUDA GPUs, or a CUDA GPU + a DirectML-capable second GPU): two concurrent lanes -
+    audio/captions on ``secondary_audio_llm_device`` and 3d/sim/visual/thumbnail on ``primary_visual_device``.
+    In ``auto`` mode a second GPU that torch can't use (``dml:N`` without torch-directml, which would
+    mean audio on the CPU) does not count: :func:`resolve_render_lanes` falls back to single.
+
+Every task event carries ``eta_sec`` (remaining time for the job, from :mod:`core.timings`) and
+completed/failed events ``elapsed_sec``; ``GPUScheduler.last_timings`` holds per-stage totals.
 
 ``mock_mode=True`` skips model inference. If ffmpeg is available it writes cheap placeholder
 media (test pattern / tones) so the rest of the pipeline - preview, export - still works.
@@ -27,6 +34,7 @@ import logging
 import os
 import platform
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +47,7 @@ from . import gpu_detect, paths
 from .binaries import resolve_ffmpeg, resolve_ffprobe
 from .devices import torch_device  # noqa: F401 - re-exported for callers/tests
 from .settings import load_settings
+from .timings import TimingHistory
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +56,7 @@ Stage = Literal["audio", "captions", "3d", "sim", "visual", "thumbnail"]
 Lane = Literal["audio", "visual"]
 
 STAGE_ORDER: tuple[Stage, ...] = ("audio", "captions", "3d", "sim", "visual", "thumbnail")
+VISUAL_FIRST_ORDER: tuple[Stage, ...] = ("3d", "sim", "visual", "thumbnail", "audio", "captions")
 AUDIO_STAGES: frozenset[str] = frozenset({"audio", "captions"})
 GENERATED_AUDIO_TYPES = {"tts", "music", "sfx"}
 GENERATED_VISUAL_TYPES = {"ai_video", "ai_image"}
@@ -142,6 +152,27 @@ def resolve_lanes(gpu_config: dict[str, Any] | None, compute: dict[str, Any]) ->
     secondary = cfg.get("secondary_audio_llm_device")
     if secondary not in cuda + aux or secondary == primary:
         secondary = next((d for d in cuda if d != primary), aux[0] if aux else primary)
+    return mode, primary, secondary
+
+
+def usable_accelerator(device: str, compute: dict[str, Any]) -> bool:
+    """False for a ``dml:N`` GPU without torch-directml: models placed there really run on the CPU."""
+    if not device.startswith("dml"):
+        return True
+    dev = next((d for d in compute.get("devices", []) if d.get("id") == device), None)
+    return dev is not None and dev.get("runtime") == "directml"
+
+
+def resolve_render_lanes(gpu_config: dict[str, Any] | None, compute: dict[str, Any]) -> tuple[str, str, str]:
+    """:func:`resolve_lanes` for rendering: in ``auto`` mode, a second GPU torch can't use doesn't make a
+    second lane. Audio then runs on the primary CUDA GPU (in the single lane) instead of on the CPU in
+    parallel, which is faster once video takes minutes rather than tens of minutes. ``multi`` set by hand
+    keeps the CPU-parallel lane. (The export encoder still uses that GPU: see ``ffmpeg_compiler.choose_encoder``.)
+    """
+    mode, primary, secondary = resolve_lanes(gpu_config, compute)
+    requested = (gpu_config or {}).get("mode", "auto")
+    if mode == "multi" and requested == "auto" and not usable_accelerator(secondary, compute):
+        return "single", primary, primary
     return mode, primary, secondary
 
 
@@ -309,6 +340,7 @@ class LocalWorkers:
             media = await visual_worker.generate_video(
                 clip.prompt, clip.duration_sec, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
+                options=visual_worker.video_options_from_settings(self.settings),
             )
         return media.path
 
@@ -316,6 +348,17 @@ class LocalWorkers:
         from workers import visual_worker
 
         stem = ctx.out_dir / f"thumbnail_{uuid.uuid4().hex[:6]}"
+        if getattr(self.settings, "thumbnail_source", "frame") != "flux":
+            source = thumbnail_source_media(ctx.timeline)
+            ffmpeg = resolve_ffmpeg(self.settings.ffmpeg_path).path
+            if source is not None and ffmpeg:
+                from core.proc import to_thread_cancellable
+
+                media = await to_thread_cancellable(
+                    visual_worker.extract_thumbnail_frame, ffmpeg, source, ctx.timeline.aspect_ratio, stem
+                )
+                return media.path
+            log.info("No rendered video/image to take a thumbnail frame from; using the Flux workflow")
         media = await visual_worker.generate_image(
             ctx.timeline.thumbnail.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
             self.settings.comfy_image_workflow, self.settings.cloud_provider,
@@ -335,6 +378,18 @@ class LocalWorkers:
 
             await visual_worker.free_comfy_memory(self.settings.comfyui_url)
         free_device_memory(device)
+
+
+def thumbnail_source_media(timeline: Timeline) -> Optional[Path]:
+    """The clip a frame thumbnail is taken from: the first generated video on the main track (the opening
+    shot, which is usually the hook), else any video, else any still image that exists on disk."""
+    candidates = [c for c in timeline.tracks.video_main + timeline.tracks.b_roll if c.source_path]
+    ranked = sorted(candidates, key=lambda c: (c.type != "ai_video", "video" not in c.type, c.start_sec))
+    for clip in ranked:
+        path = paths.resolve_media_path(clip.source_path)
+        if path is not None and path.is_file():
+            return path
+    return None
 
 
 def audio_prewarm_groups(timeline: Timeline, settings: AppSettings) -> dict[Optional[str], list[dict[str, Any]]]:
@@ -485,7 +540,9 @@ class GPUScheduler:
         self.mock_mode = mock_mode
         self.settings = settings or load_settings()
         self.compute = compute or detect_compute_backend()
-        self.mode, self.visual_device, self.audio_device = resolve_lanes(gpu_config, self.compute)
+        self.mode, self.visual_device, self.audio_device = resolve_render_lanes(gpu_config, self.compute)
+        self.history = TimingHistory(mock=mock_mode)
+        self.last_timings: dict[str, float] = {}
         if workers is not None:
             self.workers: Workers = workers
         elif mock_mode:
@@ -500,14 +557,18 @@ class GPUScheduler:
     ) -> dict[str, Any]:
         tl = Timeline.model_validate(timeline)
         tasks = build_dag(tl, clip_ids)
+        if self.mode == "single" and getattr(self.settings, "single_lane_audio", "after_visual") == "after_visual":
+            tasks.sort(key=lambda t: VISUAL_FIRST_ORDER.index(t.stage))  # stable: deps still come first
         if isinstance(self.workers, MockWorkers):
             self.workers.fps = tl.fps
         out_dir = paths.MEDIA_ROOT / tl.project_id / "generated"
         out_dir.mkdir(parents=True, exist_ok=True)
-        state = _RunState(tl, emit, len(tasks), out_dir)
+        state = _RunState(tl, emit, len(tasks), out_dir, history=self.history)
+        for task in tasks:
+            state.plan(task, *self._timing_key(task, tl))
 
         await emit({
-            "stage": "queued", "status": "running", "progress": 0.0,
+            "stage": "queued", "status": "running", "progress": 0.0, "eta_sec": state.eta(),
             "message": f"{len(tasks)} task(s) · {self.mode} mode · visual: {device_label(self.visual_device, self.compute)} · "
                        f"audio: {device_label(self.audio_device, self.compute)}{' · mock' if self.mock_mode else ''}",
         })
@@ -521,7 +582,25 @@ class GPUScheduler:
             await asyncio.gather(self._run_lane(audio, self.audio_device, state), self._run_lane(visual, self.visual_device, state))
         else:
             await self._run_lane(tasks, self.visual_device, state)
+        self.last_timings = state.stage_totals()
+        self.history.save()
+        if self.last_timings:
+            log.info("Render stage timings: %s", ", ".join(f"{k} {v:.1f}s" for k, v in self.last_timings.items()))
         return tl.model_dump(mode="json")
+
+    def _timing_key(self, task: Task, tl: Timeline) -> tuple[str, Optional[float]]:
+        """History key for ``task`` and its clip length (for per-clip-second stages)."""
+        found = tl.find_clip(task.clip_id) if task.clip_id else None
+        clip_sec = found[1].duration_sec if found else None
+        if task.stage == "visual":
+            if found and found[1].type == "ai_image":
+                return "image", None
+            if self.settings.comfy_video_workflow:
+                return "visual:custom", clip_sec
+            return f"visual:{getattr(self.settings, 'video_preset', 'fast')}", clip_sec
+        if task.stage == "thumbnail":
+            return f"thumbnail:{getattr(self.settings, 'thumbnail_source', 'frame')}", None
+        return task.stage, clip_sec
 
     # ------------------------------------------------------------------ internals
     async def _run_lane(self, tasks: list[Task], device: str, state: "_RunState") -> None:
@@ -558,12 +637,13 @@ class GPUScheduler:
             state.failed.add(task.id)
             for cid in clip_ids:
                 self._set_status(tl, cid, "failed")
-            await state.finish({**base, "status": "failed", "message": f"Skipped: {failed_dep} failed"})
+            await state.finish(task, {**base, "status": "failed", "message": f"Skipped: {failed_dep} failed"})
             return
 
         for cid in clip_ids:
             self._set_status(tl, cid, "generating")
-        await state.emit({**base, "status": "running", "progress": state.progress(),
+        state.start(task)
+        await state.emit({**base, "status": "running", "progress": state.progress(), "eta_sec": state.eta(),
                           "message": self._describe(task, tl)})
         ctx = TaskContext(tl, device, state.out_dir, state.pass_dirs)
         try:
@@ -575,10 +655,10 @@ class GPUScheduler:
                 self._set_status(tl, cid, "failed")
             if task.stage == "thumbnail":
                 tl.thumbnail.status = "failed"
-            await state.finish({**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
+            await state.finish(task, {**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
             return
-        await state.finish({**base, "status": "completed", "message": f"{task.id} done",
-                            "result": self._clip_result(task, tl)})
+        await state.finish(task, {**base, "status": "completed", "message": f"{task.id} done",
+                                  "result": self._clip_result(task, tl)}, record=True)
 
     @staticmethod
     def _clip_result(task: Task, tl: Timeline) -> Optional[dict[str, Any]]:
@@ -658,10 +738,62 @@ class _RunState:
     done: int = 0
     failed: set[str] = field(default_factory=set)
     pass_dirs: dict[str, Path] = field(default_factory=dict)
+    history: Optional[TimingHistory] = None
+    # task id -> (history key, clip seconds, lane); start times; finished task ids; stage -> seconds
+    planned: dict[str, tuple[str, Optional[float], str, str]] = field(default_factory=dict)
+    started: dict[str, float] = field(default_factory=dict)
+    finished: set[str] = field(default_factory=set)
+    totals: dict[str, float] = field(default_factory=dict)
+    from_history: bool = True
 
     def progress(self) -> float:
         return min(1.0, self.done / max(self.total, 1))
 
-    async def finish(self, event: dict[str, Any]) -> None:
+    # ------------------------------------------------------------------ timings / ETA
+    def plan(self, task: Task, key: str, clip_sec: Optional[float]) -> None:
+        self.planned[task.id] = (key, clip_sec, task.lane, task.stage)
+
+    def start(self, task: Task) -> None:
+        self.started[task.id] = _now()
+
+    def eta(self) -> Optional[float]:
+        """Seconds until the job is done: each lane's remaining estimates (minus time already spent on its
+        running task); lanes run in parallel in multi mode, so the slowest lane decides."""
+        if self.history is None:
+            return None
+        lanes: dict[str, float] = {}
+        now = _now()
+        uses_defaults = False
+        for task_id, (key, clip_sec, lane, stage) in self.planned.items():
+            if task_id in self.finished:
+                continue
+            est, known = self.history.estimate(key, stage, clip_sec)
+            uses_defaults |= not known
+            if task_id in self.started:
+                est = max(est - (now - self.started[task_id]), 0.0)
+            lanes[lane] = lanes.get(lane, 0.0) + est
+        self.from_history = not uses_defaults
+        return round(max(lanes.values()), 1) if lanes else 0.0
+
+    def stage_totals(self) -> dict[str, float]:
+        return {k: round(v, 2) for k, v in self.totals.items()}
+
+    async def finish(self, task: Task, event: dict[str, Any], record: bool = False) -> None:
         self.done += 1
-        await self.emit({**event, "progress": self.progress()})
+        self.finished.add(task.id)
+        elapsed = None
+        if task.id in self.started:
+            elapsed = _now() - self.started[task.id]
+            self.totals[task.stage] = self.totals.get(task.stage, 0.0) + elapsed
+            key, clip_sec, _lane, stage = self.planned.get(task.id, (task.stage, None, task.lane, task.stage))
+            if record and self.history is not None:
+                self.history.record(key, stage, elapsed, clip_sec)
+        eta = self.eta()
+        await self.emit({**event, "progress": self.progress(),
+                         "elapsed_sec": round(elapsed, 2) if elapsed is not None else None,
+                         "eta_sec": eta, "eta_source": "history" if self.from_history else "default",
+                         "stage_timings": self.stage_totals()})
+
+
+def _now() -> float:
+    return time.monotonic()
