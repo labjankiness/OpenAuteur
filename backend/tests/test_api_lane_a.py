@@ -253,6 +253,19 @@ def test_camera_is_appended_without_a_double_full_stop():
     assert plan_to_timeline(plan).tracks.video_main[0].prompt == "A calm forest. Camera: slow dolly in"
 
 
+def test_plan_lengths_are_scaled_to_the_requested_length():
+    from api.showrunner import GeneratePlanRequest, normalize_plan
+
+    raw = {"title": "t", "scenes": [{"duration_sec": 2, "visual_prompt": "v", "camera": "static", "narration": "Hello there.",
+                                     "requires_3d": False, "requires_sim": False}],
+           "audio": {"music_prompt": ""}, "thumbnail": {"prompt": "p"}}
+    plan = normalize_plan(raw, GeneratePlanRequest(concept="c", target_duration_sec=4), "ollama")
+    assert plan.scenes[0].duration_sec == 4.0
+    close = normalize_plan({**raw, "scenes": [{**raw["scenes"][0], "duration_sec": 3.8}]},
+                           GeneratePlanRequest(concept="c", target_duration_sec=4), "ollama")
+    assert close.scenes[0].duration_sec == 3.8
+
+
 def test_llm_schema_requires_narration_text():
     from api.showrunner import LLM_PLAN_SCHEMA
 

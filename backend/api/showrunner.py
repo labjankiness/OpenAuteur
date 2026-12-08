@@ -114,6 +114,20 @@ def _new_plan_id() -> str:
     return f"plan_{uuid.uuid4().hex[:8]}"
 
 
+LENGTH_TOLERANCE = 0.15
+
+
+def _fit_to_target(scenes: list[dict[str, Any]], target: float) -> None:
+    """Scale scene lengths so they add up to the length the user asked for (small models ignore it:
+    qwen2.5:7b returned a 2 s scene for a 4 s request). Within 15% is left alone."""
+    total = sum(s["duration_sec"] for s in scenes)
+    if not scenes or total <= 0 or abs(total - target) <= LENGTH_TOLERANCE * target:
+        return
+    factor = target / total
+    for s in scenes:
+        s["duration_sec"] = round(min(max(s["duration_sec"] * factor, 1.0), 60.0), 2)
+
+
 def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSource) -> ProductionPlan:
     """Fill server-owned fields (ids, ordering, status) and validate."""
     scenes = []
@@ -130,6 +144,7 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
                 "sfx": [str(s) for s in scene.get("sfx") or []][:MAX_SFX_PER_SCENE],
             }
         )
+    _fit_to_target(scenes, req.target_duration_sec)
     return ProductionPlan.model_validate(
         {
             **raw,
