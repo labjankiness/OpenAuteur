@@ -264,6 +264,9 @@ def test_plan_lengths_are_scaled_to_the_requested_length():
     close = normalize_plan({**raw, "scenes": [{**raw["scenes"][0], "duration_sec": 3.8}]},
                            GeneratePlanRequest(concept="c", target_duration_sec=4), "ollama")
     assert close.scenes[0].duration_sec == 3.8
+    two = normalize_plan({**raw, "scenes": [raw["scenes"][0], raw["scenes"][0]]},
+                         GeneratePlanRequest(concept="c", target_duration_sec=4, scene_count=1), "ollama")
+    assert [s.duration_sec for s in two.scenes] == [4.0]
 
 
 def test_llm_schema_requires_narration_text():

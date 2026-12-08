@@ -144,6 +144,9 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
                 "sfx": [str(s) for s in scene.get("sfx") or []][:MAX_SFX_PER_SCENE],
             }
         )
+    if req.scene_count and len(scenes) > req.scene_count:
+        # Small models ignore "exactly N scenes" (qwen2.5:7b made 2 for 1); keep the first N.
+        scenes = scenes[: req.scene_count]
     _fit_to_target(scenes, req.target_duration_sec)
     return ProductionPlan.model_validate(
         {
