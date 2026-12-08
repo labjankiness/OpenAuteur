@@ -27,7 +27,8 @@
 
 ### In Progress / Remaining
 - [ ] Preview rendering of `transition_in` (shown as a marker on the timeline only)
-- [ ] Git refuses to run in the new location ("dubious ownership" on `R:`). Run `git config --global --add safe.directory "R:/Personal Projects/OpenSourceProject/OpenAuteur"` once (user action)
+- [x] Git "dubious ownership" on `R:` resolved (user added `safe.directory`)
+- [ ] No git remote is configured; add one (e.g. GitHub) before pushing. Local branch is `master`
 - [ ] Jobs live in backend memory: a backend restart drops running jobs (the UI then forgets them). Consider persisting job state if long renders need to survive restarts
 
 ### Latest Update Log (Claude)
@@ -56,7 +57,7 @@
 - [x] Tests: `backend/tests/test_lane_b.py` (20 tests: lanes, DAG, sequential vs concurrent execution, failure propagation, caption retiming, ComfyUI round trip via mock transport, Blender command, encoder preference, filter graph, keyframe expressions). Backend total 33/33
 
 ### In Progress / Remaining
-- [ ] Ollama not installed yet (its installer may need an admin prompt). Plans still use the template
+- [x] Ollama 0.40.21 installed with `qwen2.5:7b`; the Showrunner returns real plans (no template fallback)
 - [ ] MusicGen/AudioGen (AudioCraft) not installed, so music/SFX tasks fail with an install hint; try a separate venv
 - [ ] First-load times are long (Flux 17 GB: about 10 min cold; Wan: about 9 min cold), and backend startup imports torch (about 40 s). Consider keeping ComfyUI warm / preloading
 - [ ] Keyframed *scale* is static in export (first keyframe); `wipe_left` is rendered as a slide-in
@@ -69,3 +70,4 @@
 - **[2026-12-07] FFmpeg + dual GPU:** FFmpeg 9.1 was already installed via winget (not on PATH; resolver now checks the winget package folder). First real export failed (`-filter_complex_script` removed in FFmpeg 8+, `%` in drawtext); fixed and verified with libx264/NVENC/AMF. Blender 5.3 found and verified (sim needed explicit bake). Per the user's request to use both GPUs: added `core/gpu_detect.py`, mixed-vendor lanes in `resolve_lanes`, `torch_device()` DirectML mapping in the audio worker, `choose_encoder()` (AMF on the RX 580 in dual mode), and API/Settings updates (`ComputeDevice.vendor/runtime`, effective lane + export encoder shown). Backend 39/39, frontend 14/14. Next: PyTorch cu128 + real models, ComfyUI workflow verification.
 - **[2026-12-07] Local AI setup (in progress, stopped early for usage limit):** Started in the background, no admin needed: PyTorch cu128 + `requirements-ai.txt` into `backend/.venv`; ComfyUI cloned to `R:\AI\ComfyUI`; Wan 2.1 (1.3B fp16, umt5 fp8, VAE) + Flux Schnell fp8 downloading into `R:\AI\ComfyUI\models\...` with `curl -C -` (re-run to resume). Fixed the bundled Wan workflow for current ComfyUI (`SaveVideo` now takes `"format": "mp4", "format.codec": "h264"`). **Next:** confirm the downloads finished; create the ComfyUI venv (`py -3.12 -m venv R:\AI\ComfyUI\venv`, install torch cu128 + `requirements.txt`); start ComfyUI and run Prompt B3. Ollama needs an installer that may ask for admin, so leave it until the user is home.
 - **[2026-12-08] Real models verified (Prompt B3):** PyTorch 2.11+cu128 sees the RTX 5060 Ti; Kokoro TTS + faster-whisper word timings work (fixed: decode audio with soundfile because PyAV 19 broke faster-whisper's decoder; pass Kokoro `repo_id`). ComfyUI 0.47 is set up at `R:\AI\ComfyUI` (own venv) with Wan 2.1 1.3B + Flux Schnell; the bundled workflows work after updating `SaveVideo` (`format`/`format.codec`). Full `mock_mode=false` render: narration + Whisper captions on the RX 580/CPU lane finished at 104 s while Wan rendered on the 5060 Ti until 404 s, then an AMF export to 1080p with word-timed captions. Compiler: AI clips now fill the frame (scale up + crop) instead of showing bars. Backend 39 passed / 1 skipped. Start ComfyUI with `R:\AI\ComfyUI\venv\Scripts\python main.py --cuda-device 0`.
+- **[2026-12-08] Ollama Showrunner verified:** User installed Ollama 0.40.21; pulled `qwen2.5:7b`. `generate_plan(allow_mock=False)` for a 15 s concept returned a 6-scene `source="ollama"` draft whose durations sum to exactly 15 s (about 78 s including the cold model load). Housekeeping: deleted the merged `lane-a/slice-1-2`, `lane-b/scheduler-workers-renderer`, `lane-b/real-models` branches; `Info.txt` and `PROJECT_SUMMARY.md` are excluded locally via `.git/info/exclude`. No code changes. Next: Prompt A3 or the B2 leftovers (scale keyframes, true wipe, cancellation into workers).
