@@ -17,7 +17,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from models.plan import ProductionPlan
-from models.timeline import AspectRatio
+from models.presets import get_preset
+from models.timeline import AspectRatio, PlatformPreset
 
 from . import scheduler_bridge
 from .settings_store import load_settings
@@ -91,6 +92,7 @@ class GeneratePlanRequest(BaseModel):
     aspect_ratio: AspectRatio = "16:9"
     target_duration_sec: float = Field(default=16.0, gt=0, le=600)
     scene_count: Optional[int] = Field(default=None, ge=1, le=40)
+    platform_preset: PlatformPreset = "custom"
     allow_mock: bool = True
     history: list[dict[str, str]] = Field(default_factory=list, description="Prior chat turns {role, content}")
 
@@ -131,6 +133,7 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: Litera
             "source": source,
             "concept": req.concept,
             "aspect_ratio": req.aspect_ratio,
+            "platform_preset": req.platform_preset,
             "title": raw.get("title") or "Untitled OpenAuteur Production",
             "scenes": scenes,
         }
@@ -163,12 +166,26 @@ def mock_plan(req: GeneratePlanRequest) -> ProductionPlan:
     return normalize_plan(raw, req, "mock")
 
 
+def _platform_hint(preset_id: str) -> str:
+    """What the Showrunner should keep in mind for the platform (short-form needs a fast hook)."""
+    preset = get_preset(preset_id)
+    if preset is None:
+        return ""
+    if preset["aspect_ratio"] == "16:9":
+        return f"\nThis is a {preset['label']} video: open with a clear hook, then build."
+    return (
+        f"\nThis is a vertical short-form video for {preset['label']}: grab attention in the first 2 seconds, "
+        "keep shots short and punchy, keep the subject in the centre of the tall 9:16 frame, and end on a strong beat."
+    )
+
+
 def _user_prompt(req: GeneratePlanRequest) -> str:
     count = f"exactly {req.scene_count}" if req.scene_count else "an appropriate number of"
     return (
         f"Concept: {req.concept}\n"
         f"Aspect ratio: {req.aspect_ratio}. Target total duration: about {req.target_duration_sec:g} seconds "
         f"using {count} scenes."
+        f"{_platform_hint(req.platform_preset)}"
     )
 
 

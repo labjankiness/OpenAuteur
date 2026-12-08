@@ -1,8 +1,21 @@
 import { create } from 'zustand';
 import { api } from '../lib/api';
+import { applyPreset } from '../lib/presets';
 import * as ops from '../lib/timelineOps';
 import type { MediaItem } from '../types/api';
-import type { AspectRatio, Clip, Marker, Timeline, TrackName, TrackState, Transition } from '../types/timeline';
+import type {
+  AspectRatio,
+  CaptionStyle,
+  Clip,
+  ExportResolution,
+  ExportSettings,
+  Marker,
+  PlatformPreset,
+  Timeline,
+  TrackName,
+  TrackState,
+  Transition,
+} from '../types/timeline';
 
 /** Right-click menu on a clip: screen position, the clip, and the timeline time under the cursor. */
 export interface ClipMenuState {
@@ -57,7 +70,12 @@ interface TimelineStore {
   projectError: string | null;
 
   // projects
-  newProject: () => void;
+  /** Start an empty project, optionally set up for a platform (v1.4.0 presets). */
+  newProject: (preset?: PlatformPreset, resolution?: ExportResolution) => void;
+  /** Switch platform: sets aspect ratio, target length, caption style and export settings. */
+  setPlatformPreset: (preset: PlatformPreset, resolution?: ExportResolution) => void;
+  updateExportSettings: (patch: Partial<ExportSettings>) => void;
+  setCaptionStyle: (style: CaptionStyle) => void;
   saveProject: () => Promise<boolean>;
   loadProject: (projectId: string) => Promise<boolean>;
 
@@ -172,9 +190,10 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     isSaving: false,
     projectError: null,
 
-    newProject: () => {
+    newProject: (preset, resolution) => {
+      const empty = ops.createEmptyTimeline();
       set({
-        timeline: ops.createEmptyTimeline(),
+        timeline: preset ? applyPreset(empty, preset, resolution) : empty,
         savedTimeline: null,
         past: [],
         future: [],
@@ -186,6 +205,12 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
         editingMarkerId: null,
       });
     },
+    setPlatformPreset: (preset, resolution) => commit(applyPreset(get().timeline, preset, resolution)),
+    updateExportSettings: (patch) => {
+      const tl = get().timeline;
+      commit({ ...tl, export_settings: { ...tl.export_settings, ...patch } });
+    },
+    setCaptionStyle: (style) => commit({ ...get().timeline, caption_style: style }),
     saveProject: async () => {
       const snapshot = get().timeline;
       set({ isSaving: true, projectError: null });
@@ -203,7 +228,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     },
     loadProject: async (projectId) => {
       try {
-        const timeline = await api.loadProject(projectId);
+        const timeline = ops.withContractDefaults(await api.loadProject(projectId));
         localStorage.setItem(LAST_PROJECT_KEY, projectId);
         set({
           timeline,
@@ -268,7 +293,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       set({ past: [...past, timeline].slice(-HISTORY_LIMIT), future: [] });
     },
     setTimeline: (tl, record = true) => {
-      commit(tl, record);
+      commit(ops.withContractDefaults(tl), record);
       pruneSelection();
     },
     mergeServerTimeline: (server) => commit(ops.mergeServerTimeline(get().timeline, server), false),

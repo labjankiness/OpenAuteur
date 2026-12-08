@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile, WebSocket
 from pydantic import BaseModel
 
 from models.plan import ProductionPlan
-from models.timeline import Timeline
+from models.timeline import CaptionStyle, ExportSettings, Timeline
 
 from . import scheduler_bridge
 from .jobs import jobs, hub
@@ -47,6 +47,9 @@ def _saved(result: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- approval gate
 class ApproveRequest(BaseModel):
     plan: ProductionPlan
+    # v1.4.0: the open project's export settings / caption style (else the plan's platform preset decides)
+    export_settings: Optional[ExportSettings] = None
+    caption_style: Optional[CaptionStyle] = None
 
 
 @router.post("/api/plan/approve")
@@ -54,7 +57,7 @@ async def approve_plan(req: ApproveRequest) -> dict[str, Any]:
     """The ONLY entry point that starts plan-driven rendering (CLAUDE.md rule 2)."""
     settings = load_settings()
     plan = req.plan.model_copy(update={"status": "approved"})
-    timeline = plan_to_timeline(plan, settings)
+    timeline = plan_to_timeline(plan, settings, req.export_settings, req.caption_style)
 
     async def body(emit):  # type: ignore[no-untyped-def]
         return _saved(await scheduler_bridge.run_generation(timeline, settings, emit))
@@ -128,10 +131,12 @@ def cancel_job(job_id: str) -> dict[str, Any]:
 
 
 @router.get("/api/status")
-async def engine_status(project_id: Optional[str] = None) -> dict[str, Any]:
+async def engine_status(project_id: Optional[str] = None, setup: bool = False) -> dict[str, Any]:
     """Engine + worker health: audio worker processes, last pre-warm, ComfyUI reachability, warnings.
 
     With ``project_id`` the saved timeline is checked too (e.g. music/SFX clips without AudioCraft).
+    With ``setup=true`` a ``setup`` section adds the first-run checks (Ollama + model, ComfyUI model files,
+    FFmpeg, audio packages; see ``api/setup_check.py``).
     """
     timeline = None
     if project_id:
@@ -141,7 +146,7 @@ async def engine_status(project_id: Optional[str] = None) -> dict[str, Any]:
             timeline = load_project(project_id)
         except HTTPException:
             timeline = None
-    return await scheduler_bridge.engine_status(load_settings(), timeline)
+    return await scheduler_bridge.engine_status(load_settings(), timeline, setup)
 
 
 # --------------------------------------------------------------------------- media bin

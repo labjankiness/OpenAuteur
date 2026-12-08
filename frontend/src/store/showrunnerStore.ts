@@ -225,6 +225,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
           aspect_ratio: timeline.aspect_ratio,
           target_duration_sec: targetDuration,
           scene_count: sceneCount,
+          platform_preset: timeline.platform_preset,
           history,
         });
         if (currentProject() !== timeline.project_id) return; // switched projects while drafting
@@ -258,7 +259,13 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       if (!plan || get().isApproving) return;
       set({ isApproving: true });
       try {
-        const res = await api.approvePlan(plan);
+        // The open project's export settings survive approval (the plan's preset fills them otherwise).
+        const { timeline } = useTimelineStore.getState();
+        const sameProject = timeline.project_id === plan.project_id;
+        const res = await api.approvePlan(
+          plan,
+          sameProject ? { export_settings: timeline.export_settings, caption_style: timeline.caption_style } : undefined,
+        );
         useTimelineStore.getState().setTimeline(res.timeline);
         useTimelineStore.getState().setPlayhead(0);
         void useTimelineStore.getState().saveProject(); // persist the approved timeline right away

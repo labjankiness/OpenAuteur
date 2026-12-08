@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { PLATFORM_PRESETS, PRESET_LABELS } from '../../lib/presets';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
+import { useTimelineStore } from '../../store/timelineStore';
+import { useIsPro } from '../../store/uiStore';
+import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { PlanApprovalCard } from './PlanApprovalCard';
 
@@ -10,10 +14,21 @@ export function ShowrunnerChat() {
   const renderJob = useShowrunnerStore((s) => (s.activeRenderJobId ? s.jobs[s.activeRenderJobId] : undefined));
   const sendConcept = useShowrunnerStore((s) => s.sendConcept);
 
+  const pro = useIsPro();
+  const preset = useTimelineStore((s) => s.timeline.platform_preset);
+  const target = useTimelineStore((s) => s.timeline.target_duration_sec);
+  const maxDuration = useTimelineStore((s) => s.timeline.export_settings.max_duration_sec);
+  const setPlatformPreset = useTimelineStore((s) => s.setPlatformPreset);
+
   const [concept, setConcept] = useState('');
-  const [duration, setDuration] = useState(16);
+  const [duration, setDuration] = useState(target ?? 16);
   const [scenes, setScenes] = useState<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // A new platform (or project) brings its own target length.
+  useEffect(() => {
+    if (target) setDuration(target);
+  }, [target, preset]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -21,7 +36,7 @@ export function ShowrunnerChat() {
 
   const submit = () => {
     if (!concept.trim()) return;
-    void sendConcept(concept, { targetDuration: duration, sceneCount: scenes });
+    void sendConcept(concept, { targetDuration: duration, sceneCount: pro ? scenes : null });
     setConcept('');
   };
 
@@ -73,29 +88,58 @@ export function ShowrunnerChat() {
           }}
         />
         <div className="mt-1 flex flex-wrap items-center gap-2 whitespace-nowrap text-[11px] text-zinc-400">
-          <span>Length</span>
-          <div className="w-16 shrink-0">
-            <NumberInput value={duration} min={2} max={600} step={1} onChange={(n) => setDuration(Math.max(2, n))} />
-          </div>
-          <span>s · Scenes</span>
-          <div className="w-16 shrink-0">
           <select
-            className={inputClass}
-            value={scenes ?? ''}
-            onChange={(e) => setScenes(e.target.value ? Number(e.target.value) : null)}
+            className={`${inputClass} w-auto shrink-0`}
+            value={preset}
+            aria-label="Platform"
+            title="Where the video will be posted: sets the frame, captions and export settings"
+            onChange={(e) => setPlatformPreset(e.target.value as PlatformPreset)}
           >
-            <option value="">auto</option>
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n} value={n}>
-                {n}
+            {PLATFORM_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
               </option>
             ))}
+            <option value="custom">{PRESET_LABELS.custom}</option>
           </select>
+          <div className="w-14 shrink-0">
+            <NumberInput value={duration} min={2} max={600} step={1} onChange={(n) => setDuration(Math.max(2, n))} />
           </div>
-          <Button variant="primary" className="ml-auto" disabled={isGenerating || !concept.trim()} onClick={submit}>
-            Plan
+          <span>s</span>
+          {pro && (
+            <>
+              <span>· Scenes</span>
+              <div className="w-16 shrink-0">
+                <select
+                  className={inputClass}
+                  value={scenes ?? ''}
+                  onChange={(e) => setScenes(e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">auto</option>
+                  {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+          <Button
+            variant="primary"
+            className="ml-auto"
+            disabled={isGenerating || !concept.trim()}
+            onClick={submit}
+            title={pro ? 'Draft a production plan' : 'Draft a plan you can check, then make the video'}
+          >
+            {pro ? 'Plan' : '▶ Make video'}
           </Button>
         </div>
+        {maxDuration !== null && duration > maxDuration && (
+          <div className="mt-1 text-[11px] text-amber-400">
+            {PRESET_LABELS[preset]} allows at most {maxDuration} s.
+          </div>
+        )}
       </div>
     </div>
   );

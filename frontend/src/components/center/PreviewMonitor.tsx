@@ -12,7 +12,16 @@ import {
   transitionProgress,
 } from '../../lib/timelineOps';
 import { useTimelineStore } from '../../store/timelineStore';
-import { ASPECT_RATIOS, AUDIO_TRACKS, OUTPUT_RESOLUTION, VISUAL_TRACKS, type Clip, type TrackName, type Transform } from '../../types/timeline';
+import {
+  ASPECT_RATIOS,
+  AUDIO_TRACKS,
+  OUTPUT_RESOLUTION,
+  VISUAL_TRACKS,
+  type CaptionStyle,
+  type Clip,
+  type TrackName,
+  type Transform,
+} from '../../types/timeline';
 import { Button, NumberInput, ToggleButton } from '../ui';
 
 /** Fit a box of the given aspect inside the container. */
@@ -86,7 +95,26 @@ function AudioEngine() {
  * crossfade = alpha fade-in over the held clip, fade_black / dip_white = colour fade, wipe_left =
  * reveal from the right edge.
  */
-function VisualLayer({ clip, track, pxPerUnit, fps, held = false }: { clip: Clip; track: TrackName; pxPerUnit: number; fps: number; held?: boolean }) {
+/** Mirrors the exporter's `bold_centered` captions: centre x, usable width, bottom of the text block (fractions). */
+const BOLD_CAPTION = { vertical: { cx: 0.45, w: 0.72, bottom: 0.7 }, other: { cx: 0.5, w: 0.8, bottom: 0.86 } };
+
+function VisualLayer({
+  clip,
+  track,
+  pxPerUnit,
+  fps,
+  held = false,
+  captionStyle = 'standard',
+  vertical = false,
+}: {
+  clip: Clip;
+  track: TrackName;
+  pxPerUnit: number;
+  fps: number;
+  held?: boolean;
+  captionStyle?: CaptionStyle;
+  vertical?: boolean;
+}) {
   const playhead = useTimelineStore((s) => s.playhead);
   const videoRef = useRef<HTMLVideoElement>(null);
   const heldAt = held ? Math.max(0, clip.duration_sec - 1 / fps) : undefined;
@@ -115,6 +143,29 @@ function VisualLayer({ clip, track, pxPerUnit, fps, held = false }: { clip: Clip
     <div className="absolute inset-0" style={{ background: colourFade, opacity: 1 - progress }} />
   );
 
+  if (clip.type === 'caption' && captionStyle === 'bold_centered') {
+    const zone = vertical ? BOLD_CAPTION.vertical : BOLD_CAPTION.other;
+    const outline = Math.max(1, 6 * pxPerUnit);
+    return (
+      <div className="pointer-events-none absolute inset-0" style={style}>
+        <span
+          data-testid="bold-caption"
+          className="absolute text-center font-extrabold leading-[1.3] text-white"
+          style={{
+            left: `${zone.cx * 100}%`,
+            bottom: `${(1 - zone.bottom) * 100}%`,
+            width: `${zone.w * 100}%`,
+            transform: 'translateX(-50%)',
+            fontSize: Math.max(10, 81 * pxPerUnit),
+            WebkitTextStroke: `${outline}px black`,
+            paintOrder: 'stroke fill',
+          }}
+        >
+          {clip.text}
+        </span>
+      </div>
+    );
+  }
   if (isText) {
     return (
       <div className="pointer-events-none absolute inset-0 flex items-end justify-center" style={style}>
@@ -255,7 +306,16 @@ export function PreviewMonitor() {
             <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">No clip at playhead</div>
           )}
           {layers.map(({ track, clip, held }) => (
-            <VisualLayer key={clip.id} clip={clip} track={track} pxPerUnit={pxPerUnit} fps={timeline.fps} held={held} />
+            <VisualLayer
+              key={clip.id}
+              clip={clip}
+              track={track}
+              pxPerUnit={pxPerUnit}
+              fps={timeline.fps}
+              held={held}
+              captionStyle={timeline.caption_style}
+              vertical={timeline.aspect_ratio === '9:16'}
+            />
           ))}
           {layers.some(({ clip }) => /_mock\.\w+$/.test(clip.source_path ?? '')) && (
             <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center">

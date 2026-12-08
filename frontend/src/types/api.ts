@@ -2,7 +2,7 @@
  * API payloads. ProgressEvent mirrors `shared/progress_event_schema.json`;
  * AppSettings mirrors `shared/settings.example.json`.
  */
-import type { AspectRatio, GpuMode, Timeline } from './timeline';
+import type { AspectRatio, CaptionStyle, ExportSettings, GpuMode, PlatformPreset, Timeline } from './timeline';
 import type { PlanSource, ProductionPlan } from './plan';
 
 export type JobKind = 'render' | 'regenerate' | 'export';
@@ -121,6 +121,26 @@ export interface EngineStatus {
   audio: { idle_timeout_sec: number; workers: AudioWorkerStatus[]; prewarm: PrewarmStatus };
   comfyui: { url: string; reachable: boolean; version?: string | null; devices?: string[]; error?: string };
   warnings: string[];
+  /** Only with `?setup=true`: what the first-run guide checks. */
+  setup?: SetupCheck;
+}
+
+export interface MissingModel {
+  /** "video" | "image" */
+  workflow: string;
+  /** ComfyUI models folder, e.g. "diffusion_models", "vae", "text_encoders", "checkpoints". */
+  folder: string;
+  file: string;
+}
+
+/** First-run checks (`GET /api/status?setup=true` → `setup`). */
+export interface SetupCheck {
+  ollama: { url: string; reachable: boolean; model: string; model_installed: boolean; models: string[]; error?: string };
+  /** `checked` is false when ComfyUI is unreachable or too old to list its model folders. */
+  comfyui_models: { checked: boolean; missing: MissingModel[]; error?: string };
+  ffmpeg: { found: boolean; path: string | null };
+  /** Python packages of the local audio workers in the backend's environment. */
+  packages: Record<string, boolean>;
 }
 
 export interface GeneratePlanRequest {
@@ -129,6 +149,8 @@ export interface GeneratePlanRequest {
   aspect_ratio?: AspectRatio;
   target_duration_sec?: number;
   scene_count?: number | null;
+  /** v1.4.0: the platform the video is for (the Showrunner writes for it). */
+  platform_preset?: PlatformPreset;
   allow_mock?: boolean;
   history?: { role: 'user' | 'assistant'; content: string }[];
 }

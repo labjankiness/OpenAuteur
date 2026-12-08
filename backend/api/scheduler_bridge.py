@@ -181,7 +181,31 @@ async def run_generation(
         result = Timeline.model_validate(raw)
         engine = "gpu_scheduler"
     normalize_timeline_paths(result)
+    await asyncio.to_thread(fit_thumbnail_to_export, result, settings)
     return {"timeline": result.model_dump(mode="json"), "engine": engine}
+
+
+def fit_thumbnail_to_export(timeline: Timeline, settings: AppSettings) -> None:
+    """Scale-crop the generated thumbnail to ``export_settings`` thumbnail size (v1.4.0), e.g. 1280x720."""
+    thumb = timeline.thumbnail
+    es = timeline.export_settings
+    size = f"_{es.thumbnail_width}x{es.thumbnail_height}"
+    if thumb.status != "ready" or not thumb.source_path or Path(thumb.source_path).stem.endswith(size):
+        return
+    from core.paths import resolve_media_path
+
+    try:
+        from renderer.ffmpeg_compiler import fit_thumbnail
+    except ImportError:
+        return
+    from .hardware import resolve_ffmpeg
+
+    src = resolve_media_path(thumb.source_path)
+    if src is None:
+        return
+    fitted = fit_thumbnail(src, es.thumbnail_width, es.thumbnail_height, resolve_ffmpeg(settings).path)
+    if fitted is not None:
+        thumb.source_path = to_relative_media_path(fitted)
 
 
 async def run_export(timeline: Timeline, settings: AppSettings, output_path: Path, emit: Emit) -> dict[str, Any]:
@@ -273,10 +297,10 @@ def audio_warnings(settings: AppSettings, timeline: Optional[Timeline]) -> list[
     return warnings
 
 
-async def engine_status(settings: AppSettings, timeline: Optional[Timeline] = None) -> dict[str, Any]:
+async def engine_status(settings: AppSettings, timeline: Optional[Timeline] = None, setup: bool = False) -> dict[str, Any]:
     from workers import audio_client
 
-    return {
+    status = {
         "scheduler_available": scheduler_available(),
         "compiler_available": compiler_available(),
         "mock_mode": settings.mock_mode,
@@ -284,3 +308,8 @@ async def engine_status(settings: AppSettings, timeline: Optional[Timeline] = No
         "comfyui": await comfyui_health(settings.comfyui_url),
         "warnings": audio_warnings(settings, timeline),
     }
+    if setup:
+        from .setup_check import setup_check
+
+        status["setup"] = await setup_check(settings, status["comfyui"]["reachable"])
+    return status

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { hasUnsavedChanges, useTimelineStore } from '../store/timelineStore';
+import { useUiStore } from '../store/uiStore';
 import type { ProjectSummary } from '../types/api';
 import { Button } from './ui';
 
@@ -12,7 +13,7 @@ export function ProjectMenu() {
   const isSaving = useTimelineStore((s) => s.isSaving);
   const projectError = useTimelineStore((s) => s.projectError);
   const projectId = useTimelineStore((s) => s.timeline.project_id);
-  const { newProject, saveProject, loadProject } = useTimelineStore.getState();
+  const { saveProject, loadProject } = useTimelineStore.getState();
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -30,7 +31,11 @@ export function ProjectMenu() {
 
   return (
     <div className="relative flex items-center gap-1">
-      <Button variant="ghost" onClick={() => confirmDiscard() && newProject()} title="New project">
+      <Button
+        variant="ghost"
+        onClick={() => confirmDiscard() && useUiStore.getState().setNewProjectOpen(true)}
+        title="New project (pick a platform)"
+      >
         New
       </Button>
       <Button variant="ghost" onClick={() => void toggleOpen()} title="Open project">

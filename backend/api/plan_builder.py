@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from models.plan import ProductionPlan
 from models.settings import AppSettings
-from models.timeline import Clip, GpuConfig, Thumbnail, Timeline, Tracks
+from models.presets import apply_preset
+from models.timeline import CaptionStyle, Clip, ExportSettings, GpuConfig, Thumbnail, Timeline, Tracks
 
 MUSIC_BED_DB = -18.0
 SFX_DB = -6.0
@@ -20,7 +21,13 @@ def _caption_chunks(text: str, start: float, duration: float, max_words: int = 6
     return [(chunk, start + i * step, step) for i, chunk in enumerate(chunks)]
 
 
-def plan_to_timeline(plan: ProductionPlan, settings: AppSettings | None = None) -> Timeline:
+def plan_to_timeline(
+    plan: ProductionPlan,
+    settings: AppSettings | None = None,
+    export_settings: ExportSettings | None = None,
+    caption_style: CaptionStyle | None = None,
+) -> Timeline:
+    """Build the timeline; the plan's platform preset sets export settings unless the caller passes its own."""
     settings = settings or AppSettings()
     tracks = Tracks()
     cursor = 0.0
@@ -102,7 +109,7 @@ def plan_to_timeline(plan: ProductionPlan, settings: AppSettings | None = None) 
         )
     tracks.overlay_text.sort(key=lambda c: c.start_sec)
 
-    return Timeline(
+    timeline = Timeline(
         project_id=plan.project_id,
         title=plan.title,
         aspect_ratio=plan.aspect_ratio,
@@ -114,3 +121,12 @@ def plan_to_timeline(plan: ProductionPlan, settings: AppSettings | None = None) 
         tracks=tracks,
         thumbnail=Thumbnail(prompt=plan.thumbnail.prompt),
     )
+    apply_preset(timeline, plan.platform_preset)
+    timeline.aspect_ratio = plan.aspect_ratio  # the plan's frame wins over the preset's
+    if cursor > 0:
+        timeline.target_duration_sec = round(cursor, 3)
+    if export_settings is not None:
+        timeline.export_settings = export_settings
+    if caption_style is not None:
+        timeline.caption_style = caption_style
+    return timeline

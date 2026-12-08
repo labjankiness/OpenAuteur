@@ -13,7 +13,7 @@ single source of truth. Mirrors:
 
 Changing any field means updating **all three** places in the same change (CLAUDE.md rule 1).
 
-## Timeline (`timeline_schema.json`, v1.3.0)
+## Timeline (`timeline_schema.json`, v1.4.0)
 
 | Field | Type / Enum | Notes |
 |---|---|---|
@@ -24,6 +24,32 @@ Changing any field means updating **all three** places in the same change (CLAUD
 | `tracks` | keys: `overlay_text`, `b_roll`, `video_main`, `voiceover`, `sfx`, `music` | Each is an ordered list of clips (sorted by `start_sec`). |
 | `markers` | `[{id, time_sec, label, color}]` | *v1.3.0.* Named points on the timeline (sorted by `time_sec`, `time_sec` ≥ 0, `color` a CSS hex such as `#f59e0b`). Used for navigation and snapping only; the exporter ignores them. Older projects load with `[]`. |
 | `thumbnail.status` | clip status enum | |
+| `platform_preset` | `"custom" \| "youtube" \| "youtube_shorts" \| "tiktok" \| "instagram_reels"` | *v1.4.0.* The platform the video is for. Choosing a preset sets `aspect_ratio`, `target_duration_sec`, `caption_style` and `export_settings` from `platform_presets.json`; `custom` means hand-picked settings. Older projects load as `custom`. |
+| `target_duration_sec` | float > 0 \| null | *v1.4.0.* Intended length (pre-fills the Showrunner's length). `null` = not set. |
+| `caption_style` | `"standard" \| "bold_centered"` | *v1.4.0.* `standard`: boxed captions near the bottom. `bold_centered`: large bold white text with a black outline, wrapped and placed inside the short-form safe zone (clear of the top bar, bottom caption/CTA area and right action rail). Titles (`text` clips) are unaffected. |
+| `export_settings` | object, below | *v1.4.0.* Older projects load with the defaults shown. |
+
+### Export settings (v1.4.0)
+
+| Field | Type / Enum | Default | Notes |
+|---|---|---|---|
+| `resolution` | `"720p" \| "1080p" \| "1440p" \| "2160p"` | `1080p` | Short side of the frame (16:9 1080p = 1920×1080, 9:16 1080p = 1080×1920). Clip `transform`/keyframe x/y are in 1080p units and scale with it. |
+| `video_codec` | `"h264"` | `h264` | Encoder auto-selected per OS/GPU (CLAUDE.md rule 7). |
+| `h264_profile` | `"baseline" \| "main" \| "high"` | `high` | Passed as `-profile:v`. |
+| `video_bitrate_kbps` | int \| null | `null` | `null` = constant quality; else a target bitrate (`-b:v`, with `-maxrate`/`-bufsize`). |
+| `audio_codec` | `"aac"` | `aac` | |
+| `audio_bitrate_kbps` | int 64–512 | `192` | |
+| `audio_sample_rate` | `44100 \| 48000` | `48000` | |
+| `loudness_lufs` | float −30…−5 \| null | `-14.0` | Integrated loudness target (single-pass `loudnorm`); `null` = off. |
+| `true_peak_db` | float −9…0 | `-1.0` | Loudness true-peak ceiling. |
+| `max_duration_sec` | float \| null | `null` | Platform length limit; a longer export still renders but warns. |
+| `thumbnail_width`, `thumbnail_height` | int | `1280`, `720` | The generated thumbnail is scale-cropped to this size after a render. |
+
+### Platform presets (`platform_presets.json`)
+
+The preset table. Mirrors: `backend/models/presets.py` and `frontend/src/lib/presets.ts` (tests on both sides fail if
+they drift from this file). Each entry: `id`, `label`, `description`, `aspect_ratio`, `target_duration_sec`,
+`caption_style`, `resolutions` (choices offered in the UI) and a full `export_settings` object.
 
 ### Clip
 
@@ -42,6 +68,7 @@ Changing any field means updating **all three** places in the same change (CLAUD
 | `transform` | `{x, y, scale, rotation}` | x/y in output pixels from centre, scale multiplier, rotation degrees. |
 | `transition_in` | `"none" \| "crossfade" \| "fade_black" \| "dip_white" \| "wipe_left"` | Applied at the clip's head. |
 | `transition_duration_sec` | float 0.1–3.0 (default 0.5) | *v1.2.0.* Length of `transition_in`; rendering clamps it to the clip's length. A crossfade holds the previous clip's last frame for this long. |
+| `gen_overrides` | `{model, seed, steps, cfg}` \| null | *v1.4.0.* Pro-mode generation overrides for AI clips; each field `null` = the workflow's own value (`seed` ≥ 0, `steps` 1–200, `cfg` 0–30, `model` a checkpoint file name). Older projects load with `null`. |
 | `keyframes` | `[{time_sec, x, y, scale, rotation, easing}]` | `time_sec` is relative to clip start; `easing` ∈ `"linear" \| "ease_in" \| "ease_out" \| "ease_in_out"`. Linear interpolation between keyframes overrides `transform`. |
 
 ## Production Plan (`production_plan_schema.json`)
@@ -51,6 +78,9 @@ sent to `POST /api/plan/approve` — the Human-in-the-Loop gate (CLAUDE.md rule 
 
 - `status`: `"draft" \| "approved" \| "rendering" \| "complete" \| "failed"`
 - `source`: `"ollama" \| "mock"` — `mock` means Ollama was unreachable and a template plan was used.
+- `platform_preset` (v1.4.0, default `custom`): the platform chosen in the Showrunner. `POST /api/plan/approve` builds the
+  timeline with that preset, then applies the request's optional `export_settings` / `caption_style` (the editor sends
+  the open project's, so Pro-mode changes survive approval).
 - `scenes[]` map to `video_main` clips laid end-to-end; `narration` → `voiceover` `tts` clips (+ `overlay_text` captions when `audio.generate_captions`); `sfx[]` → `sfx` clips; `audio.music_prompt` → one `music` clip spanning the whole timeline.
 
 ## Progress Event (`progress_event_schema.json`)

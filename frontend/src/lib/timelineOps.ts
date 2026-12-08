@@ -1,6 +1,7 @@
 /** Pure, immutable timeline operations used by the Zustand store (unit-tested in timelineOps.test.ts). */
 import {
   AI_CLIP_TYPES,
+  DEFAULT_EXPORT_SETTINGS,
   DEFAULT_TRANSFORM,
   MARKER_COLORS,
   SCHEMA_VERSION,
@@ -58,6 +59,7 @@ export function makeClip(partial: Partial<Clip> & Pick<Clip, 'type'>): Clip {
     transition_in: 'none',
     transition_duration_sec: TRANSITION_SEC,
     keyframes: [],
+    gen_overrides: null,
     ...partial,
   };
 }
@@ -82,6 +84,22 @@ export function createEmptyTimeline(projectId: string = newId('proj')): Timeline
     tracks: { overlay_text: [], b_roll: [], video_main: [], voiceover: [], sfx: [], music: [] },
     markers: [],
     thumbnail: { prompt: '', source_path: null, status: 'planned' },
+    platform_preset: 'custom',
+    target_duration_sec: null,
+    caption_style: 'standard',
+    export_settings: { ...DEFAULT_EXPORT_SETTINGS },
+  };
+}
+
+/** Fill contract fields a timeline from an older build may lack (the backend does the same on load). */
+export function withContractDefaults(tl: Timeline): Timeline {
+  if (tl.export_settings && tl.platform_preset && tl.caption_style && tl.target_duration_sec !== undefined) return tl;
+  return {
+    ...tl,
+    platform_preset: tl.platform_preset ?? 'custom',
+    target_duration_sec: tl.target_duration_sec ?? null,
+    caption_style: tl.caption_style ?? 'standard',
+    export_settings: { ...DEFAULT_EXPORT_SETTINGS, ...tl.export_settings },
   };
 }
 

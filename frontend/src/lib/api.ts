@@ -12,7 +12,7 @@ import type {
   ProgressEvent,
 } from '../types/api';
 import type { ProductionPlan } from '../types/plan';
-import type { Timeline } from '../types/timeline';
+import type { CaptionStyle, ExportSettings, Timeline } from '../types/timeline';
 
 /** Same-origin by default (Vite proxies /api, /ws and /media to :8000). */
 const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
@@ -47,13 +47,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
 export const api = {
-  status: (projectId?: string) =>
-    request<EngineStatus>(`/api/status${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
+  status: (projectId?: string, setup = false) => {
+    const q = new URLSearchParams();
+    if (projectId) q.set('project_id', projectId);
+    if (setup) q.set('setup', 'true');
+    const qs = q.toString();
+    return request<EngineStatus>(`/api/status${qs ? `?${qs}` : ''}`);
+  },
   hardware: (refresh = false) => request<HardwareInfo>(`/api/hardware${refresh ? '?refresh=true' : ''}`),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   generatePlan: (req: GeneratePlanRequest) => post<GeneratePlanResponse>('/api/plan/generate', req),
-  approvePlan: (plan: ProductionPlan) => post<ApproveResponse>('/api/plan/approve', { plan }),
+  approvePlan: (plan: ProductionPlan, opts?: { export_settings?: ExportSettings; caption_style?: CaptionStyle }) =>
+    post<ApproveResponse>('/api/plan/approve', { plan, ...opts }),
   regenerateClip: (timeline: Timeline, clipId: string, prompt?: string) =>
     post<JobStarted>(`/api/clips/${encodeURIComponent(clipId)}/regenerate`, { timeline, prompt }),
   exportTimeline: (timeline: Timeline, filename?: string) =>
