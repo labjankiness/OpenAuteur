@@ -50,15 +50,15 @@ def required_models(workflow: dict[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
-def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> list[tuple[str, Path, Optional[str]]]:
-    """``(task, workflow file, catalog model id)`` the renderer would load for video and image: a custom workflow
+def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> list[tuple[str, Path, Optional[dict[str, Any]]]]:
+    """``(task, workflow file, catalog model entry)`` the renderer would load for video and image: a custom workflow
     from Settings, else the bundled graph of the chosen model (B10) for the active video preset."""
-    from core.model_catalog import get_model, profile_for_settings, workflow_for
+    from core.model_catalog import find_model, profile_for_settings, workflow_for
     from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR
 
     profile = profile or profile_for_settings(settings)
     preset = getattr(settings, "video_preset", "fast") or "fast"
-    out: list[tuple[str, Path, Optional[str]]] = []
+    out: list[tuple[str, Path, Optional[dict[str, Any]]]] = []
     for task, configured, default, want in (
         ("video", settings.comfy_video_workflow, DEFAULT_VIDEO_WORKFLOW, preset),
         ("image", settings.comfy_image_workflow, DEFAULT_IMAGE_WORKFLOW, "default"),
@@ -66,20 +66,22 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
         if configured:
             out.append((task, Path(configured).expanduser(), None))
             continue
-        model = get_model(profile["models"][task]["id"])
+        model = find_model(profile["models"][task]["id"], settings)
         name = workflow_for(model, want)[0] if model else None
         # The fast Wan 1.3B graph templates its LoRA ({{LORA}}); the quality graph lists the base files.
-        if model and model["id"] == "wan21_1_3b":
+        if model and (model.get("base") or model["id"]) == "wan21_1_3b":
             name = model["workflows"]["quality"]
-        out.append((task, WORKFLOW_DIR / name if name else default, model["id"] if model else None))
+        out.append((task, WORKFLOW_DIR / name if name else default, model))
     return out
 
 
 def _workflows(settings: AppSettings, profile: Optional[dict[str, Any]] = None) -> list[tuple[str, dict[str, Any]]]:
     out = []
-    for name, path, _model_id in chosen_workflow_paths(settings, profile):
+    from core.model_catalog import apply_replacements
+
+    for name, path, model in chosen_workflow_paths(settings, profile):
         try:
-            out.append((name, json.loads(path.read_text(encoding="utf-8"))))
+            out.append((name, apply_replacements(json.loads(path.read_text(encoding="utf-8")), model)))
         except (OSError, json.JSONDecodeError) as exc:
             log.warning("Setup check could not read the %s workflow %s: %s", name, path, exc)
     return out
@@ -89,11 +91,13 @@ def _basename(name: str) -> str:
     return PurePosixPath(name.replace("\\", "/")).name
 
 
-def catalog_file(folder: str, file: str) -> Optional[dict[str, Any]]:
-    """Catalog download info (url, size, the model it belongs to) for a ComfyUI model file, if listed."""
-    from core.model_catalog import load_catalog
+def catalog_file(folder: str, file: str, settings: Optional[AppSettings] = None) -> Optional[dict[str, Any]]:
+    """Catalog download info (url, size, the model it belongs to) for a ComfyUI model file, if listed.
+    User-added models come first so their file points at their own entry."""
+    from core.model_catalog import catalog_for, load_catalog
 
-    for model in load_catalog()["models"]:
+    models = catalog_for(settings)["models"] if settings is not None else load_catalog()["models"]
+    for model in sorted(models, key=lambda m: not m.get("custom")):
         for entry in model.get("files", []):
             if entry["file"] == file and folder in (entry["folder"], entry.get("check_folder"), _alias(entry["folder"])):
                 return {"model_id": model["id"], "url": entry.get("url"), "size_gb": entry.get("size_gb")}
@@ -119,7 +123,7 @@ async def comfyui_missing_models(settings: AppSettings, client: httpx.AsyncClien
     except (httpx.HTTPError, ValueError) as exc:
         return {"checked": False, "missing": [], "error": type(exc).__name__}
     missing = [
-        {"workflow": wf, "folder": folder, "file": file, **(catalog_file(folder, file) or {})}
+        {"workflow": wf, "folder": folder, "file": file, **(catalog_file(folder, file, settings) or {})}
         for wf, folder, file in needed
         if _basename(file) not in listings.get(folder, set())
     ]

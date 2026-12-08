@@ -30,7 +30,7 @@
   "llm_models": {},
   "openai_compat_url": "http://127.0.0.1:1234/v1",
   "llm_timeout_sec": 120,
-  "hardware_tier": null,
   "model_choices": {},
-  "comfyui_dir": null
+  "comfyui_dir": null,
+  "custom_models": []
 }

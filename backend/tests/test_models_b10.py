@@ -46,13 +46,15 @@ def test_catalog_tiers_cover_every_vram_size_and_defaults_are_valid():
 def test_catalog_lists_the_models_the_prompt_asks_for_with_licences_and_sizes():
     for required in ("wan21_1_3b", "ltxv_2b_distilled", "wan22_5b", "wan21_14b_fp8", "wan21_14b_gguf", "wan22_14b_fp8",
                      "wan22_14b_gguf", "sdxl_turbo", "sdxl_lightning_4step", "flux_schnell_fp8", "flux_dev_fp8", "kokoro",
-                     "f5_tts", "whisper_tiny", "whisper_small", "whisper_large_v3_turbo"):
+                     "f5_tts", "whisper_tiny", "whisper_small", "whisper_large_v3_turbo", "wan22_5b_gguf", "flux_schnell_gguf"):
         assert required in MODELS, required
     assert set(CATALOG["tasks"]) == set(model_catalog.TASKS)
     for model in MODELS.values():
         assert model["task"] in CATALOG["tasks"]
         assert model["license"]["commercial"] in {"yes", "limited", "no"} and model["license"]["name"]
         assert model["source"].startswith("https://")
+        assert "Mac" in model["mac"]  # macOS stays documented even though it is untested here
+        assert "_ComfyUI_repackaged" not in json.dumps(model)  # Comfy-Org renamed its repos (Wan-2.1, Flux-1-Schnell, ...)
         if model.get("files"):
             assert abs(sum(f["size_gb"] for f in model["files"]) - model["size_gb"]) < 0.06, model["id"]
             assert all(f["url"].startswith("https://huggingface.co/") for f in model["files"])
@@ -83,9 +85,9 @@ def test_tier_for_vram(vram, tier):
     assert model_catalog.tier_for_vram(vram)["id"] == tier
 
 
-def test_profile_uses_tier_defaults_user_choices_and_forced_tier():
+def test_profile_recommends_by_vram_and_lets_the_user_pick_anything():
     p = profile(vram=6.0)
-    assert p["tier"] == p["detected_tier"] == "6gb" and not p["tier_forced"]
+    assert p["tier"] == "6gb" and "detected_tier" not in p
     assert p["models"]["video"] == {"id": "wan21_1_3b", "source": "tier"}
     assert p["comfyui_flags"][0] == "--lowvram" and p["unload_llm_before_render"]
 
@@ -94,11 +96,10 @@ def test_profile_uses_tier_defaults_user_choices_and_forced_tier():
     assert chosen["models"]["tts"]["id"] == "kokoro"  # F5-TTS isn't wired yet: tier default
     assert chosen["models"]["image"]["id"] == "sdxl_lightning_4step"  # wrong task: tier default
 
-    forced = profile(AppSettings(hardware_tier="24gb"), 16.0)
-    assert forced["tier"] == "24gb" and forced["detected_tier"] == "16gb" and forced["tier_forced"]
-    assert forced["models"]["video"]["id"] == "wan21_14b_fp8"
-
+    assert profile(vram=24.0)["models"]["video"]["id"] == "wan21_14b_fp8"
+    # A 48 GB model on a 6 GB card is allowed: it is used, with a warning (never a restriction).
     warned = profile(AppSettings(model_choices={"video": "wan22_14b_fp8", "image": "flux_dev_fp8"}), 6.0)
+    assert warned["models"]["video"] == {"id": "wan22_14b_fp8", "source": "choice"}
     assert any("needs about 24 GB" in w for w in warned["warnings"])
     assert any("non-commercial" in w and "Flux.1 Dev" in w for w in warned["warnings"])
 
@@ -364,7 +365,85 @@ def test_launcher_starts_comfyui_with_the_tier_flags(monkeypatch, tmp_path):
     (root / "shared" / "model_catalog.json").write_text((REPO / "shared" / "model_catalog.json").read_text(encoding="utf-8"), encoding="utf-8")
     assert launch.comfyui_tier_flags(root, 6.0)[:1] == ["--lowvram"]
     assert launch.comfyui_tier_flags(root, 16.0) == []
-    (root / "backend" / "settings.json").write_text(json.dumps({"hardware_tier": "6gb"}), encoding="utf-8")
-    assert launch.comfyui_tier_flags(root, 16.0) == ["--lowvram", "--reserve-vram", "0.5"]  # forced tier wins
+    assert launch.comfyui_tier_flags(root, 4.0) == ["--lowvram", "--reserve-vram", "0.5"]
     monkeypatch.setenv("OPENAUTEUR_COMFYUI_FLAGS", "--reserve-vram 10")
     assert launch.comfyui_tier_flags(root, 16.0) == ["--reserve-vram", "10"]
+
+
+# --------------------------------------------------------------------------- VRAM groups & user-added Hugging Face models
+def test_every_model_sits_in_a_vram_group():
+    groups = {m["id"]: model_catalog.vram_group(m) for m in MODELS.values()}
+    assert groups["wan21_1_3b"] == "6gb" and groups["kokoro"] == "6gb" and groups["wan22_5b"] == "12gb"
+    assert groups["wan21_14b_fp8"] == "16gb" and groups["wan22_14b_fp8"] == "24gb"
+    assert {t["heading"] for t in CATALOG["tiers"]} == {"≤ 6 GB", "8–12 GB", "16 GB", "24 GB", "48 GB +"}
+
+
+GGUF_ITEM = {"id": "custom:wan2.1-t2v-14b-q3_k_s", "task": "video", "base": "wan21_14b_fp8", "repo": "city96/Wan2.1-T2V-14B-gguf",
+             "file": "wan2.1-t2v-14b-Q3_K_S.gguf", "name": "Wan 14B Q3", "size_gb": 6.99}
+
+
+def test_custom_gguf_runs_on_its_base_graph_with_the_gguf_loader(tmp_path):
+    settings = AppSettings(custom_models=[GGUF_ITEM], model_choices={"video": GGUF_ITEM["id"]})
+    entry = model_catalog.find_model(GGUF_ITEM["id"], settings)
+    assert entry["custom"] and entry["license"]["commercial"] == "unknown"
+    assert entry["requires_nodes"][0]["class_type"] == "UnetLoaderGGUF"
+    main = entry["files"][0]
+    assert (main["folder"], main["check_folder"], main["file"]) == ("unet", "unet_gguf", "wan2.1-t2v-14b-Q3_K_S.gguf")
+    assert main["url"] == "https://huggingface.co/city96/Wan2.1-T2V-14B-gguf/resolve/main/wan2.1-t2v-14b-Q3_K_S.gguf"
+    p = profile(settings, 6.0)
+    assert p["models"]["video"] == {"id": GGUF_ITEM["id"], "source": "choice"}
+    assert any("added by you" in w for w in p["warnings"])
+
+    seen = {}
+    lora = "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank32.safetensors"
+    media = _video(tmp_path, seen, settings, 6.0, loras=[lora])
+    wf = seen["workflow"]
+    assert media.variant == f"{GGUF_ITEM['id']}:fast"
+    assert wf["37"] == {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "wan2.1-t2v-14b-Q3_K_S.gguf"}}
+    assert wf["60"]["inputs"]["lora_name"] == lora
+
+
+def test_custom_model_validation():
+    with pytest.raises(ValueError, match="owner/name"):
+        model_catalog.validate_custom("video", "wan21_14b_fp8", "nope", "a.gguf")
+    with pytest.raises(ValueError, match=".gguf or .safetensors"):
+        model_catalog.validate_custom("video", "wan21_14b_fp8", "a/b", "../x.gguf")
+    with pytest.raises(ValueError, match="can't be used"):
+        model_catalog.validate_custom("video", "wan22_14b_fp8", "a/b", "x.gguf")  # two experts: no single main file
+    with pytest.raises(ValueError, match="checkpoint"):
+        model_catalog.validate_custom("image", "flux_schnell_fp8", "a/b", "x.gguf")
+    assert model_catalog.validate_custom("image", "flux_schnell_gguf", "a/b", "dir/x.gguf")["id"] == "flux_schnell_gguf"
+    # a user-added model is never offered as the base of another one
+    with_custom = {**model_catalog.load_catalog(), "models": model_catalog.catalog_for(AppSettings(custom_models=[GGUF_ITEM]))["models"]}
+    assert GGUF_ITEM["id"] not in {b["id"] for b in model_catalog.custom_bases(with_custom)}
+
+
+def test_add_custom_model_reads_only_the_size_and_can_be_removed(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, str(request.url)))
+        if request.url.path.endswith("missing.gguf"):
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"x-linked-size": "6990000000", "location": "https://cdn.example/x"})
+
+    monkeypatch.setattr(models_api, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with TestClient(app) as c:
+        original = c.get("/api/settings").json()
+        body = {"task": "video", "base": "wan21_14b_fp8", "repo": "city96/Wan2.1-T2V-14B-gguf", "file": "wan2.1-t2v-14b-Q3_K_S.gguf"}
+        res = c.post("/api/models/custom", json=body)
+        assert res.status_code == 200, res.text
+        item = res.json()["model"]
+        assert item["size_gb"] == 6.99 and item["id"] == GGUF_ITEM["id"]
+        assert seen == [("HEAD", "https://huggingface.co/city96/Wan2.1-T2V-14B-gguf/resolve/main/wan2.1-t2v-14b-Q3_K_S.gguf")]
+        assert c.post("/api/models/custom", json={**body, "file": "missing.gguf"}).status_code == 400
+        assert c.post("/api/models/custom", json={**body, "base": "kokoro"}).status_code == 400
+        settings = c.get("/api/settings").json()
+        assert c.put("/api/settings", json={**settings, "model_choices": {"video": item["id"]}}).status_code == 200
+        res = c.delete(f"/api/models/custom/{item['id']}")
+        assert res.status_code == 200 and res.json() == {"custom_models": [], "model_choices": {}}
+        c.put("/api/settings", json=original)

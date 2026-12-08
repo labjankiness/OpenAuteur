@@ -6,6 +6,9 @@
 * ``POST /api/models/download`` ``{"model_id"}`` — downloads that model's ComfyUI files into
   ``<comfyui_dir>/models/<folder>/``. Only ever started by the user's click; never automatic.
 * ``GET /api/models/downloads`` — progress; ``POST /api/models/downloads/{id}/cancel``.
+* ``POST /api/models/custom`` ``{"task", "base", "repo", "file", "name"}`` — add a Hugging Face file (e.g. a GGUF) that
+  runs on a bundled model's workflow. Only reads the file's size from Hugging Face; nothing is downloaded.
+  ``DELETE /api/models/custom/{id}`` removes it from the list (files on disk stay).
 
 Files come only from the catalog's URLs; each is written to ``<name>.part`` and renamed when complete.
 """
@@ -28,7 +31,7 @@ from pydantic import BaseModel
 from core import model_catalog
 from models.settings import AppSettings
 
-from .settings_store import load_settings
+from .settings_store import load_settings, save_settings
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -225,7 +228,7 @@ def model_catalog_alias(folder: str) -> str:
 
 
 async def models_overview(settings: AppSettings, compute: dict[str, Any], client: Optional[httpx.AsyncClient] = None) -> dict[str, Any]:
-    catalog = model_catalog.load_catalog()
+    catalog = model_catalog.catalog_for(settings)
     profile = model_catalog.build_profile(settings, compute, catalog)
     folders = {f.get("check_folder") or model_catalog_alias(f["folder"]) for m in catalog["models"] for f in m.get("files", [])}
     nodes = {n["class_type"] for m in catalog["models"] for n in m.get("requires_nodes", [])}
@@ -242,7 +245,9 @@ async def models_overview(settings: AppSettings, compute: dict[str, Any], client
         "checked": catalog.get("checked"),
         "tasks": catalog["tasks"],
         "tiers": catalog["tiers"],
-        "models": [{**m, **model_status(m, comfy, ollama)} for m in catalog["models"]],
+        "models": [{**m, "vram_group": model_catalog.vram_group(m, catalog), **model_status(m, comfy, ollama)}
+                   for m in catalog["models"]],
+        "custom_bases": model_catalog.custom_bases(catalog),
         "profile": profile,
         "comfyui": {
             "reachable": comfy["reachable"],
@@ -274,7 +279,7 @@ def get_downloads() -> list[dict[str, Any]]:
 
 @router.post("/download")
 async def start_download(body: DownloadRequest) -> dict[str, Any]:
-    model = model_catalog.get_model(body.model_id)
+    model = model_catalog.find_model(body.model_id, load_settings())
     if model is None:
         raise HTTPException(404, f"Unknown model {body.model_id!r}")
     if model.get("engine") != "comfyui":
@@ -288,6 +293,59 @@ async def start_download(body: DownloadRequest) -> dict[str, Any]:
         return downloads.start(model, models_dir, client_factory)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+class CustomModelRequest(BaseModel):
+    task: str
+    base: str
+    repo: str
+    file: str
+    name: Optional[str] = None
+
+
+async def hf_file_size(repo: str, file: str) -> int:
+    """Size in bytes of a file on Hugging Face (HEAD on its resolve URL); raises ValueError when it isn't there."""
+    url = f"https://huggingface.co/{repo}/resolve/main/{file}"
+    async with client_factory() as client:
+        res = await client.head(url, follow_redirects=False)
+        if res.status_code in (401, 403):
+            raise ValueError("That repo is gated or private on Hugging Face; OpenAuteur can only download public files.")
+        if res.status_code == 404:
+            raise ValueError(f"{file} was not found in {repo}.")
+        size = res.headers.get("x-linked-size") or res.headers.get("content-length")
+        if res.status_code >= 400 or not size:
+            raise ValueError(f"Hugging Face answered {res.status_code} for {file}.")
+        return int(size)
+
+
+@router.post("/custom")
+async def add_custom_model(body: CustomModelRequest) -> dict[str, Any]:
+    settings = load_settings()
+    try:
+        model_catalog.validate_custom(body.task, body.base, body.repo.strip(), body.file.strip())
+        size = await hf_file_size(body.repo.strip(), body.file.strip())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Could not reach Hugging Face: {type(exc).__name__}") from exc
+    slug = PurePosixPath(body.file).stem.lower().replace(" ", "-")
+    item = {"id": f"{model_catalog.CUSTOM_PREFIX}{slug}", "task": body.task, "base": body.base, "repo": body.repo.strip(),
+            "file": body.file.strip(), "name": (body.name or "").strip() or PurePosixPath(body.file).name,
+            "size_gb": round(size / 1e9, 2)}
+    settings.custom_models = [m for m in settings.custom_models if m.get("id") != item["id"]] + [item]
+    save_settings(settings)
+    return {"model": item, "custom_models": settings.custom_models}
+
+
+@router.delete("/custom/{model_id:path}")
+def remove_custom_model(model_id: str) -> dict[str, Any]:
+    settings = load_settings()
+    if not any(m.get("id") == model_id for m in settings.custom_models):
+        raise HTTPException(404, "Unknown custom model")
+    settings.custom_models = [m for m in settings.custom_models if m.get("id") != model_id]
+    settings.model_choices = {k: v for k, v in settings.model_choices.items() if v != model_id}
+    save_settings(settings)
+    return {"custom_models": settings.custom_models, "model_choices": settings.model_choices}
 
 
 @router.post("/downloads/{download_id}/cancel")

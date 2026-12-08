@@ -86,10 +86,10 @@ def video_options_from_settings(settings: Any, profile: Optional[dict[str, Any]]
 
     ``profile`` (:func:`core.model_catalog.build_profile`) supplies the chosen video model and the tier's
     resolution; an explicit ``video_resolution`` setting still wins."""
-    from core.model_catalog import get_model
+    from core.model_catalog import find_model
 
     preset = getattr(settings, "video_preset", None) or "fast"
-    model = get_model(profile["models"]["video"]["id"]) if profile else None
+    model = find_model(profile["models"]["video"]["id"], settings) if profile else None
     return VideoOptions(
         preset=preset if preset in PRESET_DEFAULTS else "fast",
         steps=getattr(settings, "video_steps", None),
@@ -346,7 +346,7 @@ async def _pick_catalog_workflow(
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Bundled graph of a catalog video model. A fast graph whose fast-only files (its step-distillation LoRA)
     are missing in ComfyUI falls back to the model's quality graph when it has one."""
-    from core.model_catalog import workflow_for
+    from core.model_catalog import apply_replacements, workflow_for
 
     model = options.model or {}
     if preset == "fast" and "quality" in model.get("workflows", {}):
@@ -360,7 +360,7 @@ async def _pick_catalog_workflow(
     name, variant = workflow_for(model, preset)
     if name is None:
         raise WorkerUnavailable(f"{model.get('name', 'This model')} has no bundled ComfyUI workflow.")
-    workflow = load_workflow(None, WORKFLOW_DIR / name)
+    workflow = apply_replacements(load_workflow(None, WORKFLOW_DIR / name), model)
     return workflow, {**values, **sampler_values(options, variant)}, f"{model['id']}:{variant}"
 
 
@@ -442,6 +442,10 @@ async def generate_image(
     }
     try:
         workflow = load_workflow(workflow_path, default_workflow)
+        if not workflow_path and model:
+            from core.model_catalog import apply_replacements
+
+            workflow = apply_replacements(workflow, model)
         path = await _run_workflow(comfyui_url, workflow, values, out_stem, False, None, client)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)

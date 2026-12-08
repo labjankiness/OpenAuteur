@@ -120,8 +120,9 @@ or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`
 checkpoint (~6 GB with its text encoder), so there is no smaller default.
 
 
-**Hardware tiers & models (B10).** `hardware_tier` (null = detect from the visual GPU's VRAM), `model_choices`
-(task → catalog model id) and `comfyui_dir` (where model downloads go) are described in `MODEL_CATALOG.md`, with
+**Models & VRAM groups (B10).** `model_choices` (task → catalog or `custom:` model id; any model can be picked,
+the visual GPU's VRAM only sets the recommended default), `custom_models` (Hugging Face files the user added) and
+`comfyui_dir` (where model downloads go) are described in `MODEL_CATALOG.md`, with
 the catalog itself in `model_catalog.json`.
 
 **Showrunner LLM providers.** `llm_provider` picks who drafts plans: `ollama` (local, model =

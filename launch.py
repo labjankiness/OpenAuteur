@@ -75,7 +75,7 @@ def gpu0_vram_gb() -> Optional[float]:
 
 def comfyui_tier_flags(root: Path, vram_gb: Optional[float] = None) -> list[str]:
     """ComfyUI flags for this machine: ``OPENAUTEUR_COMFYUI_FLAGS`` if set, else the tier's flags from
-    ``shared/model_catalog.json`` (the tier forced in Settings, else the one matching the GPU's memory)."""
+    ``shared/model_catalog.json`` for the VRAM group matching the GPU's memory."""
     override = os.environ.get("OPENAUTEUR_COMFYUI_FLAGS")
     if override is not None:
         return shlex.split(override, posix=True)
@@ -83,17 +83,10 @@ def comfyui_tier_flags(root: Path, vram_gb: Optional[float] = None) -> list[str]
         tiers = json.loads((root / "shared" / "model_catalog.json").read_text(encoding="utf-8"))["tiers"]
     except (OSError, ValueError, KeyError):
         return []
-    forced = None
-    try:
-        forced = json.loads((root / "backend" / "settings.json").read_text(encoding="utf-8")).get("hardware_tier")
-    except (OSError, ValueError, AttributeError):
-        pass
-    tier = next((t for t in tiers if t["id"] == forced), None)
-    if tier is None:
-        vram = vram_gb if vram_gb is not None else gpu0_vram_gb()
-        if not vram:
-            return []  # no NVIDIA GPU found: leave ComfyUI's own memory management alone
-        tier = next((t for t in tiers if vram >= t["min_vram_gb"] and (t.get("max_vram_gb") is None or vram < t["max_vram_gb"])), tiers[-1])
+    vram = vram_gb if vram_gb is not None else gpu0_vram_gb()
+    if not vram:
+        return []  # no NVIDIA GPU found: leave ComfyUI's own memory management alone
+    tier = next((t for t in tiers if vram >= t["min_vram_gb"] and (t.get("max_vram_gb") is None or vram < t["max_vram_gb"])), tiers[-1])
     return list(tier.get("comfyui_flags", []))
 
 

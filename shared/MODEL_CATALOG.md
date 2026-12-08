@@ -1,15 +1,19 @@
-# Model catalog & hardware tiers (`model_catalog.json`, Prompt B10)
+# Model catalog & VRAM groups (`model_catalog.json`, Prompt B10)
 
 One JSON file read by the backend (`backend/core/model_catalog.py`), the launcher (`launch.py`), the Settings
 UI (`frontend/src/components/ModelsSection.tsx`) and the chat-model picker (Prompt A11). Sizes and licences were
 checked at the sources on the date in `checked` (Hugging Face model API, the ollama registry, GitHub).
 
-## Tiers
+## VRAM groups and recommendations
 
-The tier comes from the VRAM of the visual GPU (`primary_visual_device` after lane resolution), or from the
-`hardware_tier` setting when the user forces one.
+Tiers are a **label on models, not a mode**. Every picker in Settings → Models (video, image/thumbnail, narration,
+captions, music, SFX, upscale, plan writer) lists *all* catalog models, grouped under the headings
+`≤ 6 GB`, `8–12 GB`, `16 GB`, `24 GB`, `48 GB +` (a model's group = the tier its `min_vram_gb` falls in).
+Anyone can pick any model, including one above their card: it is marked ("needs 24 GB") and the profile carries a
+warning, nothing is blocked. The VRAM of the visual GPU (`primary_visual_device` after lane resolution) only picks
+the **recommended** default per task (★ in the list, and the "Recommended for your GPU" option).
 
-| Tier | VRAM | Video default | Image default | Captions | ComfyUI flags | Video size |
+| Tier | VRAM | Recommended video | Image | Captions | ComfyUI flags | Video size |
 |---|---|---|---|---|---|---|
 | `6gb` | < 7.5 GB | Wan 2.1 1.3B (fast) | SDXL-Lightning | Whisper base | `--lowvram --reserve-vram 0.5` | 360p |
 | `12gb` | 7.5 – 13.5 | Wan 2.1 1.3B (fast) | SDXL-Lightning | Whisper small | `--reserve-vram 0.8` | 480p |
@@ -19,8 +23,31 @@ The tier comes from the VRAM of the visual GPU (`primary_visual_device` after la
 
 All tiers run audio after the video on a single GPU and unload models between stages (48 GB keeps them).
 `6gb` and `12gb` also ask Ollama to unload the plan writer (`keep_alive: 0`) before a render starts.
-The launcher starts ComfyUI with the tier's flags (`OPENAUTEUR_COMFYUI_FLAGS` overrides them); Settings → Models
-warns when the running ComfyUI lacks them.
+The launcher starts ComfyUI with the flags of the tier its GPU falls in (`OPENAUTEUR_COMFYUI_FLAGS` overrides them);
+Settings → Models warns when the running ComfyUI lacks them.
+
+**6 GB check (2026-12-09).** On the RTX 5060 Ti 16 GB limited with `--reserve-vram 10 --lowvram`, a 4 s Wan 2.1
+1.3B fast clip at 360p took 330 s cold and 18.6 s warm. Sampling used about 5.2 GB above idle; the VAE decode
+peaked at 6.65 GB above idle (7.25 GB on the cold run). The reserve is a soft budget, so a real 6 GB card relies on
+ComfyUI's tiled-VAE fallback when the decode runs out of memory: not yet tried on a real 6 GB card.
+
+## Hugging Face models you add (GGUF)
+
+Settings → Models → "Add a model from Hugging Face" takes a task (video/image), a **base** model whose bundled graph
+will run it (`custom_bases` in `GET /api/models`: ComfyUI models with one main file; Wan 2.2 A14B has two experts and
+is not a base; checkpoint graphs only take `.safetensors`), a repo (`owner/name`) and a file (`.gguf` /
+`.safetensors`). Only the file size is read then (a `HEAD` on the resolve URL; gated repos are refused with a
+message). The entry is saved in `custom_models` with id `custom:<file stem>`, licence "unknown" (the user must check
+it) and `min_vram_gb` estimated from the size. The file downloads only when the user clicks Download.
+A `.gguf` goes to `models/unet` and swaps the graph's `UNETLoader` for `UnetLoaderGGUF`, which needs the
+[ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) custom node (city96, Apache-2.0; installs into
+`custom_nodes/` plus `pip install gguf`). The bundled GGUF entries (Wan 2.1 14B, Wan 2.2 5B and A14B, Flux Schnell)
+use the same node. Installing it is a download, so OpenAuteur only links to it.
+
+## macOS
+
+Every entry has a `mac` note. None are tested on a Mac: ComfyUI runs on MPS (fp8 weights are upcast, so they need
+more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS is unreliable, Ollama uses Metal.
 
 ## Model entries
 
@@ -39,6 +66,7 @@ warns when the running ComfyUI lacks them.
 | `fps`, `frame_step`, `size_multiple`, `native_resolution` | video geometry (Wan: 16 fps, 4k+1 frames, ×16; LTX: 24 fps, 8k+1, ×32; Wan 2.2 5B: 24 fps, ×32) |
 | `image_sizes` | native image sizes per aspect ratio |
 | `requires_nodes` | custom ComfyUI nodes (GGUF models need ComfyUI-GGUF) |
+| `mac` | macOS note (all "untested on Mac") |
 | `download` | non-ComfyUI models: `ollama` (pull), `on_first_use` (Hugging Face cache), `none` |
 
 ## Licences to watch
@@ -52,7 +80,8 @@ warns when the running ComfyUI lacks them.
 
 ## Settings
 
-`hardware_tier` (null = detect), `model_choices` (task → model id; missing or unsupported = tier default),
+`model_choices` (task → model id, catalog or `custom:`; missing or unsupported = recommended default),
+`custom_models` (the Hugging Face entries above: `id, task, base, repo, file, name, size_gb`),
 `comfyui_dir` (ComfyUI folder for downloads; null = `OPENAUTEUR_COMFYUI_DIR`, which the launcher sets). An explicit
 `comfy_video_workflow` / `comfy_image_workflow`, `musicgen_model` / `audiogen_model` or `video_resolution` still
 wins over the catalog choice.
@@ -61,6 +90,8 @@ wins over the catalog choice.
 
 `GET /api/models` (catalog + install status from the running ComfyUI/Ollama + profile + downloads),
 `POST /api/models/download {model_id}` (ComfyUI files only, started by the user's click, written as `.part` then
-renamed, disk space checked first), `GET /api/models/downloads`, `POST /api/models/downloads/{id}/cancel`.
+renamed, disk space checked first), `GET /api/models/downloads`, `POST /api/models/downloads/{id}/cancel`,
+`POST /api/models/custom {task, base, repo, file, name}` (reads the size only) and
+`DELETE /api/models/custom/{model_id}` (also clears any choice pointing at it).
 The first-run check (`GET /api/status?setup=true`) lists the files of the *chosen* video/image models, with the
 `model_id`, `url` and `size_gb` from this catalog.

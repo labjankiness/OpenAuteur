@@ -291,9 +291,9 @@ class LocalWorkers:
         return self._profile
 
     def model(self, task: str) -> Optional[dict[str, Any]]:
-        from .model_catalog import get_model
+        from .model_catalog import find_model
 
-        return get_model(self.profile["models"][task]["id"])
+        return find_model(self.profile["models"][task]["id"], self.settings)
 
     async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
         from workers import audio_client
@@ -440,9 +440,9 @@ def engine_model(task: str, settings: AppSettings, profile: Callable[[], dict[st
     explicit = getattr(settings, _AUDIO_MODEL_SETTINGS.get(task, ""), None)
     if explicit:
         return explicit
-    from .model_catalog import get_model
+    from .model_catalog import find_model
 
-    model = get_model(profile()["models"][task]["id"])
+    model = find_model(profile()["models"][task]["id"], settings)
     return model.get("engine_model") if model else None
 
 

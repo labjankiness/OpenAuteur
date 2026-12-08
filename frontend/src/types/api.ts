@@ -81,12 +81,22 @@ export interface AppSettings {
   /** Base URL of a local OpenAI-compatible server (LM Studio, llama-server, vLLM). */
   openai_compat_url: string;
   llm_timeout_sec: number;
-  /** Hardware tier id from shared/model_catalog.json ("6gb" … "48gb"); null = detect from VRAM. */
-  hardware_tier?: string | null;
   /** Catalog model id per task (video, image, tts, captions, …); missing = the tier's default. */
   model_choices?: Record<string, string>;
   /** ComfyUI install folder (its models/ subfolder receives downloads); null = OPENAUTEUR_COMFYUI_DIR. */
   comfyui_dir?: string | null;
+  /** Models added from Hugging Face, each run on a bundled base model's workflow (B10). */
+  custom_models?: CustomModel[];
+}
+
+export interface CustomModel {
+  id: string;
+  task: 'video' | 'image';
+  base: string;
+  repo: string;
+  file: string;
+  name: string;
+  size_gb: number;
 }
 
 export type AiProviderKind = 'local' | 'cloud' | 'cli';
@@ -259,7 +269,14 @@ export interface CatalogModel {
   quality: number;
   speed: number;
   size_gb: number;
-  license: { name: string; commercial: 'yes' | 'limited' | 'no'; note?: string; url?: string };
+  license: { name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string };
+  /** VRAM group (tier id) the model is listed under, from its min_vram_gb. */
+  vram_group: string;
+  /** macOS note (nothing is tested on Mac yet). */
+  mac?: string;
+  /** User-added Hugging Face model and the bundled model whose workflow runs it. */
+  custom?: boolean;
+  base?: string;
   source: string;
   download?: 'ollama' | 'on_first_use' | 'none';
   files?: CatalogFile[];
@@ -274,6 +291,8 @@ export interface CatalogModel {
 export interface HardwareTier {
   id: string;
   label: string;
+  /** Short group heading, e.g. "≤ 6 GB". */
+  heading: string;
   min_vram_gb: number;
   max_vram_gb: number | null;
   defaults: Record<ModelTask, string>;
@@ -285,9 +304,8 @@ export interface HardwareTier {
 export interface HardwareProfile {
   visual_device: string;
   vram_gb: number | null;
-  detected_tier: string;
+  /** VRAM group recommended for this GPU (supplies the defaults; nothing is restricted). */
   tier: string;
-  tier_forced: boolean;
   models: Record<ModelTask, { id: string | null; source: 'choice' | 'tier' }>;
   video_resolution: string | null;
   comfyui_flags: string[];
@@ -320,6 +338,8 @@ export interface ModelsResponse {
     models_dir: string | null;
   };
   downloads: ModelDownload[];
+  /** Bundled models a Hugging Face file can be added on top of. */
+  custom_bases: { id: string; task: 'video' | 'image'; name: string; main_file: string; accepts: string[] }[];
 }
 
 /** First-run checks (`GET /api/status?setup=true` → `setup`). */
