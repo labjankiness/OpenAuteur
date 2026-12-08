@@ -1,9 +1,9 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { mediaUrl } from '../../lib/api';
-import { snapCandidates, snapTime } from '../../lib/timelineOps';
+import { TRANSITION_SEC, moveClips, snapCandidates, snapTime } from '../../lib/timelineOps';
 import { PEAKS_PER_SEC, usePeaks } from '../../lib/waveform';
 import { useTimelineStore } from '../../store/timelineStore';
-import { AUDIO_TRACKS, type Clip, type TrackName } from '../../types/timeline';
+import { AUDIO_TRACKS, type Clip, type Timeline, type TrackName, type Transition } from '../../types/timeline';
 
 const TRACK_COLORS: Record<TrackName, string> = {
   overlay_text: 'bg-fuchsia-700/80 border-fuchsia-400',
@@ -67,6 +67,34 @@ function Waveform({ clip, track, widthPx }: { clip: Clip; track: TrackName; widt
   return <canvas ref={ref} className="pointer-events-none absolute inset-x-0 bottom-0 top-1 h-[calc(100%-0.25rem)] w-full" />;
 }
 
+const TRANSITION_STYLE: Record<Exclude<Transition, 'none'>, { label: string; wedge: string }> = {
+  crossfade: { label: 'Crossfade', wedge: 'bg-gradient-to-r from-white/60 to-white/10' },
+  fade_black: { label: 'Fade from black', wedge: 'bg-gradient-to-r from-black/90 to-black/20' },
+  dip_white: { label: 'Dip to white', wedge: 'bg-gradient-to-r from-white/90 to-white/30' },
+  wipe_left: { label: 'Wipe left', wedge: 'bg-[linear-gradient(to_right,rgba(255,255,255,0.15)_50%,rgba(255,255,255,0.6)_50%)]' },
+};
+
+/**
+ * The clip's transition_in drawn to scale: a wedge as long as the transition (TRANSITION_SEC),
+ * tapering like a fade-in ramp, with the transition's name on hover.
+ */
+function TransitionWedge({ transition, zoom }: { transition: Exclude<Transition, 'none'>; zoom: number }) {
+  const { label, wedge } = TRANSITION_STYLE[transition];
+  return (
+    <div
+      className="group/tr absolute left-0 top-1 bottom-0"
+      style={{ width: Math.max(6, TRANSITION_SEC * zoom) }}
+      title={`${label} in · ${TRANSITION_SEC}s`}
+      data-transition={transition}
+    >
+      <div className={`absolute inset-0 ${wedge} [clip-path:polygon(0_0,100%_0,0_100%)]`} />
+      <span className="pointer-events-none absolute left-1 bottom-0.5 hidden whitespace-nowrap rounded bg-black/80 px-1 text-[9px] text-white group-hover/tr:block">
+        {label} · {TRANSITION_SEC}s
+      </span>
+    </div>
+  );
+}
+
 type DragMode = 'move' | 'trim-start' | 'trim-end';
 const EDGE_PX = 6;
 const SNAP_PX = 8;
@@ -75,9 +103,16 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
   const zoom = useTimelineStore((s) => s.zoom);
   const selected = useTimelineStore((s) => s.selectedClipIds.includes(clip.id));
   const primary = useTimelineStore((s) => s.selectedClipId === clip.id);
-  const drag = useRef<{ mode: DragMode; originX: number; start: number; end: number; candidates: number[]; moved: boolean } | null>(
-    null,
-  );
+  const drag = useRef<{
+    mode: DragMode;
+    originX: number;
+    start: number;
+    end: number;
+    candidates: number[];
+    moved: boolean;
+    /** Group drag: every selected clip moves with this one, from the timeline as it was at pointer-down. */
+    group: { ids: string[]; base: Timeline } | null;
+  } | null>(null);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -88,18 +123,21 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
       store.selectClip(clip.id, true);
       return;
     }
-    store.selectClip(clip.id);
-    if (locked) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const offset = e.clientX - rect.left;
     const mode: DragMode = offset < EDGE_PX ? 'trim-start' : rect.right - e.clientX < EDGE_PX ? 'trim-end' : 'move';
+    // Pressing on a clip that is part of a multi-selection drags the whole selection.
+    const group = mode === 'move' && store.selectedClipIds.length > 1 && store.selectedClipIds.includes(clip.id);
+    if (!group) store.selectClip(clip.id);
+    if (locked) return;
     drag.current = {
       mode,
       originX: e.clientX,
       start: clip.start_sec,
       end: clip.start_sec + clip.duration_sec,
-      candidates: snapCandidates(store.timeline, clip.id, store.playhead),
+      candidates: snapCandidates(store.timeline, group ? store.selectedClipIds : clip.id, store.playhead),
       moved: false,
+      group: group ? { ids: [...store.selectedClipIds], base: store.timeline } : null,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -121,7 +159,8 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
       let start = snap(d.start + dt);
       const snappedEnd = snap(d.start + dt + len);
       if (start === d.start + dt && snappedEnd !== d.start + dt + len) start = snappedEnd - len;
-      store.moveClip(clip.id, start, false);
+      if (d.group) store.setTimeline(moveClips(d.group.base, d.group.ids, start - d.start), false);
+      else store.moveClip(clip.id, start, false);
     } else if (d.mode === 'trim-start') {
       store.trimClip(clip.id, 'start', snap(d.start + dt), false);
     } else {
@@ -130,6 +169,8 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
   };
 
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // A plain click (no drag) on a clip inside a multi-selection selects just that clip.
+    if (drag.current?.group && !drag.current.moved) useTimelineStore.getState().selectClip(clip.id);
     drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
@@ -154,9 +195,7 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
       <div className={`h-1 w-full ${STATUS_STRIPE[clip.status]}`} />
       {AUDIO_TRACKS.includes(track) && clip.source_path && <Waveform clip={clip} track={track} widthPx={width} />}
       <div className="relative truncate px-1.5 pt-0.5 font-medium">{label}</div>
-      {clip.transition_in !== 'none' && (
-        <div className="absolute left-0 top-1 bottom-0 w-3 bg-gradient-to-r from-white/40 to-transparent" title={clip.transition_in} />
-      )}
+      {clip.transition_in !== 'none' && <TransitionWedge transition={clip.transition_in} zoom={zoom} />}
       {clip.keyframes.map((k) => (
         <div
           key={k.time_sec}

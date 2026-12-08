@@ -1,5 +1,5 @@
-import { useRef, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { TRACK_ACCEPTS, TRACK_LABELS, formatTimecode, timelineDuration } from '../../lib/timelineOps';
+import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { TRACK_ACCEPTS, TRACK_LABELS, clipsInBox, formatTimecode, timelineDuration } from '../../lib/timelineOps';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { MAX_ZOOM, MIN_ZOOM, useTimelineStore } from '../../store/timelineStore';
 import type { MediaItem } from '../../types/api';
@@ -13,6 +13,24 @@ const HEADER_W = 176;
 const RULER_H = 24;
 const TRACK_H = 40;
 const TAIL_SEC = 10; // empty space after the last clip
+const MARQUEE_MIN_PX = 4; // a smaller drag on empty lane space is a click (deselect + move playhead)
+
+/** Box selection in lane-area pixels (x from the timeline start, y from the top of the ruler). */
+interface Marquee {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  additive: boolean;
+  active: boolean;
+}
+
+/** Tracks whose lanes a vertical pixel span [y0, y1] touches (lanes start below the ruler). */
+function tracksInSpan(y0: number, y1: number): TrackName[] {
+  const lo = Math.min(y0, y1) - RULER_H;
+  const hi = Math.max(y0, y1) - RULER_H;
+  return TRACK_NAMES.filter((_, i) => hi >= i * TRACK_H && lo < (i + 1) * TRACK_H);
+}
 
 function rulerStep(zoom: number): number {
   const steps = [0.5, 1, 2, 5, 10, 15, 30, 60];
@@ -22,9 +40,10 @@ function rulerStep(zoom: number): number {
 function Toolbar() {
   const zoom = useTimelineStore((s) => s.zoom);
   const snap = useTimelineStore((s) => s.snap);
+  const linkedRipple = useTimelineStore((s) => s.linkedRipple);
   const canUndo = useTimelineStore((s) => s.past.length > 0);
   const canRedo = useTimelineStore((s) => s.future.length > 0);
-  const { setZoom, toggleSnap, splitAtPlayhead, undo, redo, addTextClip } = useTimelineStore.getState();
+  const { setZoom, toggleSnap, toggleLinkedRipple, splitAtPlayhead, undo, redo, addTextClip } = useTimelineStore.getState();
   const exportJob = useShowrunnerStore((s) => (s.activeExportJobId ? s.jobs[s.activeExportJobId] : undefined));
   const exportTimeline = useShowrunnerStore((s) => s.exportTimeline);
   const exporting = exportJob?.status === 'running';
@@ -47,6 +66,13 @@ function Toolbar() {
       </Button>
       <ToggleButton active={snap} onClick={toggleSnap} title="Snap to clip edges & playhead (S)">
         SNAP
+      </ToggleButton>
+      <ToggleButton
+        active={linkedRipple}
+        onClick={toggleLinkedRipple}
+        title="Linked ripple: Shift+Delete on voiceover clips also removes their captions and shifts later captions"
+      >
+        LINK CC
       </ToggleButton>
       <div className="flex items-center gap-1 text-[11px] text-zinc-400">
         <Button variant="ghost" onClick={() => setZoom(zoom / 1.25)} title="Zoom out (-)">
@@ -126,6 +152,7 @@ function TrackLane({ track, width }: { track: TrackName; width: number }) {
 
   return (
     <div
+      data-lane={track}
       className={`relative border-b border-zinc-800 ${locked ? 'bg-zinc-900/80 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(255,255,255,0.03)_6px,rgba(255,255,255,0.03)_12px)]' : 'bg-zinc-900/40'}`}
       style={{ height: TRACK_H, width }}
       onDragOver={(e) => {
@@ -155,6 +182,7 @@ export function Timeline() {
   const zoom = useTimelineStore((s) => s.zoom);
   const playhead = useTimelineStore((s) => s.playhead);
   const scrubbing = useRef(false);
+  const [marquee, setMarquee] = useState<Marquee | null>(null);
 
   const duration = timelineDuration(timeline);
   const contentSec = Math.max(duration + TAIL_SEC, 30);
@@ -167,6 +195,38 @@ export function Timeline() {
     const { setPlayhead, setPlaying } = useTimelineStore.getState();
     setPlaying(false);
     setPlayhead(Math.max(0, (e.clientX - rect.left) / zoom));
+  };
+
+  // ---- box selection: drag on empty lane space; a click there deselects and moves the playhead
+  const lanePoint = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: Math.max(0, e.clientX - rect.left), y: e.clientY - rect.top };
+  };
+  const onLanesPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !(e.target as HTMLElement).dataset.lane) return; // clips handle their own presses
+    const { x, y } = lanePoint(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setMarquee({ x0: x, y0: y, x1: x, y1: y, additive: e.shiftKey, active: false });
+  };
+  const onLanesPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!marquee) return;
+    const { x, y } = lanePoint(e);
+    const active = marquee.active || Math.hypot(x - marquee.x0, y - marquee.y0) >= MARQUEE_MIN_PX;
+    setMarquee({ ...marquee, x1: x, y1: y, active });
+  };
+  const onLanesPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!marquee) return;
+    const store = useTimelineStore.getState();
+    if (marquee.active) {
+      const ids = clipsInBox(store.timeline, tracksInSpan(marquee.y0, marquee.y1), marquee.x0 / zoom, marquee.x1 / zoom);
+      store.selectClips(ids, marquee.additive);
+    } else {
+      if (!marquee.additive) store.selectClip(null);
+      store.setPlaying(false);
+      store.setPlayhead(marquee.x0 / zoom);
+    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    setMarquee(null);
   };
 
   return (
@@ -187,7 +247,14 @@ export function Timeline() {
         </div>
 
         {/* Ruler + lanes */}
-        <div className="relative" style={{ width }}>
+        <div
+          className="relative"
+          style={{ width }}
+          onPointerDown={onLanesPointerDown}
+          onPointerMove={onLanesPointerMove}
+          onPointerUp={onLanesPointerUp}
+          onPointerCancel={() => setMarquee(null)}
+        >
           <div
             className="sticky top-0 z-10 cursor-text border-b border-zinc-800 bg-zinc-950"
             style={{ height: RULER_H, width }}
@@ -208,18 +275,19 @@ export function Timeline() {
             ))}
           </div>
           {TRACK_NAMES.map((t) => (
-            <div
-              key={t}
-              onPointerDown={(e) => {
-                // Clicking empty lane space (not a clip) deselects and moves the playhead.
-                if (e.target !== e.currentTarget.firstChild) return;
-                useTimelineStore.getState().selectClip(null);
-                scrubTo(e);
-              }}
-            >
-              <TrackLane track={t} width={width} />
-            </div>
+            <TrackLane key={t} track={t} width={width} />
           ))}
+          {marquee?.active && (
+            <div
+              className="pointer-events-none absolute z-20 border border-sky-300 bg-sky-400/15"
+              style={{
+                left: Math.min(marquee.x0, marquee.x1),
+                top: Math.min(marquee.y0, marquee.y1),
+                width: Math.abs(marquee.x1 - marquee.x0),
+                height: Math.abs(marquee.y1 - marquee.y0),
+              }}
+            />
+          )}
           {/* Playhead */}
           <div className="pointer-events-none absolute top-0 bottom-0 z-10 w-px bg-rose-500" style={{ left: playhead * zoom }}>
             <div className="absolute -left-1.5 top-0 h-3 w-3 rotate-45 bg-rose-500" />

@@ -28,6 +28,8 @@ interface TimelineStore {
   zoom: number;
   snap: boolean;
   safeZones: boolean;
+  /** Ripple delete on the voiceover also removes/shifts its captions. */
+  linkedRipple: boolean;
   past: Timeline[];
   future: Timeline[];
   /** Timeline object as last saved/loaded; `timeline !== savedTimeline` means unsaved changes. */
@@ -46,9 +48,12 @@ interface TimelineStore {
   togglePlay: () => void;
   setZoom: (z: number) => void;
   toggleSnap: () => void;
+  toggleLinkedRipple: () => void;
   toggleSafeZones: () => void;
   /** Select one clip, or with `additive` toggle it in the multi-selection. */
   selectClip: (id: string | null, additive?: boolean) => void;
+  /** Replace the selection with `ids`, or with `additive` add them to it (box selection). */
+  selectClips: (ids: string[], additive?: boolean) => void;
 
   // edits (record=false lets drag gestures push one history entry via checkpoint())
   checkpoint: () => void;
@@ -108,6 +113,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     zoom: 60,
     snap: true,
     safeZones: true,
+    linkedRipple: true,
     past: [],
     future: [],
     savedTimeline: null,
@@ -175,6 +181,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     },
     setZoom: (z) => set({ zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) }),
     toggleSnap: () => set((s) => ({ snap: !s.snap })),
+    toggleLinkedRipple: () => set((s) => ({ linkedRipple: !s.linkedRipple })),
     toggleSafeZones: () => set((s) => ({ safeZones: !s.safeZones })),
     selectClip: (id, additive = false) => {
       if (!id) return set({ selectedClipId: null, selectedClipIds: [] });
@@ -186,6 +193,11 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       } else {
         set({ selectedClipIds: [...ids, id], selectedClipId: id });
       }
+    },
+
+    selectClips: (ids, additive = false) => {
+      const merged = additive ? [...new Set([...get().selectedClipIds, ...ids])] : ids;
+      set({ selectedClipIds: merged, selectedClipId: merged[merged.length - 1] ?? null });
     },
 
     checkpoint: () => {
@@ -218,9 +230,9 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       pruneSelection();
     },
     deleteSelected: (ripple = false) => {
-      const { timeline, selectedClipIds } = get();
+      const { timeline, selectedClipIds, linkedRipple } = get();
       if (selectedClipIds.length === 0) return;
-      commit(ripple ? ops.rippleDelete(timeline, selectedClipIds) : ops.deleteClips(timeline, selectedClipIds));
+      commit(ripple ? ops.rippleDelete(timeline, selectedClipIds, linkedRipple) : ops.deleteClips(timeline, selectedClipIds));
       pruneSelection();
     },
     copySelected: () => {

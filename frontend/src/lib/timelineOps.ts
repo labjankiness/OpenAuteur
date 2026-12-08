@@ -228,27 +228,81 @@ export function deleteClips(tl: Timeline, ids: readonly string[]): Timeline {
   return ids.reduce((acc, id) => deleteClip(acc, id), tl);
 }
 
+const EPS = 1e-6;
+
+/** Total duration of the `removed` clips that end at or before `time` (how far a later clip shifts left). */
+function rippleShift(removed: readonly Clip[], time: number): number {
+  return removed.filter((r) => clipEnd(r) <= time + EPS).reduce((sum, r) => sum + r.duration_sec, 0);
+}
+
 /**
  * Ripple delete: remove the clips and close each gap on its own track, so every later clip on
- * that track moves left by the removed time. Other tracks (and locked tracks) are left alone.
+ * that track moves left by the removed time. Locked tracks are left alone.
+ *
+ * With `linkCaptions`, captions follow their narration: deleting voiceover clips also deletes the
+ * caption clips inside them and shifts later captions on `overlay_text` by the same amount (titles
+ * and other text clips on that track only move for deletions on their own track).
  */
-export function rippleDelete(tl: Timeline, ids: readonly string[]): Timeline {
+export function rippleDelete(tl: Timeline, ids: readonly string[], linkCaptions = false): Timeline {
   const wanted = new Set(ids);
+  const removedVoice =
+    linkCaptions && !isLocked(tl, 'voiceover') && !isLocked(tl, 'overlay_text')
+      ? tl.tracks.voiceover.filter((c) => wanted.has(c.id))
+      : [];
+  // Captions inside deleted narration go with it; their time is already covered by the voiceover gap.
+  const linkedCaptions = new Set<string>();
+  for (const c of tl.tracks.overlay_text) {
+    const inside = removedVoice.some((v) => c.start_sec >= v.start_sec - EPS && clipEnd(c) <= clipEnd(v) + EPS);
+    if (c.type === 'caption' && inside) {
+      wanted.add(c.id);
+      linkedCaptions.add(c.id);
+    }
+  }
   let next = tl;
   for (const track of TRACK_NAMES) {
     if (isLocked(tl, track)) continue;
-    const removed = tl.tracks[track].filter((c) => wanted.has(c.id));
-    if (removed.length === 0) continue;
+    const removed = tl.tracks[track].filter((c) => wanted.has(c.id) && !linkedCaptions.has(c.id));
+    const linked = track === 'overlay_text' ? removedVoice : [];
+    if (removed.length === 0 && linked.length === 0 && !tl.tracks[track].some((c) => linkedCaptions.has(c.id))) continue;
     const kept = tl.tracks[track]
       .filter((c) => !wanted.has(c.id))
       .map((c) => {
-        // Shift by the duration of every removed clip that ends at or before this clip starts.
-        const shift = removed.filter((r) => clipEnd(r) <= c.start_sec + 1e-6).reduce((sum, r) => sum + r.duration_sec, 0);
+        const shift = rippleShift(removed, c.start_sec) + (c.type === 'caption' ? rippleShift(linked, c.start_sec) : 0);
         return shift > 0 ? { ...c, start_sec: round(Math.max(0, c.start_sec - shift)) } : c;
       });
     next = withTrack(next, track, kept);
   }
   return next;
+}
+
+/**
+ * Move several clips by the same `delta` seconds (a group drag). Clips on locked tracks stay put,
+ * and the delta is clamped so no moved clip goes before 0.
+ */
+export function moveClips(tl: Timeline, ids: readonly string[], delta: number): Timeline {
+  const movable = ids
+    .map((id) => findClip(tl, id))
+    .filter((hit): hit is NonNullable<typeof hit> => hit !== null && !isLocked(tl, hit.track));
+  if (movable.length === 0) return tl;
+  const d = Math.max(delta, -Math.min(...movable.map((h) => h.clip.start_sec)));
+  if (d === 0) return tl;
+  const byId = new Set(movable.map((h) => h.clip.id));
+  let next = tl;
+  for (const track of new Set(movable.map((h) => h.track))) {
+    next = withTrack(
+      next,
+      track,
+      next.tracks[track].map((c) => (byId.has(c.id) ? { ...c, start_sec: round(c.start_sec + d) } : c)),
+    );
+  }
+  return next;
+}
+
+/** Ids of clips on `tracks` that overlap the time span [t0, t1] (box / marquee selection). */
+export function clipsInBox(tl: Timeline, tracks: readonly TrackName[], t0: number, t1: number): string[] {
+  const lo = Math.min(t0, t1);
+  const hi = Math.max(t0, t1);
+  return tracks.flatMap((track) => tl.tracks[track].filter((c) => c.start_sec < hi && clipEnd(c) > lo).map((c) => c.id));
 }
 
 export interface ClipboardItem {
@@ -313,11 +367,12 @@ export function crossfadeHeldClips(tl: Timeline, track: TrackName, time: number)
 }
 
 // ---------------------------------------------------------------------------- snapping
-export function snapCandidates(tl: Timeline, excludeId: string | null, playhead: number): number[] {
+export function snapCandidates(tl: Timeline, exclude: string | null | readonly string[], playhead: number): number[] {
+  const skip = new Set(exclude === null ? [] : typeof exclude === 'string' ? [exclude] : exclude);
   const points = new Set<number>([0, playhead]);
   for (const track of TRACK_NAMES) {
     for (const clip of tl.tracks[track]) {
-      if (clip.id === excludeId) continue;
+      if (skip.has(clip.id)) continue;
       points.add(clip.start_sec);
       points.add(clipEnd(clip));
     }

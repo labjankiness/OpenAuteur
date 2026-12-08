@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import sharedExample from '../../../shared/timeline_schema.json';
 import type { Timeline } from '../types/timeline';
 import {
+  clipsInBox,
   copyClips,
   createEmptyTimeline,
   crossfadeHeldClips,
@@ -13,6 +14,8 @@ import {
   isTrackActive,
   makeClip,
   mergeServerTimeline,
+  moveClips,
+  snapCandidates,
   snapTime,
   splitAtTime,
   splitClip,
@@ -220,5 +223,83 @@ describe('transitions', () => {
     expect(crossfadeHeldClips(tl, 'video_main', 2.6)).toEqual([]);
     // c has no crossfade, so b is not held after it ends
     expect(crossfadeHeldClips(tl, 'video_main', 5.2)).toEqual([]);
+  });
+});
+
+function narrated(): Timeline {
+  const tl = createEmptyTimeline();
+  tl.tracks.voiceover = [
+    makeClip({ id: 'vo1', type: 'tts', start_sec: 0, duration_sec: 4 }),
+    makeClip({ id: 'vo2', type: 'tts', start_sec: 4, duration_sec: 3 }),
+    makeClip({ id: 'vo3', type: 'tts', start_sec: 7, duration_sec: 2 }),
+  ];
+  tl.tracks.overlay_text = [
+    makeClip({ id: 'cap1', type: 'caption', start_sec: 0, duration_sec: 2 }),
+    makeClip({ id: 'cap2', type: 'caption', start_sec: 4.5, duration_sec: 2 }),
+    makeClip({ id: 'cap3', type: 'caption', start_sec: 7, duration_sec: 2 }),
+    makeClip({ id: 'title', type: 'text', start_sec: 8, duration_sec: 1 }),
+  ];
+  return tl;
+}
+
+describe('linked ripple', () => {
+  it('removes captions inside deleted narration and shifts later captions only', () => {
+    const out = rippleDelete(narrated(), ['vo2'], true);
+    expect(out.tracks.voiceover.map((c) => [c.id, c.start_sec])).toEqual([
+      ['vo1', 0],
+      ['vo3', 4],
+    ]);
+    expect(out.tracks.overlay_text.map((c) => [c.id, c.start_sec])).toEqual([
+      ['cap1', 0],
+      ['cap3', 4],
+      ['title', 8], // titles are not tied to narration
+    ]);
+  });
+
+  it('gives the same result when the caption is selected along with its narration', () => {
+    const a = rippleDelete(narrated(), ['vo2'], true);
+    const b = rippleDelete(narrated(), ['vo2', 'cap2'], true);
+    expect(b.tracks.overlay_text).toEqual(a.tracks.overlay_text);
+  });
+
+  it('leaves captions alone when unlinked or when either track is locked', () => {
+    expect(rippleDelete(narrated(), ['vo2'], false).tracks.overlay_text).toHaveLength(4);
+    const locked = narrated();
+    locked.track_state.overlay_text.locked = true;
+    expect(rippleDelete(locked, ['vo2'], true).tracks.overlay_text).toBe(locked.tracks.overlay_text);
+  });
+});
+
+describe('group move', () => {
+  it('moves every clip by the same delta across tracks', () => {
+    const out = moveClips(threeClips(), ['b', 'm'], 1.5);
+    expect(findClip(out, 'b')!.clip.start_sec).toBe(3.5);
+    expect(findClip(out, 'm')!.clip.start_sec).toBe(5.5);
+    expect(findClip(out, 'a')!.clip.start_sec).toBe(0);
+  });
+
+  it('clamps so the earliest clip stops at 0 and skips locked tracks', () => {
+    const tl = threeClips();
+    tl.track_state.music.locked = true;
+    const out = moveClips(tl, ['b', 'c', 'm'], -10);
+    expect(findClip(out, 'b')!.clip.start_sec).toBe(0);
+    expect(findClip(out, 'c')!.clip.start_sec).toBe(3);
+    expect(findClip(out, 'm')!.clip.start_sec).toBe(4);
+  });
+
+  it('excludes the whole group from snap points', () => {
+    const points = snapCandidates(threeClips(), ['b', 'c'], 0);
+    expect(points).not.toContain(6); // c's end
+    expect(points).toContain(2); // a's end (also b's start, still a real edge)
+  });
+});
+
+describe('box selection', () => {
+  it('returns clips overlapping the time span on the given tracks', () => {
+    const tl = threeClips();
+    expect(clipsInBox(tl, ['video_main'], 1.5, 2.5)).toEqual(['a', 'b']);
+    expect(clipsInBox(tl, ['video_main', 'music'], 5.5, 4.5)).toEqual(['b', 'c', 'm']);
+    expect(clipsInBox(tl, ['video_main'], 4.2, 4.8)).toEqual(['b']);
+    expect(clipsInBox(tl, ['sfx'], 0, 100)).toEqual([]);
   });
 });
