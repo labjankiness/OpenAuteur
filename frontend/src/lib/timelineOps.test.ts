@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import sharedExample from '../../../shared/timeline_schema.json';
 import type { Timeline } from '../types/timeline';
 import {
+  copyClips,
   createEmptyTimeline,
+  crossfadeHeldClips,
+  pasteClips,
+  rippleDelete,
+  transitionProgress,
   extendClip,
   findClip,
   isTrackActive,
@@ -135,5 +140,85 @@ describe('timelineOps', () => {
 
   it('computes duration', () => {
     expect(timelineDuration(withClip())).toBe(6);
+  });
+});
+
+function threeClips(): Timeline {
+  const tl = createEmptyTimeline();
+  tl.tracks.video_main = [
+    makeClip({ id: 'a', type: 'media_video', start_sec: 0, duration_sec: 2 }),
+    makeClip({ id: 'b', type: 'media_video', start_sec: 2, duration_sec: 3 }),
+    makeClip({ id: 'c', type: 'media_video', start_sec: 5, duration_sec: 1 }),
+  ];
+  tl.tracks.music = [makeClip({ id: 'm', type: 'media_audio', start_sec: 4, duration_sec: 4 })];
+  return tl;
+}
+
+describe('ripple delete', () => {
+  it('closes the gap on the same track only', () => {
+    const out = rippleDelete(threeClips(), ['b']);
+    expect(out.tracks.video_main.map((c) => [c.id, c.start_sec])).toEqual([
+      ['a', 0],
+      ['c', 2],
+    ]);
+    expect(out.tracks.music[0].start_sec).toBe(4);
+  });
+
+  it('sums every removed clip before a survivor', () => {
+    const out = rippleDelete(threeClips(), ['a', 'b']);
+    expect(out.tracks.video_main.map((c) => [c.id, c.start_sec])).toEqual([['c', 0]]);
+  });
+
+  it('leaves locked tracks alone', () => {
+    const tl = threeClips();
+    tl.track_state.video_main.locked = true;
+    expect(rippleDelete(tl, ['b'])).toBe(tl);
+  });
+});
+
+describe('copy / paste', () => {
+  it('pastes at the target time keeping offsets, tracks and fresh ids', () => {
+    const tl = threeClips();
+    const items = copyClips(tl, ['c', 'm', 'b']);
+    expect(items.map((i) => i.clip.id)).toEqual(['b', 'm', 'c']);
+    const { timeline, ids } = pasteClips(tl, items, 10);
+    expect(ids).toHaveLength(3);
+    expect(ids).not.toContain('b');
+    const starts = ids.map((id) => {
+      const hit = findClip(timeline, id)!;
+      return [hit.track, hit.clip.start_sec];
+    });
+    expect(starts).toEqual([
+      ['video_main', 10],
+      ['music', 12],
+      ['video_main', 13],
+    ]);
+    expect(tl.tracks.video_main).toHaveLength(3); // input not mutated
+  });
+
+  it('skips clips aimed at locked tracks', () => {
+    const tl = threeClips();
+    tl.track_state.music.locked = true;
+    const { ids } = pasteClips(tl, copyClips(tl, ['a', 'm']), 0);
+    expect(ids).toHaveLength(1);
+  });
+});
+
+describe('transitions', () => {
+  it('reports progress over the first half second', () => {
+    const clip = makeClip({ type: 'ai_video', transition_in: 'fade_black' });
+    expect(transitionProgress(clip, 0)).toBe(0);
+    expect(transitionProgress(clip, 0.25)).toBeCloseTo(0.5);
+    expect(transitionProgress(clip, 0.5)).toBeNull();
+    expect(transitionProgress({ ...clip, transition_in: 'none' }, 0.1)).toBeNull();
+  });
+
+  it('holds the outgoing clip during a crossfade', () => {
+    const tl = threeClips();
+    tl.tracks.video_main[1] = { ...tl.tracks.video_main[1], transition_in: 'crossfade' };
+    expect(crossfadeHeldClips(tl, 'video_main', 2.2).map((c) => c.id)).toEqual(['a']);
+    expect(crossfadeHeldClips(tl, 'video_main', 2.6)).toEqual([]);
+    // c has no crossfade, so b is not held after it ends
+    expect(crossfadeHeldClips(tl, 'video_main', 5.2)).toEqual([]);
   });
 });

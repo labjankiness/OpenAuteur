@@ -33,6 +33,9 @@
 ### [2026-12-07] Prompt A3 — Transitions Preview, Clip UX & Lane B Integration
 > Read `CLAUDE.md`, `PROGRESS.md` (Lane A) and `shared/README.md`. Lane A only (`shared/`, `frontend/`, `backend/api/`). (1) Render `transition_in` in the Preview Monitor (`crossfade` blends with the previous clip on the same track, `fade_black`/`dip_white` via overlay opacity, `wipe_left` via clip-path), using the clip's first 0.5s. (2) Timeline UX: multi-select (Shift-click), copy/paste (Ctrl+C/V at playhead), ripple delete (Shift+Delete), and waveform thumbnails for audio clips with a `source_path`. (3) Once Lane B ships `core/gpu_scheduler.py` and `renderer/ffmpeg_compiler.py`, run the full stack with `mock_mode=false`, confirm `scheduler_bridge.py` picks them up (`GET /api/status`), and fix any contract mismatch in `shared/` together with both mirrors. Keep backend `pytest` and frontend `tsc`/`vitest`/`build` green, update `## Lane A` in `PROGRESS.md`, and append follow-ups here.
 
+### [2026-12-08] Prompt A4 — Group Editing, Linked Captions & Timeline Polish
+> Read `CLAUDE.md`, `PROGRESS.md` (Lane A) and `shared/README.md`. Lane A only unless noted. (1) Group drag: moving any clip of a multi-selection moves the whole selection (one undo step, snapping on the dragged clip, locked tracks excluded). (2) Marquee selection: drag on empty lane space to box-select clips. (3) Linked ripple: an option (toolbar toggle, default on) so ripple delete on `voiceover` also shifts its `caption` clips on `overlay_text` that fall after the cut. (4) Show transition length on the timeline (0.5 s wedge instead of the fixed marker) and a hover preview of the transition type. (5) Keep pure logic in `lib/timelineOps.ts` with vitest coverage; keep backend `pytest` and frontend `tsc`/`vitest`/`build` green; click-test in the browser; update `## Lane A` in `PROGRESS.md` and append follow-ups here.
+
 ---
 
 ## Claude Prompts — Lane B (Multi-GPU Scheduler, Workers & FFmpeg)

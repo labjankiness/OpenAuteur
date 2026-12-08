@@ -253,9 +253,15 @@ def build_ffmpeg_command(
             x = f"(w-text_w)/2+{_num(clip.transform.x)}"
             y = f"h*0.9-text_h+{_num(clip.transform.y)}" if clip.type == "caption" else f"(h-text_h)/2+{_num(clip.transform.y)}"
             out = f"base{layer + 1}"
+            # Titles have no frame to colour-fade or wipe: any transition_in is an alpha fade-in.
+            alpha = (
+                f"alpha='min(1,max(0,(t-{_num(clip.start_sec)})/{_num(TRANSITION_SEC)}))':"
+                if clip.transition_in != "none"
+                else ""
+            )
             filters.append(
                 f"[{base}]drawtext={font_opt}textfile={escape_filter_value(text_path.as_posix())}:expansion=none:"
-                f"fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw={max(4, size // 4)}:"
+                f"fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw={max(4, size // 4)}:{alpha}"
                 f"x='{x}':y='{y}':enable='between(t,{_num(clip.start_sec)},{_num(clip.end_sec)})'[{out}]"
             )
             base = out

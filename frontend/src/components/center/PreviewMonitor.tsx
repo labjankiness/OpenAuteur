@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { mediaUrl } from '../../lib/api';
-import { clipsAt, dbToGain, findClip, formatTimecode, isTrackActive, timelineDuration, transformAt } from '../../lib/timelineOps';
+import {
+  clipsAt,
+  crossfadeHeldClips,
+  dbToGain,
+  findClip,
+  formatTimecode,
+  isTrackActive,
+  timelineDuration,
+  transformAt,
+  transitionProgress,
+} from '../../lib/timelineOps';
 import { useTimelineStore } from '../../store/timelineStore';
 import { ASPECT_RATIOS, AUDIO_TRACKS, OUTPUT_RESOLUTION, VISUAL_TRACKS, type Clip, type TrackName, type Transform } from '../../types/timeline';
 import { Button, NumberInput, ToggleButton } from '../ui';
@@ -25,18 +35,22 @@ function useFittedStage(aspect: number) {
   return { ref, ...size };
 }
 
-/** Keep an <audio>/<video> element in sync with the playhead, play state, mute/solo and clip gain. */
-function useMediaSync(ref: RefObject<HTMLMediaElement | null>, clip: Clip, track: TrackName) {
+/**
+ * Keep an <audio>/<video> element in sync with the playhead, play state, mute/solo and clip gain.
+ * `heldAt` freezes the element on that clip-local time (a crossfade's held last frame).
+ */
+function useMediaSync(ref: RefObject<HTMLMediaElement | null>, clip: Clip, track: TrackName, heldAt?: number) {
   const playhead = useTimelineStore((s) => s.playhead);
-  const isPlaying = useTimelineStore((s) => s.isPlaying);
-  const muted = useTimelineStore((s) => !isTrackActive(s.timeline, track));
-  const local = playhead - clip.start_sec;
+  const isPlaying = useTimelineStore((s) => s.isPlaying && heldAt === undefined);
+  const muted = useTimelineStore((s) => heldAt !== undefined || !isTrackActive(s.timeline, track));
+  const local = heldAt ?? playhead - clip.start_sec;
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const desired = clip.source_in_sec + local;
-    // Only seek on drift so normal playback isn't interrupted every frame.
-    if (Math.abs(el.currentTime - desired) > 0.25) el.currentTime = desired;
+    // While playing, only seek on drift so playback isn't interrupted every frame; while paused
+    // (scrubbing, frame stepping), land on the exact frame.
+    if (Math.abs(el.currentTime - desired) > (isPlaying ? 0.25 : 0.01)) el.currentTime = desired;
     el.muted = muted;
     el.volume = Math.min(1, dbToGain(clip.volume_db));
     if (isPlaying && el.paused) void el.play().catch(() => undefined);
@@ -66,20 +80,42 @@ function AudioEngine() {
   );
 }
 
-function VisualLayer({ clip, track, pxPerUnit }: { clip: Clip; track: TrackName; pxPerUnit: number }) {
+/**
+ * One visual clip. `held` renders the clip frozen on its last frame (the outgoing side of a
+ * crossfade). `transition_in` is previewed over the first TRANSITION_SEC like the FFmpeg export:
+ * crossfade = alpha fade-in over the held clip, fade_black / dip_white = colour fade, wipe_left =
+ * reveal from the right edge.
+ */
+function VisualLayer({ clip, track, pxPerUnit, fps, held = false }: { clip: Clip; track: TrackName; pxPerUnit: number; fps: number; held?: boolean }) {
   const playhead = useTimelineStore((s) => s.playhead);
   const videoRef = useRef<HTMLVideoElement>(null);
-  useMediaSync(videoRef, clip, track);
-  const local = playhead - clip.start_sec;
+  const heldAt = held ? Math.max(0, clip.duration_sec - 1 / fps) : undefined;
+  useMediaSync(videoRef, clip, track, heldAt);
+  const local = heldAt ?? playhead - clip.start_sec;
   const t = transformAt(clip, local);
   const url = mediaUrl(clip.source_path);
   const isVideo = url && (clip.type === 'media_video' || clip.type === 'ai_video');
+  // The export scales AI clips to cover the frame (crop) and fits imported media inside it.
+  const fit = clip.type === 'ai_video' || clip.type === 'ai_image' ? 'object-cover' : 'object-contain';
 
-  const style = {
+  const progress = held ? null : transitionProgress(clip, local);
+  const style: CSSProperties = {
     transform: `translate(${t.x * pxPerUnit}px, ${t.y * pxPerUnit}px) scale(${t.scale}) rotate(${t.rotation}deg)`,
   };
+  let colourFade: string | null = null;
+  const isText = clip.type === 'text' || clip.type === 'caption';
+  if (progress !== null) {
+    // Titles have no frame of their own to colour-fade or wipe, so every transition is a fade-in.
+    if (isText || clip.transition_in === 'crossfade') style.opacity = progress;
+    else if (clip.transition_in === 'wipe_left') style.clipPath = `inset(0 0 0 ${(1 - progress) * 100}%)`;
+    else if (clip.transition_in === 'fade_black') colourFade = 'black';
+    else if (clip.transition_in === 'dip_white') colourFade = 'white';
+  }
+  const fadeOverlay = colourFade && progress !== null && (
+    <div className="absolute inset-0" style={{ background: colourFade, opacity: 1 - progress }} />
+  );
 
-  if (clip.type === 'text' || clip.type === 'caption') {
+  if (isText) {
     return (
       <div className="pointer-events-none absolute inset-0 flex items-end justify-center" style={style}>
         <span
@@ -94,9 +130,9 @@ function VisualLayer({ clip, track, pxPerUnit }: { clip: Clip; track: TrackName;
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center" style={style}>
       {isVideo ? (
-        <video ref={videoRef} src={url ?? undefined} className="h-full w-full object-contain" playsInline preload="auto" />
+        <video ref={videoRef} src={url ?? undefined} className={`h-full w-full ${fit}`} playsInline preload="auto" />
       ) : url ? (
-        <img src={url} alt="" className="h-full w-full object-contain" />
+        <img src={url} alt="" className={`h-full w-full ${fit}`} />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-zinc-800 to-zinc-900 p-4 text-center">
           <span className="text-[10px] uppercase tracking-widest text-zinc-500">
@@ -105,6 +141,7 @@ function VisualLayer({ clip, track, pxPerUnit }: { clip: Clip; track: TrackName;
           <span className="line-clamp-3 text-xs text-zinc-300">{clip.prompt || clip.id}</span>
         </div>
       )}
+      {fadeOverlay}
     </div>
   );
 }
@@ -181,9 +218,16 @@ export function PreviewMonitor() {
   const pxPerUnit = stage.width / res.width;
   const duration = timelineDuration(timeline);
 
-  // Bottom → top compositing order: video_main, b_roll, overlay_text.
-  const layers: { track: TrackName; clip: Clip }[] = (['video_main', 'b_roll', 'overlay_text'] as const).flatMap((track) =>
-    isTrackActive(timeline, track) ? clipsAt(timeline, track, playhead).map((clip) => ({ track, clip })) : [],
+  // Bottom → top compositing order: video_main, b_roll, overlay_text. Within a track, a clip held
+  // for a crossfade sits under the clip fading in over it.
+  const layers: { track: TrackName; clip: Clip; held: boolean }[] = (['video_main', 'b_roll', 'overlay_text'] as const).flatMap(
+    (track) =>
+      isTrackActive(timeline, track)
+        ? [
+            ...crossfadeHeldClips(timeline, track, playhead).map((clip) => ({ track, clip, held: true })),
+            ...clipsAt(timeline, track, playhead).map((clip) => ({ track, clip, held: false })),
+          ]
+        : [],
   );
 
   return (
@@ -210,8 +254,8 @@ export function PreviewMonitor() {
           {layers.length === 0 && (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">No clip at playhead</div>
           )}
-          {layers.map(({ track, clip }) => (
-            <VisualLayer key={clip.id} clip={clip} track={track} pxPerUnit={pxPerUnit} />
+          {layers.map(({ track, clip, held }) => (
+            <VisualLayer key={clip.id} clip={clip} track={track} pxPerUnit={pxPerUnit} fps={timeline.fps} held={held} />
           ))}
           {safeZones && <SafeZones aspect={timeline.aspect_ratio} />}
           <AudioEngine />

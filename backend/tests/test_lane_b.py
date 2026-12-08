@@ -339,6 +339,17 @@ def test_drawtext_disables_expansion(tmp_path):
     assert "expansion=none" in plan.filter_script
 
 
+def test_title_transition_is_alpha_fade(tmp_path):
+    tl = _media_timeline(tmp_path)
+    plain = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path, Path("f.ttf"))
+    assert "alpha='min(" not in plain.filter_script
+    title = tl.tracks.overlay_text[0]
+    title.transition_in = "dip_white"
+    plan = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path, Path("f.ttf"))
+    start = ffmpeg_compiler._num(title.start_sec)
+    assert f"alpha='min(1,max(0,(t-{start})/0.5))'" in plan.filter_script
+
+
 # --------------------------------------------------------------------------- mixed-vendor dual GPU
 MIXED = {"backend": "cuda", "torch_available": False, "devices": [
     {"id": "cuda:0", "name": "RTX", "vendor": "nvidia", "runtime": "cuda"},

@@ -17,7 +17,11 @@ export const MAX_ZOOM = 400;
 
 interface TimelineStore {
   timeline: Timeline;
+  /** Primary selection (last clicked): drives the Inspector and transform controls. */
   selectedClipId: string | null;
+  /** Every selected clip (Shift-click adds/removes); always contains selectedClipId when set. */
+  selectedClipIds: string[];
+  clipboard: ops.ClipboardItem[];
   playhead: number;
   isPlaying: boolean;
   /** Pixels per second. */
@@ -43,7 +47,8 @@ interface TimelineStore {
   setZoom: (z: number) => void;
   toggleSnap: () => void;
   toggleSafeZones: () => void;
-  selectClip: (id: string | null) => void;
+  /** Select one clip, or with `additive` toggle it in the multi-selection. */
+  selectClip: (id: string | null, additive?: boolean) => void;
 
   // edits (record=false lets drag gestures push one history entry via checkpoint())
   checkpoint: () => void;
@@ -56,6 +61,10 @@ interface TimelineStore {
   splitAtPlayhead: () => void;
   extendClip: (id: string, seconds: number) => void;
   deleteClip: (id: string) => void;
+  deleteSelected: (ripple?: boolean) => void;
+  copySelected: () => void;
+  cutSelected: () => void;
+  pasteAtPlayhead: () => void;
   addClip: (track: TrackName, clip: Clip) => void;
   addMediaClip: (track: TrackName, item: MediaItem, start: number) => void;
   addTextClip: () => void;
@@ -78,9 +87,22 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     );
   };
 
+  /** Drop selected ids whose clips no longer exist (after undo, delete, load...). */
+  const pruneSelection = () => {
+    const { timeline, selectedClipIds, selectedClipId } = get();
+    const ids = selectedClipIds.filter((id) => ops.findClip(timeline, id));
+    if (ids.length === selectedClipIds.length) return;
+    set({
+      selectedClipIds: ids,
+      selectedClipId: selectedClipId && ids.includes(selectedClipId) ? selectedClipId : (ids[ids.length - 1] ?? null),
+    });
+  };
+
   return {
     timeline: ops.createEmptyTimeline(),
     selectedClipId: null,
+    selectedClipIds: [],
+    clipboard: [],
     playhead: 0,
     isPlaying: false,
     zoom: 60,
@@ -99,6 +121,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
         past: [],
         future: [],
         selectedClipId: null,
+        selectedClipIds: [],
         playhead: 0,
         isPlaying: false,
         projectError: null,
@@ -129,6 +152,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
           past: [],
           future: [],
           selectedClipId: null,
+          selectedClipIds: [],
           playhead: 0,
           isPlaying: false,
           projectError: null,
@@ -152,7 +176,17 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     setZoom: (z) => set({ zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) }),
     toggleSnap: () => set((s) => ({ snap: !s.snap })),
     toggleSafeZones: () => set((s) => ({ safeZones: !s.safeZones })),
-    selectClip: (selectedClipId) => set({ selectedClipId }),
+    selectClip: (id, additive = false) => {
+      if (!id) return set({ selectedClipId: null, selectedClipIds: [] });
+      if (!additive) return set({ selectedClipId: id, selectedClipIds: [id] });
+      const ids = get().selectedClipIds;
+      if (ids.includes(id)) {
+        const rest = ids.filter((x) => x !== id);
+        set({ selectedClipIds: rest, selectedClipId: rest[rest.length - 1] ?? null });
+      } else {
+        set({ selectedClipIds: [...ids, id], selectedClipId: id });
+      }
+    },
 
     checkpoint: () => {
       const { timeline, past } = get();
@@ -160,8 +194,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     },
     setTimeline: (tl, record = true) => {
       commit(tl, record);
-      const { selectedClipId } = get();
-      if (selectedClipId && !ops.findClip(tl, selectedClipId)) set({ selectedClipId: null });
+      pruneSelection();
     },
     mergeServerTimeline: (server) => commit(ops.mergeServerTimeline(get().timeline, server), false),
     setClipStatus: (id, status) => {
@@ -181,13 +214,36 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     },
     extendClip: (id, seconds) => commit(ops.extendClip(get().timeline, id, seconds)),
     deleteClip: (id) => {
-      const next = ops.deleteClip(get().timeline, id);
+      commit(ops.deleteClip(get().timeline, id));
+      pruneSelection();
+    },
+    deleteSelected: (ripple = false) => {
+      const { timeline, selectedClipIds } = get();
+      if (selectedClipIds.length === 0) return;
+      commit(ripple ? ops.rippleDelete(timeline, selectedClipIds) : ops.deleteClips(timeline, selectedClipIds));
+      pruneSelection();
+    },
+    copySelected: () => {
+      const { timeline, selectedClipIds } = get();
+      const items = ops.copyClips(timeline, selectedClipIds);
+      if (items.length) set({ clipboard: items });
+    },
+    cutSelected: () => {
+      get().copySelected();
+      get().deleteSelected(false);
+    },
+    pasteAtPlayhead: () => {
+      const { timeline, clipboard, playhead } = get();
+      const { timeline: next, ids } = ops.pasteClips(timeline, clipboard, playhead);
+      if (ids.length === 0) return;
       commit(next);
-      if (get().selectedClipId === id && !ops.findClip(next, id)) set({ selectedClipId: null });
+      // Select the pasted clips and park the playhead after them, so repeated pastes line up.
+      const end = Math.max(...ids.map((id) => ops.clipEnd(ops.findClip(next, id)!.clip)));
+      set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1], playhead: end });
     },
     addClip: (track, clip) => {
       commit(ops.addClip(get().timeline, track, clip));
-      set({ selectedClipId: clip.id });
+      set({ selectedClipId: clip.id, selectedClipIds: [clip.id] });
     },
     addMediaClip: (track, item, start) => {
       const clip = ops.makeClip({
@@ -223,12 +279,14 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       const prev = past[past.length - 1];
       if (!prev) return;
       set({ timeline: prev, past: past.slice(0, -1), future: [timeline, ...future] });
+      pruneSelection();
     },
     redo: () => {
       const { past, future, timeline } = get();
       const next = future[0];
       if (!next) return;
       set({ timeline: next, past: [...past, timeline], future: future.slice(1) });
+      pruneSelection();
     },
   };
 });

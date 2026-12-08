@@ -10,8 +10,9 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Space play/pause · C razor split · Delete/Backspace delete clip · S snap ·
- * +/- zoom · ←/→ nudge playhead one frame (Shift = 1s) · Home/End · Ctrl/Cmd+Z undo, +Shift redo · Ctrl/Cmd+S save.
+ * Space play/pause · C razor split · Delete/Backspace delete selection (Shift = ripple delete) · S snap ·
+ * +/- zoom · ←/→ nudge playhead one frame (Shift = 1s) · Home/End · Ctrl/Cmd+Z undo, +Shift redo ·
+ * Ctrl/Cmd+C/X/V copy/cut/paste at playhead · Ctrl/Cmd+S save.
  */
 export function useKeyboardShortcuts() {
   useEffect(() => {
@@ -38,6 +39,15 @@ export function useKeyboardShortcuts() {
         s.redo();
         return;
       }
+      if (mod && (key === 'c' || key === 'x' || key === 'v')) {
+        // Leave the browser's own copy/paste alone when text is selected on the page.
+        if (key !== 'v' && window.getSelection()?.toString()) return;
+        e.preventDefault();
+        if (key === 'c') s.copySelected();
+        else if (key === 'x') s.cutSelected();
+        else s.pasteAtPlayhead();
+        return;
+      }
       if (mod) return;
 
       switch (key) {
@@ -57,9 +67,9 @@ export function useKeyboardShortcuts() {
           break;
         case 'delete':
         case 'backspace':
-          if (s.selectedClipId) {
+          if (s.selectedClipIds.length) {
             e.preventDefault();
-            s.deleteClip(s.selectedClipId);
+            s.deleteSelected(e.shiftKey);
           }
           break;
         case '=':

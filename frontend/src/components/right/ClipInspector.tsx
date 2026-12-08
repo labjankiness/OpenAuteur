@@ -48,6 +48,7 @@ function ProjectInfo() {
 export function ClipInspector() {
   const timeline = useTimelineStore((s) => s.timeline);
   const selectedId = useTimelineStore((s) => s.selectedClipId);
+  const selectionCount = useTimelineStore((s) => s.selectedClipIds.length);
   const playhead = useTimelineStore((s) => s.playhead);
   const { updateClip, extendClip, deleteClip, setPlayhead } = useTimelineStore.getState();
   const regenerateClip = useShowrunnerStore((s) => s.regenerateClip);
@@ -73,6 +74,11 @@ export function ClipInspector() {
         <div className="mb-2 text-[11px] text-zinc-400">
           <span className="font-mono text-zinc-200">{clip.id}</span> · {clip.type} · {TRACK_LABELS[track]}
           {locked && <span className="ml-1 text-amber-400">(locked)</span>}
+          {selectionCount > 1 && (
+            <div className="mt-1 text-sky-300">
+              {selectionCount} clips selected · Del deletes all · Shift+Del ripple-deletes · Ctrl+C copies
+            </div>
+          )}
         </div>
         <fieldset disabled={locked} className="contents">
           <div className="grid grid-cols-2 gap-2">

@@ -1,7 +1,9 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { mediaUrl } from '../../lib/api';
 import { snapCandidates, snapTime } from '../../lib/timelineOps';
+import { PEAKS_PER_SEC, usePeaks } from '../../lib/waveform';
 import { useTimelineStore } from '../../store/timelineStore';
-import type { Clip, TrackName } from '../../types/timeline';
+import { AUDIO_TRACKS, type Clip, type TrackName } from '../../types/timeline';
 
 const TRACK_COLORS: Record<TrackName, string> = {
   overlay_text: 'bg-fuchsia-700/80 border-fuchsia-400',
@@ -20,13 +22,59 @@ const STATUS_STRIPE: Record<Clip['status'], string> = {
   failed: 'bg-rose-400',
 };
 
+/** Canvases wider than this are drawn at reduced resolution (browser canvas size limits). */
+const MAX_CANVAS_PX = 8192;
+
+/**
+ * Waveform of the clip's source audio from `source_in_sec`. Music beds loop in the export,
+ * so their waveform repeats past the end of the file; other clips go flat after it.
+ */
+function Waveform({ clip, track, widthPx }: { clip: Clip; track: TrackName; widthPx: number }) {
+  const peaks = usePeaks(mediaUrl(clip.source_path));
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !peaks || peaks.data.length === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.min(MAX_CANVAS_PX, Math.round(widthPx * dpr)));
+    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    const loop = track === 'music';
+    const n = peaks.data.length;
+    const secPerPx = clip.duration_sec / w;
+    const mid = h / 2;
+    const norm = peaks.max > 0 ? 0.9 / peaks.max : 1;
+    for (let x = 0; x < w; x++) {
+      // Max over every bucket this pixel column covers, so zoomed-out views keep their transients.
+      let a = Math.floor((clip.source_in_sec + x * secPerPx) * PEAKS_PER_SEC);
+      const b = Math.max(a + 1, Math.floor((clip.source_in_sec + (x + 1) * secPerPx) * PEAKS_PER_SEC));
+      let peak = 0;
+      for (; a < b; a++) {
+        const i = loop ? a % n : a;
+        if (i >= n) break;
+        if (peaks.data[i] > peak) peak = peaks.data[i];
+      }
+      const bar = Math.max(dpr * 0.5, peak * norm * mid);
+      ctx.fillRect(x, mid - bar, 1, bar * 2);
+    }
+  }, [peaks, widthPx, clip.source_in_sec, clip.duration_sec, track]);
+  if (!peaks) return null;
+  return <canvas ref={ref} className="pointer-events-none absolute inset-x-0 bottom-0 top-1 h-[calc(100%-0.25rem)] w-full" />;
+}
+
 type DragMode = 'move' | 'trim-start' | 'trim-end';
 const EDGE_PX = 6;
 const SNAP_PX = 8;
 
 export function TimelineClip({ clip, track, locked }: { clip: Clip; track: TrackName; locked: boolean }) {
   const zoom = useTimelineStore((s) => s.zoom);
-  const selected = useTimelineStore((s) => s.selectedClipId === clip.id);
+  const selected = useTimelineStore((s) => s.selectedClipIds.includes(clip.id));
+  const primary = useTimelineStore((s) => s.selectedClipId === clip.id);
   const drag = useRef<{ mode: DragMode; originX: number; start: number; end: number; candidates: number[]; moved: boolean } | null>(
     null,
   );
@@ -35,6 +83,11 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
     if (e.button !== 0) return;
     e.stopPropagation();
     const store = useTimelineStore.getState();
+    if (e.shiftKey) {
+      // Shift-click toggles the clip in the multi-selection (no drag).
+      store.selectClip(clip.id, true);
+      return;
+    }
     store.selectClip(clip.id);
     if (locked) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -95,11 +148,12 @@ export function TimelineClip({ clip, track, locked }: { clip: Clip; track: Track
       onPointerCancel={onPointerUp}
       className={`group absolute top-1 bottom-1 select-none overflow-hidden rounded border text-[10px] text-white ${
         TRACK_COLORS[track]
-      } ${selected ? 'ring-2 ring-white' : ''} ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-grab active:cursor-grabbing'}`}
+      } ${selected ? (primary ? 'ring-2 ring-white' : 'ring-2 ring-sky-300/80') : ''} ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-grab active:cursor-grabbing'}`}
       style={{ left: clip.start_sec * zoom, width }}
     >
       <div className={`h-1 w-full ${STATUS_STRIPE[clip.status]}`} />
-      <div className="truncate px-1.5 pt-0.5 font-medium">{label}</div>
+      {AUDIO_TRACKS.includes(track) && clip.source_path && <Waveform clip={clip} track={track} widthPx={width} />}
+      <div className="relative truncate px-1.5 pt-0.5 font-medium">{label}</div>
       {clip.transition_in !== 'none' && (
         <div className="absolute left-0 top-1 bottom-0 w-3 bg-gradient-to-r from-white/40 to-transparent" title={clip.transition_in} />
       )}

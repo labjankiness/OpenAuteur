@@ -222,6 +222,96 @@ export function extendClip(tl: Timeline, id: string, seconds: number): Timeline 
   }));
 }
 
+// ---------------------------------------------------------------------------- multi-clip edits
+/** Delete several clips (clips on locked tracks are kept). */
+export function deleteClips(tl: Timeline, ids: readonly string[]): Timeline {
+  return ids.reduce((acc, id) => deleteClip(acc, id), tl);
+}
+
+/**
+ * Ripple delete: remove the clips and close each gap on its own track, so every later clip on
+ * that track moves left by the removed time. Other tracks (and locked tracks) are left alone.
+ */
+export function rippleDelete(tl: Timeline, ids: readonly string[]): Timeline {
+  const wanted = new Set(ids);
+  let next = tl;
+  for (const track of TRACK_NAMES) {
+    if (isLocked(tl, track)) continue;
+    const removed = tl.tracks[track].filter((c) => wanted.has(c.id));
+    if (removed.length === 0) continue;
+    const kept = tl.tracks[track]
+      .filter((c) => !wanted.has(c.id))
+      .map((c) => {
+        // Shift by the duration of every removed clip that ends at or before this clip starts.
+        const shift = removed.filter((r) => clipEnd(r) <= c.start_sec + 1e-6).reduce((sum, r) => sum + r.duration_sec, 0);
+        return shift > 0 ? { ...c, start_sec: round(Math.max(0, c.start_sec - shift)) } : c;
+      });
+    next = withTrack(next, track, kept);
+  }
+  return next;
+}
+
+export interface ClipboardItem {
+  track: TrackName;
+  clip: Clip;
+}
+
+/** Snapshot clips for the clipboard, in timeline order. */
+export function copyClips(tl: Timeline, ids: readonly string[]): ClipboardItem[] {
+  return ids
+    .map((id) => findClip(tl, id))
+    .filter((hit): hit is NonNullable<typeof hit> => hit !== null)
+    .map(({ track, clip }) => ({ track, clip: { ...clip, keyframes: [...clip.keyframes] } }))
+    .sort((a, b) => a.clip.start_sec - b.clip.start_sec);
+}
+
+/**
+ * Paste clipboard clips so the earliest one starts at `at`, keeping their relative offsets and
+ * tracks. Pasted clips get new ids; clips aimed at locked tracks are skipped.
+ */
+export function pasteClips(tl: Timeline, items: readonly ClipboardItem[], at: number): { timeline: Timeline; ids: string[] } {
+  if (items.length === 0) return { timeline: tl, ids: [] };
+  const origin = Math.min(...items.map((i) => i.clip.start_sec));
+  let next = tl;
+  const ids: string[] = [];
+  for (const { track, clip } of items) {
+    if (isLocked(next, track)) continue;
+    const copy: Clip = {
+      ...clip,
+      id: newId(clip.id.split('_')[0] || 'clip'),
+      start_sec: round(Math.max(0, at + clip.start_sec - origin)),
+    };
+    next = addClip(next, track, copy);
+    ids.push(copy.id);
+  }
+  return { timeline: next, ids };
+}
+
+// ---------------------------------------------------------------------------- transitions
+/** Length of every `transition_in`, matching the FFmpeg compiler's TRANSITION_SEC. */
+export const TRANSITION_SEC = 0.5;
+
+/** Progress 0..1 of a clip's `transition_in` at `localTime`, or null when no transition is running. */
+export function transitionProgress(clip: Clip, localTime: number): number | null {
+  if (clip.transition_in === 'none' || localTime < 0 || localTime >= TRANSITION_SEC) return null;
+  return localTime / TRANSITION_SEC;
+}
+
+/**
+ * Clips held on screen past their end because the next clip on the same track crossfades in
+ * from them (the compiler freezes the outgoing clip's last frame for TRANSITION_SEC).
+ */
+export function crossfadeHeldClips(tl: Timeline, track: TrackName, time: number): Clip[] {
+  const clips = tl.tracks[track];
+  return clips.filter((prev) => {
+    const end = clipEnd(prev);
+    if (time < end || time >= end + TRANSITION_SEC) return false;
+    return clips.some(
+      (n) => n.id !== prev.id && n.transition_in === 'crossfade' && Math.abs(n.start_sec - end) < 0.05 && time >= n.start_sec,
+    );
+  });
+}
+
 // ---------------------------------------------------------------------------- snapping
 export function snapCandidates(tl: Timeline, excludeId: string | null, playhead: number): number[] {
   const points = new Set<number>([0, playhead]);
