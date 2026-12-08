@@ -289,3 +289,61 @@ export interface ProjectSummary {
   title: string;
   updated_at: string;
 }
+
+// --------------------------------------------------------------------------- A11: chat models & MCP
+export interface ChatModelEntry {
+  /** Ollama tag */
+  id: string;
+  label: string;
+  family: string;
+  params_b: number;
+  /** Rough GPU memory need at Q4 with an 8k context */
+  vram_gb: number;
+  /** What to search for in LM Studio's model catalog */
+  lmstudio_search: string;
+  note: string;
+  fits: boolean;
+  installed: boolean;
+}
+
+export interface ChatModelGroup {
+  label: string;
+  max_vram_gb: number | null;
+  models: ChatModelEntry[];
+}
+
+export interface ChatModelsResponse {
+  gpu_vram_gb: number | null;
+  tier: { id: string; label: string; vram_gb: number | null; recommended: string; source: string };
+  recommended: string;
+  groups: ChatModelGroup[];
+  ollama: { reachable: boolean; detail: string; installed: string[] };
+  lmstudio: { reachable: boolean; url: string; detail: string; models: string[] };
+  current: { ollama: string; openai_compat: string };
+}
+
+/** One NDJSON line from POST /api/ai/ollama/pull. */
+export interface PullProgress {
+  status?: string;
+  total?: number;
+  completed?: number;
+  percent?: number | null;
+  done: boolean;
+  error?: string;
+}
+
+export interface McpConfig {
+  server_key: string;
+  api_url: string;
+  entry: { command: string; args: string[]; env: Record<string, string> };
+  mcp_json: string;
+  server_exists: boolean;
+  steps: string[];
+}
+
+export interface McpTestResult {
+  ok: boolean;
+  message: string;
+  tools: string[];
+  latency_ms?: number;
+}

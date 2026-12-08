@@ -83,6 +83,20 @@ sent to `POST /api/plan/approve` — the Human-in-the-Loop gate (CLAUDE.md rule 
   the open project's, so Pro-mode changes survive approval).
 - `scenes[]` map to `video_main` clips laid end-to-end; `narration` → `voiceover` `tts` clips (+ `overlay_text` captions when `audio.generate_captions`); `sfx[]` → `sfx` clips; `audio.music_prompt` → one `music` clip spanning the whole timeline.
 
+**Approval request extras.** `POST /api/plan/approve` also takes `save_project: bool` (default `false`, A11): when
+true the backend writes the new timeline into the plan's project before rendering starts. The editor saves its own
+copy and leaves it off; the MCP server (`backend/mcp_server.py`) sets it. `POST /api/projects` `{title,
+platform_preset, project_id?}` creates an empty project with the preset applied (409 if the id exists).
+
+## MCP server (`backend/mcp_server.py`, A11)
+
+stdio MCP server for LM Studio, Claude Desktop and other MCP clients; it only calls the backend's HTTP API
+(`--api`, default `http://127.0.0.1:8000`). Tools: `list_projects`, `open_project`, `create_project`,
+`draft_plan`, `show_draft`, `edit_draft`, `approve_plan`, `render_status`, `regenerate_clip`, `export_video`.
+Drafts live in the server process; `approve_plan` needs `plan_id` and the `draft_version` the user saw, so the
+gate above still holds. `GET /api/mcp/config` returns the `mcp.json` entry (`{"mcpServers": {"openauteur":
+{command, args, env}}}`) and `POST /api/mcp/test` starts the server and lists its tools.
+
 ## Progress Event (`progress_event_schema.json`)
 
 Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).

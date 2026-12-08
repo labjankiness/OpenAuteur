@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from models.timeline import SCHEMA_VERSION, Timeline
+from models.presets import apply_preset
+from models.timeline import SCHEMA_VERSION, PlatformPreset, Timeline
 
 from .paths import MEDIA_ROOT, project_dir
 from .scheduler_bridge import normalize_timeline_paths
@@ -48,6 +50,29 @@ def list_projects() -> list[dict[str, Any]]:
             }
         )
     return sorted(projects, key=lambda p: p["updated_at"], reverse=True)
+
+
+class CreateProjectRequest(BaseModel):
+    title: str = Field(default="Untitled OpenAuteur Production", min_length=1, max_length=200)
+    platform_preset: PlatformPreset = "youtube"
+    # Optional id; by default one is made from the title
+    project_id: str | None = None
+
+
+def _id_from_title(title: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_").lower()[:40] or "project"
+    return f"{slug}_{uuid.uuid4().hex[:6]}"
+
+
+@router.post("")
+def create_project(req: CreateProjectRequest) -> dict[str, Any]:
+    """New empty project with a platform preset applied (used by the MCP server, Prompt A11)."""
+    project_id = _check_id(req.project_id) if req.project_id else _id_from_title(req.title)
+    if (MEDIA_ROOT / project_id / TIMELINE_FILE).is_file():
+        raise HTTPException(status_code=409, detail=f"Project {project_id!r} already exists")
+    timeline = apply_preset(Timeline(project_id=project_id, title=req.title), req.platform_preset)
+    save_project(project_id, timeline)
+    return {"project_id": project_id, "timeline": timeline.model_dump(mode="json")}
 
 
 @router.get("/{project_id}")

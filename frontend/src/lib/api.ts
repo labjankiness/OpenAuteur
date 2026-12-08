@@ -3,17 +3,22 @@ import type {
   AiTestResult,
   AppSettings,
   ApproveResponse,
+  ChatModelsResponse,
   EngineStatus,
   GeneratePlanRequest,
   GeneratePlanResponse,
   HardwareInfo,
   JobStarted,
   JobSummary,
+  McpConfig,
+  McpTestResult,
   MediaItem,
   OllamaModelsResponse,
   ProjectSummary,
   ProgressEvent,
+  PullProgress,
 } from '../types/api';
+import { splitNdjson } from './chatModels';
 import type { ProductionPlan } from '../types/plan';
 import type { CaptionStyle, ExportSettings, Timeline } from '../types/timeline';
 
@@ -73,6 +78,44 @@ export const api = {
     post<AiTestResult>(`/api/ai/providers/${encodeURIComponent(id)}/test`, { settings: settings ?? null }),
   ollamaModels: (url?: string) =>
     request<OllamaModelsResponse>(`/api/ai/ollama/models${url ? `?url=${encodeURIComponent(url)}` : ''}`),
+  /** A11: chat models grouped by VRAM need, the GPU tier's recommendation, Ollama + LM Studio lists. */
+  chatModels: () => request<ChatModelsResponse>('/api/ai/chat-models'),
+  /** A11: pull an Ollama model (only after the user clicked Pull); calls onProgress per NDJSON line. */
+  pullOllamaModel: async (model: string, onProgress: (p: PullProgress) => void, signal?: AbortSignal): Promise<PullProgress> => {
+    const res = await fetch(`${API_BASE}/api/ai/ollama/pull`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      let detail = res.statusText;
+      try {
+        detail = ((await res.json()) as { detail?: string }).detail ?? detail;
+      } catch {
+        /* non-JSON */
+      }
+      throw new ApiError(res.status, detail);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let last: PullProgress = { done: false, error: 'The download stopped without finishing.' };
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const parsed = splitNdjson(done ? `${buffer}\n` : buffer);
+      buffer = parsed.rest;
+      for (const line of parsed.lines) {
+        last = line;
+        onProgress(line);
+      }
+      if (done) break;
+    }
+    return last;
+  },
+  mcpConfig: () => request<McpConfig>('/api/mcp/config'),
+  mcpTest: () => post<McpTestResult>('/api/mcp/test', {}),
   polishPrompt: (prompt: string, context?: string) =>
     post<{ prompt: string; source: string; model: string | null }>('/api/prompt/polish', { prompt, context }),
   generatePlan: (req: GeneratePlanRequest) => post<GeneratePlanResponse>('/api/plan/generate', req),
