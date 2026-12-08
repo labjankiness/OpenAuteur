@@ -5,6 +5,7 @@ import { useIsPro, useUiStore } from '../../store/uiStore';
 import type { Scene } from '../../types/plan';
 import { useMockMode } from '../ModeBar';
 import { Button, Field, NumberInput, inputClass } from '../ui';
+import { PolishButton, SOURCE_LABEL } from './PolishButton';
 
 /** Comma-separated sound effects, committed on blur so typing a trailing comma works. */
 function SfxInput({ scene }: { scene: Scene }) {
@@ -106,7 +107,7 @@ export function PlanApprovalCard() {
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">{pro ? 'Production Plan' : 'Your video plan'}</span>
         <span className={`rounded px-1.5 py-0.5 text-[10px] ${plan.source === 'mock' ? 'bg-amber-800' : 'bg-emerald-800'}`}>
-          {plan.source === 'mock' ? 'template' : 'ollama'} · {preset !== 'custom' ? `${PRESET_LABELS[preset]} · ` : ''}
+          {SOURCE_LABEL[plan.source] ?? plan.source} · {preset !== 'custom' ? `${PRESET_LABELS[preset]} · ` : ''}
           {total.toFixed(1)}s
         </span>
       </div>
@@ -133,7 +134,14 @@ export function PlanApprovalCard() {
           return (
             <div key={scene.id} className="rounded border border-zinc-800 bg-zinc-950/60 p-2">
               <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400">
-                <span className="font-semibold text-zinc-200">Scene {scene.order}</span>
+                <span className="font-semibold text-zinc-200">
+                  Scene {scene.order}{' '}
+                  <PolishButton
+                    value={scene.visual_prompt}
+                    context={plan.concept}
+                    onPolished={(p) => updateScene(scene.id, { visual_prompt: p })}
+                  />
+                </span>
                 <div className="flex items-center gap-2">
                   {open ? (
                     <>

@@ -21,5 +21,13 @@
   "video_resolution": null,
   "video_fast_lora": null,
   "thumbnail_source": "frame",
-  "single_lane_audio": "after_visual"
+  "single_lane_audio": "after_visual",
+  "llm_provider": "ollama",
+  "llm_polish_provider": null,
+  "llm_fallbacks": [
+    "ollama"
+  ],
+  "llm_models": {},
+  "openai_compat_url": "http://127.0.0.1:1234/v1",
+  "llm_timeout_sec": 120
 }

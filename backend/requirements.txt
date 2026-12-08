@@ -4,6 +4,7 @@ uvicorn[standard]>=0.30
 pydantic>=2.7
 httpx>=0.27
 python-multipart>=0.0.9
+keyring>=25  # Showrunner API keys in the OS keychain (Settings → AI Providers)
 
 # Dev / tests
 pytest>=8

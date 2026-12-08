@@ -5,6 +5,7 @@ import type { AppSettings } from '../types/api';
 import type { GpuMode } from '../types/timeline';
 import { Button, Field, Section, inputClass } from './ui';
 import { WorkerHealth } from './WorkerHealth';
+import { AiProvidersSection } from './AiProvidersSection';
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
@@ -179,15 +180,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
               </Field>
             </Section>
 
+            {/* Ollama URL/model live in the AI Providers section with the other Showrunner LLMs. */}
+            <AiProvidersSection draft={draft} set={set} />
+
             <Section title="Local Services">
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Ollama URL">
-                  <input className={inputClass} value={draft.ollama_url} onChange={(e) => set({ ollama_url: e.target.value })} />
-                </Field>
-                <Field label="Ollama model">
-                  <input className={inputClass} value={draft.ollama_model} onChange={(e) => set({ ollama_model: e.target.value })} />
-                </Field>
-              </div>
               <Field label="ComfyUI URL">
                 <input className={inputClass} value={draft.comfyui_url} onChange={(e) => set({ comfyui_url: e.target.value })} />
               </Field>

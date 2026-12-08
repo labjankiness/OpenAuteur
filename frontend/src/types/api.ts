@@ -70,6 +70,77 @@ export interface AppSettings {
   thumbnail_source?: 'frame' | 'flux';
   /** Without a usable second GPU: run audio after (default) or before the video. */
   single_lane_audio?: 'after_visual' | 'before_visual';
+  /** Showrunner LLM provider for plan drafting (see AiProviderInfo.id). */
+  llm_provider: string;
+  /** Provider for prompt polishing; null = same as llm_provider. */
+  llm_polish_provider: string | null;
+  /** Tried in order when the chosen provider fails; the template plan comes last. */
+  llm_fallbacks: string[];
+  /** Model per provider id (Ollama uses ollama_model); missing = provider default. */
+  llm_models: Record<string, string>;
+  /** Base URL of a local OpenAI-compatible server (LM Studio, llama-server, vLLM). */
+  openai_compat_url: string;
+  llm_timeout_sec: number;
+}
+
+export type AiProviderKind = 'local' | 'cloud' | 'cli';
+export type AiProviderState =
+  | 'configured'
+  | 'ready'
+  | 'needs_key'
+  | 'needs_setup'
+  | 'not_installed'
+  | 'not_signed_in'
+  | 'not_offered'
+  | 'error';
+
+export interface AiProviderInfo {
+  id: string;
+  label: string;
+  kind: AiProviderKind;
+  needs_key: boolean;
+  key_url: string | null;
+  default_model: string;
+  models: { id: string; label: string; note: string }[];
+  description: string;
+  model: string;
+  status: { state: AiProviderState; detail: string; path?: string };
+  /** Never the key itself: only whether one is saved and its last 4 characters. */
+  key: { set: boolean; last4: string | null } | null;
+  cli?: {
+    binary: string;
+    app_name: string;
+    install_url: string;
+    install_command: string;
+    sign_in_command: string;
+    subscription_allowed: boolean;
+    terms_note: string;
+    terms_url: string;
+    api_key_provider: string;
+  };
+}
+
+export interface AiProvidersResponse {
+  providers: AiProviderInfo[];
+  keychain: { available: boolean; detail: string | null };
+  large_open_models: { name: string; params: string; via: string }[];
+  plan_provider: string;
+  polish_provider: string | null;
+  fallbacks: string[];
+}
+
+export interface AiTestResult {
+  ok: boolean;
+  message: string;
+  latency_ms: number;
+  models: string[];
+}
+
+export interface OllamaModelsResponse {
+  reachable: boolean;
+  detail: string;
+  models: { name: string; size_gb: number | null; parameter_size: string | null; family: string | null }[];
+  suggested: { id: string; label: string; note: string }[];
 }
 
 export interface ComputeDevice {
@@ -180,6 +251,8 @@ export interface GeneratePlanResponse {
   source: PlanSource;
   model: string | null;
   warning: string | null;
+  /** Providers tried before the one that answered, with why each failed. */
+  attempts?: { provider: string; error: string }[];
 }
 
 export interface JobStarted {
