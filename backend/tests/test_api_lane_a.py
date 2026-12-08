@@ -242,3 +242,33 @@ def test_scene_sfx_are_laid_out_one_after_another():
     })
     sfx = plan_to_timeline(plan).tracks.sfx
     assert [(c.start_sec, c.duration_sec) for c in sfx] == [(0.0, 2.0), (2.0, 2.0)]
+
+
+def test_finished_render_is_saved_to_the_project(client):
+    plan = client.post("/api/plan/generate", json={"concept": "Saved render", "scene_count": 1,
+                                                   "project_id": "proj_saved"}).json()["plan"]
+    started = client.post("/api/plan/approve", json={"plan": plan}).json()
+    # Meanwhile the user saves an edit (renames the project) without the job's results.
+    edited = dict(started["timeline"], title="My edit")
+    assert client.put("/api/projects/proj_saved", json=edited).status_code == 200
+    with client.websocket_connect(started["ws_url"]) as ws:
+        assert _drain(ws)[-1]["status"] == "completed"
+    saved = client.get("/api/projects/proj_saved").json()
+    assert saved["title"] == "My edit"  # the user's edit survives
+    assert all(c["status"] == "ready" for c in saved["tracks"]["video_main"])  # and so do the results
+
+
+def test_merge_generated_keeps_edits_and_takes_media():
+    from api.projects import merge_generated
+    from models.timeline import Clip
+
+    local = Timeline(project_id="p")
+    local.tracks.video_main = [Clip(id="v", type="ai_video", start_sec=2, duration_sec=4, prompt="x")]
+    local.tracks.overlay_text = [Clip(id="old_cap", type="caption", start_sec=0, duration_sec=1, text="a")]
+    server = Timeline(project_id="p")
+    server.tracks.video_main = [Clip(id="v", type="ai_video", start_sec=0, duration_sec=4, prompt="x",
+                                     status="ready", source_path="p/generated/v.mp4")]
+    merged = merge_generated(local, server)
+    v = merged.tracks.video_main[0]
+    assert (v.start_sec, v.status, v.source_path) == (2, "ready", "p/generated/v.mp4")
+    assert merged.tracks.overlay_text == []  # captions follow the job

@@ -75,3 +75,50 @@ def save_project(project_id: str, timeline: Timeline) -> dict[str, Any]:
     tmp.write_text(json.dumps(timeline.model_dump(mode="json"), indent=2), encoding="utf-8")
     tmp.replace(target)
     return {"project_id": project_id, "saved": True}
+
+
+def merge_generated(local: Timeline, server: Timeline) -> Timeline:
+    """Apply a job's results to a timeline the user may have edited meanwhile.
+
+    Same rules as the editor's ``mergeServerTimeline``: generated media, status and narration length
+    come from the job; positions and other edits stay; captions follow the job (it retimes them).
+    """
+    merged = local.model_copy(deep=True)
+    for name, server_clips in server.tracks.by_name():
+        by_id = {c.id: c for c in server_clips}
+        local_clips = getattr(merged.tracks, name)
+        kept = []
+        for clip in local_clips:
+            s = by_id.get(clip.id)
+            if s is None:
+                if clip.type != "caption":
+                    kept.append(clip)
+                continue
+            clip.status = s.status
+            if s.source_path:
+                clip.source_path, clip.source_in_sec = s.source_path, s.source_in_sec
+            if clip.type in ("tts", "caption"):
+                clip.duration_sec = s.duration_sec
+            if clip.type == "caption":
+                clip.start_sec, clip.text = s.start_sec, s.text
+            kept.append(clip)
+        ids = {c.id for c in local_clips}
+        kept += [c for c in server_clips if c.id not in ids]
+        setattr(merged.tracks, name, sorted(kept, key=lambda c: c.start_sec))
+    merged.thumbnail = server.thumbnail
+    merged.gpu_config = server.gpu_config
+    return merged
+
+
+def save_generated(result: Timeline) -> None:
+    """Persist a finished render/regenerate into its project, so it survives a reload or closed tab."""
+    _check_id(result.project_id)
+    target = MEDIA_ROOT / result.project_id / TIMELINE_FILE
+    timeline = result
+    if target.is_file():
+        try:
+            timeline = merge_generated(Timeline.model_validate(json.loads(target.read_text(encoding="utf-8"))), result)
+        except (OSError, json.JSONDecodeError, ValidationError):
+            timeline = result
+    save_project(result.project_id, timeline)
+

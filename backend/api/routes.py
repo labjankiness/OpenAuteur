@@ -33,6 +33,17 @@ def _job_started(job_id: str, kind: str) -> dict[str, Any]:
     return {"job_id": job_id, "kind": kind, "ws_url": f"/ws/progress?job_id={job_id}"}
 
 
+def _saved(result: dict[str, Any]) -> dict[str, Any]:
+    """Write a finished job's timeline into its project file (merged with any edits saved meanwhile)."""
+    from .projects import save_generated
+
+    try:
+        save_generated(Timeline.model_validate(result["timeline"]))
+    except Exception as exc:  # noqa: BLE001 - the job result still reaches the editor over the WebSocket
+        log.warning("Could not save the job result to its project: %s", exc)
+    return result
+
+
 # --------------------------------------------------------------------------- approval gate
 class ApproveRequest(BaseModel):
     plan: ProductionPlan
@@ -46,7 +57,7 @@ async def approve_plan(req: ApproveRequest) -> dict[str, Any]:
     timeline = plan_to_timeline(plan, settings)
 
     async def body(emit):  # type: ignore[no-untyped-def]
-        return await scheduler_bridge.run_generation(timeline, settings, emit)
+        return _saved(await scheduler_bridge.run_generation(timeline, settings, emit))
 
     job = jobs.start("render", body)
     return {**_job_started(job.job_id, "render"), "plan": plan.model_dump(mode="json"),
@@ -72,7 +83,7 @@ async def regenerate_clip(clip_id: str, req: RegenerateRequest) -> dict[str, Any
     clip.status = "queued"
 
     async def body(emit):  # type: ignore[no-untyped-def]
-        return await scheduler_bridge.run_generation(timeline, settings, emit, clip_ids=[clip_id])
+        return _saved(await scheduler_bridge.run_generation(timeline, settings, emit, clip_ids=[clip_id]))
 
     job = jobs.start("regenerate", body)
     return _job_started(job.job_id, "regenerate")
