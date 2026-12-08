@@ -4,6 +4,7 @@ import { useShowrunnerStore } from '../store/showrunnerStore';
 import type { AppSettings } from '../types/api';
 import type { GpuMode } from '../types/timeline';
 import { Button, Field, Section, inputClass } from './ui';
+import { WorkerHealth } from './WorkerHealth';
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
@@ -121,6 +122,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           </Section>
         )}
 
+        <WorkerHealth />
+
         {draft && (
           <>
             <Section title="GPU Lane Assignment">
@@ -215,6 +218,24 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   onChange={(e) => set({ audiocraft_python: e.target.value.trim() || null })}
                 />
               </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="MusicGen model">
+                  <input
+                    className={inputClass}
+                    placeholder="facebook/musicgen-small"
+                    value={draft.musicgen_model ?? ''}
+                    onChange={(e) => set({ musicgen_model: e.target.value.trim() || null })}
+                  />
+                </Field>
+                <Field label="AudioGen (SFX) model">
+                  <input
+                    className={inputClass}
+                    placeholder="facebook/audiogen-medium (~6 GB)"
+                    value={draft.audiogen_model ?? ''}
+                    onChange={(e) => set({ audiogen_model: e.target.value.trim() || null })}
+                  />
+                </Field>
+              </div>
             </Section>
           </>
         )}

@@ -12,5 +12,7 @@
   "comfy_image_workflow": null,
   "caption_font_path": null,
   "cloud_provider": null,
-  "audiocraft_python": null
+  "audiocraft_python": null,
+  "musicgen_model": null,
+  "audiogen_model": null
 }

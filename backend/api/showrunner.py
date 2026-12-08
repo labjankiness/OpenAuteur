@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationError
 from models.plan import ProductionPlan
 from models.timeline import AspectRatio
 
+from . import scheduler_bridge
 from .settings_store import load_settings
 
 log = logging.getLogger(__name__)
@@ -184,8 +185,22 @@ async def call_ollama(req: GeneratePlanRequest, base_url: str, model: str, timeo
     return json.loads(content)
 
 
+def _prewarm(plan: ProductionPlan, settings: Any) -> None:
+    """Start loading the plan's audio models while the user reviews it (models only, no rendering)."""
+    try:
+        scheduler_bridge.prewarm_audio(plan, settings)
+    except Exception as exc:  # noqa: BLE001 - a pre-warm problem must never fail plan generation
+        log.warning("Audio pre-warm not started: %s", exc)
+
+
 @router.post("/generate", response_model=GeneratePlanResponse)
 async def generate_plan(req: GeneratePlanRequest) -> GeneratePlanResponse:
+    response = await _generate(req)
+    _prewarm(response.plan, load_settings())
+    return response
+
+
+async def _generate(req: GeneratePlanRequest) -> GeneratePlanResponse:
     settings = load_settings()
     try:
         raw = await call_ollama(req, settings.ollama_url, settings.ollama_model)

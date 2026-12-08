@@ -689,3 +689,205 @@ def test_transition_length_is_per_clip_and_capped(tmp_path):
     v2.duration_sec = 2.0  # capped at the clip length
     g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
     assert "a='if(gte(X,W*(1-T/2)),alpha(X,Y),0)':enable='lt(t,2)'" in g
+
+
+# --------------------------------------------------------------------------- B5: pre-warm, SFX model, worker health
+def test_audio_worker_preload_status_and_snapshot(audio_proc):
+    import threading
+    import time
+
+    # Unknown kinds and missing packages are reported per model, and the worker keeps running.
+    result = audio_proc.request("preload", {"device": "cpu", "items": [{"kind": "bogus"}]})
+    assert result == {"loaded": [], "errors": {"bogus": result["errors"]["bogus"]}}
+    assert "Unknown preload kind" in result["errors"]["bogus"]
+    status = audio_proc.request("status", {})
+    assert status["loaded"] == [] and status["pid"] == audio_proc.worker_pid
+
+    snap = audio_proc.snapshot()
+    assert snap["running"] and snap["busy"] is None and snap["loaded_models"] == []
+    assert snap["idle_shutdown_in_sec"] is not None and snap["idle_shutdown_in_sec"] > 0
+
+    # While a request runs, the snapshot answers immediately and names the op.
+    t = threading.Thread(target=audio_proc.request, args=("sleep", {"seconds": 1.5}))
+    t.start()
+    time.sleep(0.5)
+    t0 = time.monotonic()
+    busy = audio_proc.snapshot()
+    assert time.monotonic() - t0 < 0.1 and busy["busy"] == "sleep" and busy["idle_shutdown_in_sec"] is None
+    t.join()
+    assert audio_proc.snapshot()["busy"] is None
+    audio_proc.stop()
+    assert audio_proc.snapshot() | {"last_used_at": None} == {
+        "label": "test", "python": audio_proc.python, "running": False, "pid": None, "worker_pid": None, "busy": None,
+        "loaded_models": [], "started_at": None, "last_used_at": None, "idle_shutdown_in_sec": None,
+    }
+
+
+def test_preload_uses_the_generate_cache_keys(monkeypatch):
+    loads = []
+    monkeypatch.setattr(audio_worker, "_audiocraft_model", lambda kind, name, device: loads.append((kind, name, device)))
+    assert audio_worker.preload("sfx", "cuda:0") == f"{audio_worker.AUDIOGEN_MODEL}@cuda:0"
+    assert audio_worker.preload("music", "cpu", model="my/musicgen") == "my/musicgen@cpu"
+    assert loads == [("sfx", audio_worker.AUDIOGEN_MODEL, "cuda:0"), ("music", "my/musicgen", "cpu")]
+    with pytest.raises(ValueError, match="Unknown preload kind"):
+        audio_worker.preload("video", "cpu")
+
+
+def test_sfx_model_setting_reaches_the_worker(tmp_path, monkeypatch):
+    from models.settings import AppSettings
+    from workers import audio_client
+    from workers.base import GeneratedMedia
+
+    calls = []
+
+    async def fake_sfx(prompt, duration, out, device, python=None, model=None):
+        calls.append((prompt, device, python, model))
+        return GeneratedMedia(out.with_suffix(".wav"), duration)
+
+    monkeypatch.setattr(audio_client, "generate_sfx", fake_sfx)
+    monkeypatch.setattr(gpu_scheduler, "resolve_ffprobe", lambda *_: binaries.ResolvedBinary())
+    settings = AppSettings(audiocraft_python="X:/ac/python.exe", audiogen_model="my/audiogen")
+    workers = gpu_scheduler.LocalWorkers(settings)
+    clip = Clip(id="s1", type="sfx", start_sec=0, duration_sec=2, prompt="door slam")
+    ctx = TaskContext(make_timeline(), "cuda:0", tmp_path, {})
+    asyncio.run(workers.audio(clip, ctx))
+    assert calls == [("door slam", "cuda:0", "X:/ac/python.exe", "my/audiogen")]
+
+
+def test_audio_prewarm_groups_follow_the_timeline():
+    from models.settings import AppSettings
+
+    tl = make_timeline()
+    tl.tracks.voiceover.append(Clip(id="vo2", type="tts", start_sec=4, duration_sec=4, text="Again.", prompt="bf_emma"))
+    tl.tracks.sfx = [Clip(id="s1", type="sfx", start_sec=0, duration_sec=2, prompt="boom"),
+                     Clip(id="s2", type="sfx", start_sec=2, duration_sec=2, prompt="crash")]
+    settings = AppSettings(audiocraft_python="X:/ac/python.exe", audiogen_model="my/audiogen")
+    groups = gpu_scheduler.audio_prewarm_groups(tl, settings)
+    assert groups == {
+        None: [{"kind": "speech", "voice": "af_heart"}, {"kind": "speech", "voice": "bf_emma"}, {"kind": "transcribe"}],
+        "X:/ac/python.exe": [{"kind": "music", "model": None}, {"kind": "sfx", "model": "my/audiogen"}],
+    }
+    # Ready clips need nothing; without audiocraft_python music/SFX load in the backend's own worker.
+    for _, clips in tl.tracks.by_name():
+        for c in clips:
+            if c.type in {"tts", "sfx"}:
+                c.status = "ready"
+    assert gpu_scheduler.audio_prewarm_groups(tl, AppSettings()) == {None: [{"kind": "music", "model": None}]}
+
+
+def test_prewarm_runs_groups_concurrently_and_records_errors(monkeypatch):
+    from workers import audio_client
+    from workers.base import WorkerUnavailable
+
+    seen = []
+
+    async def fake_preload(items, device, python=None):
+        seen.append((python, device))
+        if python:
+            raise WorkerUnavailable("Audio worker Python not found")
+        await asyncio.sleep(0.05)
+        return {"loaded": [f"kokoro:{items[0]['voice']}@{device}"], "errors": {}}
+
+    monkeypatch.setattr(audio_client, "preload", fake_preload)
+
+    async def main():
+        task = audio_client.start_prewarm({None: [{"kind": "speech", "voice": "af_heart"}],
+                                           "X:/ac/python.exe": [{"kind": "sfx"}]}, "cuda:0")
+        assert task is not None
+        assert audio_client.start_prewarm({None: [{"kind": "transcribe"}]}, "cuda:0") is None  # one at a time
+        assert audio_client.status()["prewarm"]["state"] == "running"
+        return await task
+
+    result = asyncio.run(main())
+    assert sorted(seen, key=str) == sorted([(None, "cuda:0"), ("X:/ac/python.exe", "cuda:0")], key=str)
+    assert result["state"] == "done" and result["loaded"] == ["kokoro:af_heart@cuda:0"]
+    assert "not found" in result["errors"]["sfx"] and result["requested"] == ["speech", "sfx"]
+    assert audio_client.start_prewarm({None: []}, "cpu") is None  # nothing to load
+
+
+def _plan_with_audio():
+    from models.plan import ProductionPlan
+
+    return ProductionPlan.model_validate({
+        "plan_id": "plan_t", "project_id": "proj_prewarm", "title": "t", "concept": "c",
+        "scenes": [{"id": "scene_01", "order": 1, "duration_sec": 4, "visual_prompt": "city", "camera": "static",
+                    "narration": "Hello city.", "sfx": ["car horn"]}],
+        "audio": {"voice": "af_heart", "music_prompt": "ambient", "generate_captions": True},
+        "thumbnail": {"prompt": "poster"},
+    })
+
+
+def test_prewarm_audio_is_skipped_in_mock_mode_and_never_starts_a_job(monkeypatch):
+    from api import scheduler_bridge
+    from api.jobs import jobs
+    from models.settings import AppSettings
+    from workers import audio_client
+
+    started = []
+    monkeypatch.setattr(audio_client, "start_prewarm", lambda groups, device: started.append((groups, device)) or object())
+    from api.hardware import ComputeInfo
+
+    rig = ComputeInfo(backend="cuda", torch_available=True, source="gpu_scheduler", devices=[
+        {"id": "cuda:0", "name": "RTX", "memory_gb": 16, "vendor": "nvidia", "runtime": "cuda"},
+        {"id": "dml:1", "name": "RX 580", "memory_gb": 8, "vendor": "amd", "runtime": "none"}])
+    monkeypatch.setattr(scheduler_bridge, "detect_compute", lambda: rig)
+    plan = _plan_with_audio()
+    assert scheduler_bridge.prewarm_audio(plan, AppSettings(mock_mode=True)) == {"started": False, "reason": "mock_mode"}
+    assert started == []
+
+    before = len(jobs.jobs)
+    info = scheduler_bridge.prewarm_audio(plan, AppSettings(mock_mode=False, secondary_audio_llm_device="dml:1"))
+    assert info == {"started": True, "device": "dml:1", "models": ["speech", "transcribe", "music", "sfx"]}
+    assert started[0][1] == "dml:1" and len(jobs.jobs) == before  # models only: no render job
+
+
+def test_generate_plan_triggers_prewarm(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import showrunner
+    from main import app
+
+    calls = []
+    monkeypatch.setattr(showrunner.scheduler_bridge, "prewarm_audio", lambda plan, settings: calls.append(plan.plan_id))
+    with TestClient(app) as c:
+        settings = c.get("/api/settings").json()
+        settings["ollama_url"] = "http://127.0.0.1:9"
+        c.put("/api/settings", json=settings)
+        res = c.post("/api/plan/generate", json={"concept": "a rainy city"})
+    assert res.status_code == 200 and calls == [res.json()["plan"]["plan_id"]]
+
+
+def test_status_reports_workers_comfyui_and_audiocraft_warning(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import scheduler_bridge
+    from main import app
+
+    monkeypatch.setattr(scheduler_bridge.importlib.util, "find_spec", lambda name: None)
+    with TestClient(app) as c:
+        settings = c.get("/api/settings").json()
+        settings.update({"comfyui_url": "http://127.0.0.1:9", "audiocraft_python": None})
+        c.put("/api/settings", json=settings)
+        tl = make_timeline(project_id="proj_status")
+        assert c.put("/api/projects/proj_status", json=tl.model_dump(mode="json")).status_code == 200
+
+        status = c.get("/api/status", params={"project_id": "proj_status"}).json()
+        assert status["scheduler_available"] and status["comfyui"] == {
+            "url": "http://127.0.0.1:9", "reachable": False, "error": status["comfyui"]["error"]}
+        assert status["audio"]["idle_timeout_sec"] > 0 and isinstance(status["audio"]["workers"], list)
+        assert "prewarm" in status["audio"]
+        assert len(status["warnings"]) == 1 and "music clips" in status["warnings"][0]
+
+        assert c.get("/api/status").json()["warnings"] == []  # no project: nothing to check
+        settings["audiocraft_python"] = "Z:/nope/python.exe"
+        c.put("/api/settings", json=settings)
+        warnings = c.get("/api/status", params={"project_id": "proj_status"}).json()["warnings"]
+        assert len(warnings) == 1 and "missing file" in warnings[0]
+
+
+def test_llm_written_voice_falls_back_to_a_kokoro_voice():
+    # Ollama plans have used free text ("calm narrator") as the voice; Kokoro read "c" as a language code.
+    assert audio_worker.kokoro_voice("calm narrator") == "af_heart"
+    assert audio_worker.kokoro_voice(None) == "af_heart"
+    assert audio_worker.kokoro_voice(" BM_George ") == "bm_george"
+    assert audio_worker.kokoro_voice("zf_xiaobei") == "zf_xiaobei"

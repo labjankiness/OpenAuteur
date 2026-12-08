@@ -33,3 +33,6 @@ class AppSettings(BaseModel):
     cloud_provider: Optional[str] = None
     # Python of a separate venv with AudioCraft (it pins an old torch); null = the backend's own Python
     audiocraft_python: Optional[str] = None
+    # AudioCraft checkpoints (Hugging Face id or local folder); null = facebook/musicgen-small / facebook/audiogen-medium
+    musicgen_model: Optional[str] = None
+    audiogen_model: Optional[str] = None

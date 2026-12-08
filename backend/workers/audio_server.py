@@ -8,10 +8,17 @@ own venv (it pins an old torch). Needs only the standard library plus the model 
 Protocol, one JSON object per line:
 
 * request  ``{"id": 1, "op": "speech", "args": {...}}``
-* response ``{"id": 1, "ok": true, "result": ...}`` or
-  ``{"id": 1, "ok": false, "kind": "unavailable" | "value" | "error", "error": "message"}``
+* response ``{"id": 1, "ok": true, "result": ..., "loaded": [...]}`` or
+  ``{"id": 1, "ok": false, "kind": "unavailable" | "value" | "error", "error": "message", "loaded": [...]}``
 
-Ops: ``ping``, ``sleep`` (diagnostic), ``speech``, ``music``, ``sfx``, ``transcribe``, ``unload``. The process exits when stdin
+``loaded`` lists the cached models after the request, so the parent can report them without a round
+trip while the worker is busy.
+
+Ops: ``ping``, ``status``, ``sleep`` (diagnostic), ``preload``, ``speech``, ``music``, ``sfx``,
+``transcribe``, ``unload``. ``music``/``sfx`` take an optional ``model`` (default from
+:mod:`workers.audio_worker`). ``preload`` takes ``{"device", "items": [{"kind": "speech"|"transcribe"|
+"music"|"sfx", "voice"?, "model"?}]}`` and loads each model, returning ``{"loaded": [...], "errors":
+{kind: message}}`` (one failing model doesn't stop the others). The process exits when stdin
 closes. Anything the libraries print goes to stderr so it can't corrupt the protocol on stdout.
 """
 
@@ -49,6 +56,25 @@ def _ops() -> dict[str, Callable[[dict[str, Any]], Any]]:
     def ping(_: dict[str, Any]) -> dict[str, Any]:
         return {"pid": os.getpid(), "python": sys.version.split()[0], "executable": sys.executable}
 
+    def status(_: dict[str, Any]) -> dict[str, Any]:
+        return {**ping(_), "loaded": aw.loaded_models()}
+
+    def preload(a: dict[str, Any]) -> dict[str, Any]:
+        from workers.base import WorkerUnavailable
+
+        loaded: list[str] = []
+        errors: dict[str, str] = {}
+        for item in a.get("items") or []:
+            kind = str(item.get("kind", ""))
+            try:
+                loaded.append(aw.preload(kind, a["device"], voice=item.get("voice") or "af_heart", model=item.get("model")))
+            except (WorkerUnavailable, ValueError) as exc:
+                errors[kind] = str(exc)
+            except Exception as exc:  # noqa: BLE001 - report it, keep loading the rest
+                traceback.print_exc(file=sys.stderr)
+                errors[kind] = f"{type(exc).__name__}: {exc}"
+        return {"loaded": loaded, "errors": errors}
+
     def sleep(a: dict[str, Any]) -> float:
         """Diagnostic: hold the worker busy (used to test cancellation without loading a model)."""
         seconds = min(float(a.get("seconds", 1.0)), 60.0)
@@ -57,16 +83,19 @@ def _ops() -> dict[str, Callable[[dict[str, Any]], Any]]:
 
     return {
         "ping": ping,
+        "status": status,
         "sleep": sleep,
+        "preload": preload,
         "speech": lambda a: media(aw.synthesize_speech(a["text"], a["voice"], Path(a["out"]), a["device"])),
-        "music": lambda a: media(aw.generate_music(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"])),
-        "sfx": lambda a: media(aw.generate_sfx(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"])),
+        "music": lambda a: media(aw.generate_music(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"], a.get("model"))),
+        "sfx": lambda a: media(aw.generate_sfx(a["prompt"], float(a["duration"]), Path(a["out"]), a["device"], a.get("model"))),
         "transcribe": lambda a: aw.transcribe_words(Path(a["path"]), a["device"]),
         "unload": unload,
     }
 
 
 def serve(stdin: TextIO, proto: TextIO) -> None:
+    from workers.audio_worker import loaded_models
     from workers.base import WorkerUnavailable
 
     ops = _ops()
@@ -85,6 +114,8 @@ def serve(stdin: TextIO, proto: TextIO) -> None:
         except Exception as exc:  # noqa: BLE001 - every failure goes back to the caller
             traceback.print_exc(file=sys.stderr)
             reply = {"id": req.get("id"), "ok": False, "kind": "error", "error": f"{type(exc).__name__}: {exc}"}
+        reply["loaded"] = loaded_models()
+        reply["pid"] = os.getpid()
         proto.write(json.dumps(reply) + "\n")
         proto.flush()
 

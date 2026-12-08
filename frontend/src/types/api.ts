@@ -40,6 +40,9 @@ export interface AppSettings {
   cloud_provider: string | null;
   /** Python executable of a separate AudioCraft venv for music/SFX; null = backend's own Python. */
   audiocraft_python: string | null;
+  /** AudioCraft checkpoints (HF id or folder); null = musicgen-small / audiogen-medium. */
+  musicgen_model: string | null;
+  audiogen_model: string | null;
 }
 
 export interface ComputeDevice {
@@ -73,6 +76,44 @@ export interface HardwareInfo {
   binaries: { ffmpeg: BinaryInfo; blender: BinaryInfo };
   encoders: { available: string[]; preferred: string };
   settings: AppSettings;
+}
+
+/** One audio model worker process (`GET /api/status` → `audio.workers[]`). */
+export interface AudioWorkerStatus {
+  label: string;
+  python: string;
+  running: boolean;
+  pid: number | null;
+  /** Interpreter pid (a Windows venv python.exe is a launcher with its own pid). */
+  worker_pid: number | null;
+  /** Op currently running (e.g. "preload", "speech"), null when idle. */
+  busy: string | null;
+  loaded_models: string[];
+  started_at: number | null;
+  last_used_at: number | null;
+  /** Seconds until the idle worker exits; null while busy or stopped. */
+  idle_shutdown_in_sec: number | null;
+}
+
+export interface PrewarmStatus {
+  state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled';
+  device?: string;
+  requested?: string[];
+  loaded?: string[];
+  errors?: Record<string, string>;
+  started_at?: number;
+  finished_at?: number | null;
+  seconds?: number;
+}
+
+/** `GET /api/status[?project_id=]`: engine + worker health (read-only). */
+export interface EngineStatus {
+  scheduler_available: boolean;
+  compiler_available: boolean;
+  mock_mode: boolean;
+  audio: { idle_timeout_sec: number; workers: AudioWorkerStatus[]; prewarm: PrewarmStatus };
+  comfyui: { url: string; reachable: boolean; version?: string | null; devices?: string[]; error?: string };
+  warnings: string[];
 }
 
 export interface GeneratePlanRequest {

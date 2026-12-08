@@ -117,11 +117,20 @@ def cancel_job(job_id: str) -> dict[str, Any]:
 
 
 @router.get("/api/status")
-def engine_status() -> dict[str, Any]:
-    return {
-        "scheduler_available": scheduler_bridge.scheduler_available(),
-        "compiler_available": scheduler_bridge.compiler_available(),
-    }
+async def engine_status(project_id: Optional[str] = None) -> dict[str, Any]:
+    """Engine + worker health: audio worker processes, last pre-warm, ComfyUI reachability, warnings.
+
+    With ``project_id`` the saved timeline is checked too (e.g. music/SFX clips without AudioCraft).
+    """
+    timeline = None
+    if project_id:
+        from .projects import load_project
+
+        try:
+            timeline = load_project(project_id)
+        except HTTPException:
+            timeline = None
+    return await scheduler_bridge.engine_status(load_settings(), timeline)
 
 
 # --------------------------------------------------------------------------- media bin

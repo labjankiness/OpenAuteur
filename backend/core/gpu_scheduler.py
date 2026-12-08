@@ -256,11 +256,13 @@ class LocalWorkers:
             media = await audio_client.synthesize_speech(clip.text or "", clip.prompt, stem, ctx.device)
         elif clip.type == "music":
             media = await audio_client.generate_music(
-                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python
+                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python,
+                self.settings.musicgen_model,
             )
         else:
             media = await audio_client.generate_sfx(
-                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python
+                clip.prompt, clip.duration_sec, stem, ctx.device, self.settings.audiocraft_python,
+                self.settings.audiogen_model,
             )
         return media.path, media.duration_sec
 
@@ -333,6 +335,36 @@ class LocalWorkers:
 
             await visual_worker.free_comfy_memory(self.settings.comfyui_url)
         free_device_memory(device)
+
+
+def audio_prewarm_groups(timeline: Timeline, settings: AppSettings) -> dict[Optional[str], list[dict[str, Any]]]:
+    """What the audio stage of ``timeline`` will load, grouped by worker Python (None = the backend's own).
+
+    Mirrors :meth:`LocalWorkers.audio` / :meth:`LocalWorkers.transcribe`: narration (one entry per voice)
+    and Whisper (when narration has captions) run in the backend's worker; music and SFX in the
+    ``audiocraft_python`` one. Only clips that still need generating count.
+    """
+    groups: dict[Optional[str], list[dict[str, Any]]] = {}
+    tracks = dict(timeline.tracks.by_name())
+    pending = {name: [c for c in clips if c.status != "ready"] for name, clips in tracks.items()}
+
+    def add(python: Optional[str], item: dict[str, Any]) -> None:
+        bucket = groups.setdefault(python, [])
+        if item not in bucket:
+            bucket.append(item)
+
+    for clip in pending.get("voiceover", []):
+        if clip.type == "tts":
+            add(None, {"kind": "speech", "voice": clip.prompt or "af_heart"})
+    has_tts = any(c.type == "tts" for c in pending.get("voiceover", []))
+    if has_tts and any(c.type == "caption" for c in tracks.get("overlay_text", [])):
+        add(None, {"kind": "transcribe"})
+    ac = settings.audiocraft_python or None
+    if any(c.type == "music" for c in pending.get("music", [])):
+        add(ac, {"kind": "music", "model": settings.musicgen_model})
+    if any(c.type == "sfx" for c in pending.get("sfx", [])):
+        add(ac, {"kind": "sfx", "model": settings.audiogen_model})
+    return groups
 
 
 MOCK_SIZES = {"16:9": (640, 360), "9:16": (360, 640), "1:1": (480, 480)}

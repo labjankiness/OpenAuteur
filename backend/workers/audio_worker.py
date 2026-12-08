@@ -21,7 +21,10 @@ log = logging.getLogger(__name__)
 
 KOKORO_SAMPLE_RATE = 24_000
 KOKORO_REPO = "hexgrad/Kokoro-82M"
+# Defaults; the `musicgen_model` / `audiogen_model` settings override them per request.
 MUSICGEN_MODEL = os.environ.get("OPENAUTEUR_MUSICGEN_MODEL", "facebook/musicgen-small")
+# AudioGen has a single public checkpoint (1.5B params, ~6 GB download incl. its T5 encoder); there is
+# no "small" variant, so the override exists for fine-tunes / local checkpoint folders.
 AUDIOGEN_MODEL = os.environ.get("OPENAUTEUR_AUDIOGEN_MODEL", "facebook/audiogen-medium")
 WHISPER_MODEL = os.environ.get("OPENAUTEUR_WHISPER_MODEL", "small")
 MAX_GEN_SECONDS = 30.0  # MusicGen/AudioGen practical limit; the compiler loops music beds
@@ -68,11 +71,26 @@ def _kokoro_pipeline(lang_code: str, device: str) -> Any:
         return pipeline
 
 
+DEFAULT_VOICE = "af_heart"
+# Kokoro voice ids: <language code><f|m>_<name>; the language code picks the G2P pipeline.
+_KOKORO_VOICE = re.compile(r"^[abefhijpz][fm]_[a-z0-9]+$")
+
+
+def kokoro_voice(voice: str | None) -> str:
+    """A valid Kokoro voice id; anything else (e.g. an LLM-written "calm male narrator") -> the default."""
+    v = (voice or "").strip().lower()
+    if _KOKORO_VOICE.match(v):
+        return v
+    if v:
+        log.warning("Unknown Kokoro voice %r; using %s", voice, DEFAULT_VOICE)
+    return DEFAULT_VOICE
+
+
 def synthesize_speech(text: str, voice: str, out_path: Path, device: str) -> GeneratedMedia:
     """Kokoro voices are prefixed by language code (``af_heart`` -> American English ``a``)."""
     if not text.strip():
         raise ValueError("Narration text is empty")
-    voice = voice or "af_heart"
+    voice = kokoro_voice(voice)
     pipeline = _kokoro_pipeline(voice[0], device)
     import numpy as np  # kokoro depends on numpy
 
@@ -129,12 +147,12 @@ def _generate_stem(kind: str, model_name: str, prompt: str, duration: float, out
     return GeneratedMedia(out, samples.shape[0] / model.sample_rate)
 
 
-def generate_music(prompt: str, duration: float, out_path: Path, device: str) -> GeneratedMedia:
-    return _generate_stem("music", MUSICGEN_MODEL, prompt, duration, out_path, device)
+def generate_music(prompt: str, duration: float, out_path: Path, device: str, model: str | None = None) -> GeneratedMedia:
+    return _generate_stem("music", model or MUSICGEN_MODEL, prompt, duration, out_path, device)
 
 
-def generate_sfx(prompt: str, duration: float, out_path: Path, device: str) -> GeneratedMedia:
-    return _generate_stem("sfx", AUDIOGEN_MODEL, prompt, duration, out_path, device)
+def generate_sfx(prompt: str, duration: float, out_path: Path, device: str, model: str | None = None) -> GeneratedMedia:
+    return _generate_stem("sfx", model or AUDIOGEN_MODEL, prompt, duration, out_path, device)
 
 
 # --------------------------------------------------------------------------- captions (faster-whisper)
@@ -215,6 +233,47 @@ def chunk_words(words: list[Word], max_words: int = 6, max_seconds: float = 2.5)
     if current:
         lines.append((" ".join(x["word"] for x in current), current[0]["start"], current[-1]["end"]))
     return lines
+
+
+# --------------------------------------------------------------------------- pre-warming
+PRELOAD_KINDS = ("speech", "transcribe", "music", "sfx")
+
+
+def preload(kind: str, device: str, voice: str = "af_heart", model: str | None = None) -> str:
+    """Load (and download if needed) the model a later ``kind`` request on ``device`` will use.
+
+    Uses the same cache keys as the generate functions, so the first real request is warm. Speech also
+    runs a one-word synthesis so the voice pack and the device kernels are initialised. Returns a label
+    for the loaded model.
+    """
+    if kind == "speech":
+        voice = kokoro_voice(voice)
+        pipeline = _kokoro_pipeline(voice[0], device)
+        for _ in pipeline("Ready.", voice=voice):
+            pass
+        return f"kokoro:{voice}@{device}"
+    if kind == "transcribe":
+        import numpy as np
+
+        # One pass over a second of silence also loads the VAD model that the first real call would.
+        segments, _ = _whisper(device).transcribe(np.zeros(WHISPER_SAMPLE_RATE, dtype="float32"), vad_filter=True)
+        list(segments)
+        return f"whisper:{WHISPER_MODEL}@{device}"
+    if kind == "music":
+        name = model or MUSICGEN_MODEL
+        _audiocraft_model("music", name, device)
+        return f"{name}@{device}"
+    if kind == "sfx":
+        name = model or AUDIOGEN_MODEL
+        _audiocraft_model("sfx", name, device)
+        return f"{name}@{device}"
+    raise ValueError(f"Unknown preload kind {kind!r} (expected one of {', '.join(PRELOAD_KINDS)})")
+
+
+def loaded_models() -> list[str]:
+    """``kind:name@device`` for every cached model (what a status report shows)."""
+    with _lock:
+        return sorted(f"{kind}:{name}" for kind, name in _cache)
 
 
 def unload() -> None:

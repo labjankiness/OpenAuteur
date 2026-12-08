@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   ApproveResponse,
+  EngineStatus,
   GeneratePlanRequest,
   GeneratePlanResponse,
   HardwareInfo,
@@ -46,6 +47,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
 export const api = {
+  status: (projectId?: string) =>
+    request<EngineStatus>(`/api/status${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`),
   hardware: (refresh = false) => request<HardwareInfo>(`/api/hardware${refresh ? '?refresh=true' : ''}`),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),

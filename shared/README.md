@@ -76,4 +76,7 @@ to ComfyUI workflows exported via *Save (API Format)*; `null` uses the bundled t
 captions. `cloud_provider` names an adapter in `backend/providers/` that is tried when local ComfyUI is
 unreachable (`null` = local only). `audiocraft_python` is the Python executable of a separate venv with
 AudioCraft (it pins an old torch); music/SFX run in a worker process started with it (`null` = the
-backend's own Python).
+backend's own Python). `musicgen_model` / `audiogen_model` pick the AudioCraft checkpoints (Hugging Face id
+or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`, or the
+`OPENAUTEUR_MUSICGEN_MODEL` / `OPENAUTEUR_AUDIOGEN_MODEL` env vars). AudioGen has only the one public
+checkpoint (~6 GB with its text encoder), so there is no smaller default.

@@ -21,16 +21,18 @@ PROMPTS.md → "Lane B Interface Contract"):
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import inspect
 import logging
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from models.plan import ProductionPlan
 from models.settings import AppSettings
 from models.timeline import Clip, Timeline
 
 from .hardware import detect_compute, effective_gpu_config
-from .jobs import Emit
+from .jobs import Emit, jobs
 from .paths import to_media_url, to_relative_media_path
 
 log = logging.getLogger(__name__)
@@ -201,3 +203,84 @@ async def run_export(timeline: Timeline, settings: AppSettings, output_path: Pat
         )
     final = Path(produced) if produced else output_path
     return {"output_path": to_relative_media_path(final), "output_url": to_media_url(final)}
+
+
+# --------------------------------------------------------------------------- audio pre-warm + worker health
+def prewarm_audio(plan: ProductionPlan, settings: AppSettings) -> dict[str, Any]:
+    """Load the audio models a drafted plan will need, in the background.
+
+    Called after ``POST /api/plan/generate`` so the 1-2 min cold start of the audio worker overlaps with
+    the user reviewing the plan. It only *loads* models: nothing is generated until
+    ``POST /api/plan/approve`` (CLAUDE.md rule 2). Skipped in mock mode, without the Lane B scheduler, and
+    in single-lane mode while a render is using the GPU. Returns ``{"started": bool, "reason"?, ...}``.
+    """
+    if settings.mock_mode:
+        return {"started": False, "reason": "mock_mode"}
+    if _load_scheduler_cls() is None:
+        return {"started": False, "reason": "no_scheduler"}
+    from core.gpu_scheduler import audio_prewarm_groups
+    from workers import audio_client
+
+    from .plan_builder import plan_to_timeline
+
+    gpu = effective_gpu_config(settings, detect_compute())
+    busy = any(j.kind in {"render", "regenerate"} and j.status in {"pending", "running"} for j in jobs.jobs.values())
+    if gpu["mode"] == "single" and busy:
+        return {"started": False, "reason": "render_running"}
+    groups = audio_prewarm_groups(plan_to_timeline(plan, settings), settings)
+    device = gpu["secondary_audio_llm_device"]
+    try:
+        task = audio_client.start_prewarm(groups, device)
+    except RuntimeError as exc:  # no running event loop
+        return {"started": False, "reason": str(exc)}
+    if task is None:
+        return {"started": False, "reason": "nothing_to_load" if not any(groups.values()) else "already_running"}
+    kinds = [item["kind"] for items in groups.values() for item in items]
+    log.info("Pre-warming audio models on %s: %s", device, kinds)
+    return {"started": True, "device": device, "models": kinds}
+
+
+async def comfyui_health(url: str, timeout: float = 1.5) -> dict[str, Any]:
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.get(f"{url.rstrip('/')}/system_stats")
+        if res.status_code != 200:
+            return {"url": url, "reachable": False, "error": f"HTTP {res.status_code}"}
+        data = res.json()
+        system = data.get("system", {}) if isinstance(data, dict) else {}
+        devices = [d.get("name") for d in data.get("devices", [])] if isinstance(data, dict) else []
+        return {"url": url, "reachable": True, "version": system.get("comfyui_version"), "devices": devices}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"url": url, "reachable": False, "error": type(exc).__name__}
+
+
+def audio_warnings(settings: AppSettings, timeline: Optional[Timeline]) -> list[str]:
+    """Configuration problems that would make music/SFX clips fail."""
+    warnings: list[str] = []
+    ac = settings.audiocraft_python
+    if ac and not Path(ac).is_file():
+        warnings.append(f"audiocraft_python points to a missing file ({ac}); music and SFX will fail.")
+    if timeline is None or ac:
+        return warnings
+    kinds = sorted({c.type for name, clips in timeline.tracks.by_name() for c in clips if c.type in {"music", "sfx"}})
+    if kinds and importlib.util.find_spec("audiocraft") is None:
+        warnings.append(
+            f"The timeline has {' and '.join(kinds)} clips but `audiocraft_python` is not set and AudioCraft isn't "
+            "installed in the backend's Python, so they will fail. Set it to the Python of your AudioCraft venv."
+        )
+    return warnings
+
+
+async def engine_status(settings: AppSettings, timeline: Optional[Timeline] = None) -> dict[str, Any]:
+    from workers import audio_client
+
+    return {
+        "scheduler_available": scheduler_available(),
+        "compiler_available": compiler_available(),
+        "mock_mode": settings.mock_mode,
+        "audio": audio_client.status(),
+        "comfyui": await comfyui_health(settings.comfyui_url),
+        "warnings": audio_warnings(settings, timeline),
+    }
