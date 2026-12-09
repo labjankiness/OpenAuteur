@@ -136,11 +136,26 @@ export function failedClips(events: ProgressEvent[]): { clipId: string; reason: 
   return [...byClip].map(([clipId, reason]) => ({ clipId, reason }));
 }
 
-export function renderSummary(failures: { clipId: string; reason: string }[]): string {
-  if (failures.length === 0) return 'Render finished — clips are on the timeline.';
-  const list = failures.map((f) => `• ${f.clipId}: ${f.reason.slice(0, 140)}`).join('\n');
+/** A worker error in a few plain words: "WorkerUnavailable: Music/SFX generation needs AudioCraft: `pip ...`" -> "AudioCraft not set up". */
+export function friendlyClipReason(reason: string): string {
+  const r = reason.toLowerCase();
+  if (r.includes('audiocraft')) return 'AudioCraft not set up';
+  if (r.includes('out of memory') || r.includes('oom')) return 'ran out of GPU memory';
+  if (r.includes('comfyui') && /connect|refused|unreachable|not running/.test(r)) return 'ComfyUI not running';
+  if (r.includes('kokoro')) return 'Kokoro (voice) not installed';
+  if (r.includes('whisper') || r.includes('cublas')) return 'Whisper (captions) not working';
+  if (/timeout|timed out/.test(r)) return 'timed out';
+  if (r.includes('ffmpeg')) return 'FFmpeg problem';
+  const plain = reason.replace(/^[\w.]*(Error|Exception|Unavailable)\s*:\s*/, '').split(/[.\n`]/)[0].trim();
+  return plain.length > 60 ? `${plain.slice(0, 57)}…` : plain || 'unknown error';
+}
+
+/** "Rendered · 1 clip failed" with a short note per clip (the full reason stays in the clip's Inspector). */
+export function renderSummary(failures: { clipId: string; reason: string }[]): { content: string; note?: string } {
+  if (failures.length === 0) return { content: 'Rendered · clips are on the timeline' };
   const n = failures.length;
-  return `Render finished, but ${n} clip${n === 1 ? '' : 's'} failed (red on the timeline):\n${list}\nSelect a red clip and click ↻ Regenerate Clip in the Inspector to retry it.`;
+  const why = failures.map((f) => `${f.clipId}: ${friendlyClipReason(f.reason)}`).join(' · ');
+  return { content: `Rendered · ${n} clip${n === 1 ? '' : 's'} failed`, note: `${why}. Select the red clip and click ↻ Regenerate.` };
 }
 
 /** The newest job of `kind` started from `projectId`, so its progress and download link follow the project. */
@@ -221,12 +236,12 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         forgetJob(job_id);
         if (kind === 'render' && !elsewhere) {
           const failures = failedClips([...(get().jobs[job_id]?.events ?? []), event]);
-          pushMessage(
-            msg(
-              event.status === 'completed' && failures.length === 0 ? 'assistant' : 'system',
-              event.status === 'completed' ? renderSummary(failures) : `Render failed: ${event.message}`,
-            ),
-          );
+          if (event.status === 'completed') {
+            const { content, note } = renderSummary(failures);
+            pushMessage(msg('assistant', content, note)); // partial failures: amber note, not a red alarm
+          } else {
+            pushMessage(msg('system', 'Render failed', friendlyClipReason(event.message)));
+          }
         }
       }
       },
@@ -402,7 +417,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         trackJob(res.job_id, 'regenerate', res.ws_url, timeline.project_id);
       } catch (e) {
         useTimelineStore.getState().setClipStatus(clipId, 'failed');
-        pushMessage(msg('system', `Regenerate failed: ${errorText(e)}`));
+        pushMessage(msg('system', 'Regenerate failed', friendlyClipReason(errorText(e))));
       }
     },
 
@@ -433,7 +448,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         set({ activeExportJobId: res.job_id });
         trackJob(res.job_id, 'export', res.ws_url, timeline.project_id);
       } catch (e) {
-        pushMessage(msg('system', `Export failed: ${errorText(e)}`));
+        pushMessage(msg('system', 'Export failed', friendlyClipReason(errorText(e))));
       }
     },
   };

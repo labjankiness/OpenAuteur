@@ -28,8 +28,8 @@ describe('render summary', () => {
     const ev = (clip_id: string, status: string, message = '') => ({ clip_id, status, message }) as never;
     const failures = failedClips([ev('vo1', 'failed', 'AssertionError: n'), ev('sfx1', 'failed'), ev('sfx1', 'completed')]);
     expect(failures).toEqual([{ clipId: 'vo1', reason: 'AssertionError: n' }]);
-    expect(renderSummary(failures)).toContain('1 clip failed');
-    expect(renderSummary([])).toBe('Render finished — clips are on the timeline.');
+    expect(renderSummary(failures).content).toBe('Rendered · 1 clip failed');
+    expect(renderSummary([])).toEqual({ content: 'Rendered · clips are on the timeline' });
   });
 
   it('reports failed caption tasks, which carry no clip id', async () => {
@@ -94,5 +94,18 @@ describe('modes', () => {
     await useShowrunnerStore.getState().sendConcept('y', { targetDuration: 8, sceneCount: null });
     expect(approvePlan).toHaveBeenCalledTimes(1);
     expect(useShowrunnerStore.getState().autoApproveAt).toBeNull();
+  });
+});
+
+describe('clip failure reasons', () => {
+  it('says what went wrong in a few words', async () => {
+    const { friendlyClipReason, renderSummary } = await import('./showrunnerStore');
+    const music = "WorkerUnavailable: Music/SFX generation needs AudioCraft: `pip install audiocraft soundfile`.";
+    expect(friendlyClipReason(music)).toBe('AudioCraft not set up');
+    expect(friendlyClipReason('RuntimeError: CUDA out of memory. Tried to allocate 2 GiB')).toBe('ran out of GPU memory');
+    expect(friendlyClipReason('ValueError: bad seed value for this node')).toBe('bad seed value for this node');
+    expect(renderSummary([{ clipId: 'music_bed', reason: music }]).note).toBe(
+      'music_bed: AudioCraft not set up. Select the red clip and click ↻ Regenerate.',
+    );
   });
 });
