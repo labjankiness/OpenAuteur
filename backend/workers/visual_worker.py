@@ -49,7 +49,10 @@ DEFAULT_VIDEO_WORKFLOW = WORKFLOW_DIR / "wan21_t2v_api.json"  # "quality" preset
 FAST_VIDEO_WORKFLOW = WORKFLOW_DIR / "wan21_t2v_fast_api.json"  # "fast" preset (step-distillation LoRA)
 FAST_VIDEO_LORA = "Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors"
 DEFAULT_IMAGE_WORKFLOW = WORKFLOW_DIR / "flux_schnell_t2i_api.json"
-NEGATIVE_PROMPT = "blurry, low quality, distorted, watermark, text, jpeg artifacts, deformed"
+NEGATIVE_PROMPT = (
+    "blurry, low quality, distorted, watermark, text, letters, words, writing, captions, subtitles, signage, logo, "
+    "jpeg artifacts, deformed"
+)
 VIDEO_FPS = 16  # Wan 2.1 native frame rate
 VIDEO_SIZES = {"16:9": (832, 480), "9:16": (480, 832), "1:1": (624, 624)}
 # Wan needs sides divisible by 16. 1.3B is trained at 480p: 360p is a draft size, 720p is slow and softer.

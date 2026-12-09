@@ -455,3 +455,29 @@ def test_template_plan_uses_a_short_subject_not_the_whole_prompt() -> None:
     assert plan.title.startswith("How to compress") and len(plan.title) <= 60
     assert all("Act as" not in sc.visual_prompt for sc in plan.scenes)
     assert "Act as" not in plan.audio.music_prompt
+
+
+def test_words_are_kept_out_of_what_the_video_model_draws() -> None:
+    """Video models draw quoted labels as garbled pseudo-letters: the words move to the on-screen text overlay."""
+    sheet = ("A 1-page cheat sheet on a desk. Three sections with glowing borders: 'CORE FORMULAS' (left), "
+             "'WORKED TRAP EXAMPLE' (center), 'KEY DEFINITIONS' (right). 2x timelapse of ink filling the sheet.")
+    visual, words = showrunner.strip_drawn_text(sheet)
+    assert words == ["CORE FORMULAS", "WORKED TRAP EXAMPLE", "KEY DEFINITIONS"]
+    assert "'" not in visual and "(left)" not in visual and ":." not in visual and ",." not in visual
+    assert visual.endswith(showrunner.NO_TEXT_HINT)
+
+    final = 'The sheet held up with a smile. Text overlay: "Exam day? 1 page. Done." Background blurred.'
+    visual, words = showrunner.strip_drawn_text(final)
+    assert words == ["Exam day? 1 page. Done."] and "Background blurred" in visual and "Exam" not in visual
+
+    assert showrunner.strip_drawn_text("A lighthouse in a storm at night") == ("A lighthouse in a storm at night", [])
+
+    req = showrunner.GeneratePlanRequest(concept="x", target_duration_sec=8)
+    plan = showrunner.normalize_plan({"title": "t", "scenes": [
+        {"duration_sec": 4, "visual_prompt": final, "camera": "static", "narration": "Done.", "requires_3d": False, "requires_sim": False},
+        {"duration_sec": 4, "visual_prompt": sheet, "camera": "static", "narration": "Three zones.", "on_screen_text": "3 zones",
+         "requires_3d": False, "requires_sim": False},
+    ], "audio": {"music_prompt": "lofi"}, "thumbnail": {"prompt": "sheet"}}, req, "ollama")
+    assert plan.scenes[0].on_screen_text == "Exam day? 1 page. Done."  # moved from the picture to the overlay
+    assert plan.scenes[1].on_screen_text == "3 zones"  # the LLM's own overlay text wins
+    assert all("'" not in sc.visual_prompt and '"' not in sc.visual_prompt for sc in plan.scenes)

@@ -37,6 +37,10 @@ Rules:
 - Output ONLY JSON matching the provided schema.
 - Each scene is one continuous shot of 2-8 seconds with a vivid, self-contained visual_prompt
   (subject, setting, lighting, style) suitable for a text-to-video diffusion model.
+- Video models cannot write: a visual_prompt must NEVER contain words to be shown, quoted text, labels, titles,
+  signs, captions or readable writing on paper/screens. Describe pages and screens as blank or covered in abstract
+  scribbles and colour blocks. Put any words the viewer should read in on_screen_text (max 6 words), which the
+  editor draws as a crisp overlay.
 - camera describes the move (e.g. "static", "slow dolly in", "orbit left", "handheld").
 - narration is one short sentence spoken by the narrator during that scene. Write it for every scene.
 - Set requires_3d=true only when precise 3D camera tracking/geometry is essential.
@@ -129,6 +133,47 @@ def _fit_to_target(scenes: list[dict[str, Any]], target: float) -> None:
         s["duration_sec"] = round(min(max(s["duration_sec"] * factor, 1.0), 60.0), 2)
 
 
+# Quoted words ('CORE FORMULAS', "Exam day? 1 page.") and "Text overlay: ..." sentences in a visual prompt make the
+# video model draw garbled pseudo-letters. Small LLMs write them despite the rule above, so strip them here.
+_QUOTED = re.compile(r"""(?:"([^"]{2,80})"|\u201c([^\u201d]{2,80})\u201d|(?<![A-Za-z])'([^']{2,80})'(?![A-Za-z]))""")
+# "Text overlay: "Exam day? 1 page. Done."" - the quoted part may hold its own . or ?, so it is matched whole.
+_TEXT_SENTENCE = re.compile(
+    r"(?:^|(?<=[.!?]))\s*(?:text overlay|on-screen text|overlay text|caption|title card|text reads)\b"
+    r"""[^.!?"“]*(?:(?:"[^"]*"|“[^”]*”)[.!?]?|[.!?]|$)""",
+    re.I,
+)
+# What a removed label leaves behind: "(left)", "(center)", "()".
+_ORPHAN_PARENS = re.compile(r"\s*\((?:\s*(?:left|right|center|centre|top|bottom|middle)\s*)?\)", re.I)
+_WRITING_WORDS = re.compile(
+    r"\b(sheet|page|paper|notes?|notebook|slides?|whiteboard|blackboard|screen|sign|poster|label(?:ed|led)?|book"
+    r"|formulas?|equations?|sections?|checklist)\b",
+    re.I,
+)
+NO_TEXT_HINT = "blank pages and screens with abstract scribbles, no readable writing"
+
+
+def strip_drawn_text(visual_prompt: str) -> tuple[str, list[str]]:
+    """Remove words meant to be read from a visual prompt. Returns the cleaned prompt and the removed phrases."""
+    removed: list[str] = []
+    for m in _TEXT_SENTENCE.finditer(visual_prompt):
+        quoted = [g for q in _QUOTED.finditer(m.group(0)) for g in q.groups() if g]
+        removed.extend(quoted or [m.group(0).split(":", 1)[-1].strip(" .")])
+    text = _TEXT_SENTENCE.sub(" ", visual_prompt)
+
+    def drop(m: re.Match[str]) -> str:
+        removed.append(next(g for g in m.groups() if g))
+        return ""
+
+    text = _QUOTED.sub(drop, text)
+    text = _ORPHAN_PARENS.sub("", text)
+    text = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", text)).strip(" ,;:")
+    while (tidy := re.sub(r"[,;:]\s*([,;:.])", r"\1", text)) != text:  # "borders: , , ." -> "borders."
+        text = tidy
+    if _WRITING_WORDS.search(text) and NO_TEXT_HINT not in text:
+        text = f"{text.rstrip('. ')}, {NO_TEXT_HINT}"
+    return text, [r.strip() for r in removed if r.strip()]
+
+
 def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSource) -> ProductionPlan:
     """Fill server-owned fields (ids, ordering, status) and validate."""
     scenes = []
@@ -136,9 +181,13 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
         if not isinstance(scene, dict):
             continue
         duration = scene.get("duration_sec") or 4.0
+        visual, words = strip_drawn_text(str(scene.get("visual_prompt") or ""))
+        on_screen = scene.get("on_screen_text") or (words[0] if words else None)
         scenes.append(
             {
                 **scene,
+                "visual_prompt": visual or str(scene.get("visual_prompt") or ""),
+                "on_screen_text": on_screen,
                 "id": f"scene_{index:02d}",
                 "order": index,
                 "duration_sec": min(max(float(duration), 1.0), 60.0),
