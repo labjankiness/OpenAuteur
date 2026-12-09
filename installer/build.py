@@ -1,6 +1,7 @@
 """Build the Windows installer.
 
     backend/.venv/Scripts/python installer/build.py [--target desktop|inno] [--version 0.2.0] [--skip-frontend]
+                                                    [--sign auto|require|off]
 
 Steps: ``npm run build`` (the editor) -> PyInstaller freezes ``installer/bootstrap.py`` (first-start Python
 setup + launcher) -> the app files are staged in ``build/installer/stage`` -> then either
@@ -14,6 +15,11 @@ setup + launcher) -> the app files are staged in ``build/installer/stage`` -> th
 Both targets freeze the engine ``--onedir`` (no self-extraction into %TEMP%, which antivirus blocks) and
 ``--noupx`` (UPX-packed binaries are flagged far more often), with a Windows version resource so the exe isn't
 an anonymous binary. The staged app is checked before packing: no secrets, envs, tests or source maps.
+
+Code signing (``installer/signing.py``, configured by environment variables): the engine exe right after
+PyInstaller, the Electron ``OpenAuteur.exe`` before Inno Setup, and the setup plus the uninstaller it generates
+through Inno Setup's sign tool. ``--sign auto`` (default) signs when it is configured and says so when it isn't;
+``require`` stops the build if it can't sign.
 
 The finished installer is copied to the top of the main project folder as ``OpenAuteur-Setup-<v>.exe``.
 Needs Node (build only), ``pip install pyinstaller`` in the running Python, and Inno Setup 6.
@@ -29,6 +35,9 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import signing  # noqa: E402  (installer/signing.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build" / "installer"
@@ -60,8 +69,12 @@ def find_iscc() -> Optional[Path]:
     return None
 
 
+SIGN_TOOL_NAME = "oasign"
+
+
 def run(command: list[str], cwd: Path = ROOT) -> None:
-    print("[build]", " ".join(command), flush=True)
+    shown = [f"/S{SIGN_TOOL_NAME}=<sign command>" if a.startswith(f"/S{SIGN_TOOL_NAME}=") else a for a in command]
+    print("[build]", " ".join(shown), flush=True)
     subprocess.run(command, cwd=str(cwd), check=True)
 
 
@@ -110,7 +123,7 @@ def freeze_command(name: str, version_file: Path) -> list[str]:
             "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")]
 
 
-def freeze_bootstrap(name: str = "OpenAuteur", version: str = "0.0.0") -> Path:
+def freeze_bootstrap(name: str = "OpenAuteur", version: str = "0.0.0", signer: Optional[signing.Signer] = None) -> Path:
     """Freeze ``bootstrap.py`` unpacked (``--onedir``: a folder with the exe and ``_internal/``). A one-file exe
     unpacks its DLLs into %TEMP% on every start, which antivirus software can block ("Failed to extract
     VCRUNTIME140.dll: Permission denied" under Trend Micro)."""
@@ -121,7 +134,21 @@ def freeze_bootstrap(name: str = "OpenAuteur", version: str = "0.0.0") -> Path:
     version_file = BUILD / "version_info.txt"
     version_file.write_text(version_resource(version), encoding="utf-8")
     run(freeze_command(name, version_file))
+    if signer:
+        signing.sign_file(signer, out / name / f"{name}.exe")
     return out / name
+
+
+def iscc_sign_args(signer: Optional[signing.Signer]) -> list[str]:
+    """ISCC arguments that make Inno Setup sign the setup and its uninstaller (``#ifdef Sign`` in the .iss)."""
+    return [f"/S{SIGN_TOOL_NAME}={signer.inno_command()}", "/DSign=1"] if signer else []
+
+
+def check_installer_signature(installer: Path, signer: Optional[signing.Signer]) -> None:
+    if signer:
+        status = signing.signature_status(installer)
+        if status in {"NotSigned", "HashMismatch"}:
+            raise SystemExit(f"{installer.name} came out {status} although signing was configured.")
 
 
 def audit_stage(stage_dir: Path) -> list[str]:
@@ -163,17 +190,19 @@ def stage(frozen: Path, engine_subdir: bool) -> Path:
     return STAGE
 
 
-def compile_installer(version: str) -> Path:
+def compile_installer(version: str, signer: Optional[signing.Signer] = None) -> Path:
     iscc = find_iscc()
     if iscc is None:
         raise SystemExit("Inno Setup 6 (ISCC.exe) was not found: install it from https://jrsoftware.org/isdl.php.")
     DIST.mkdir(exist_ok=True)
-    run([str(iscc), f"/DAppVersion={version}", f"/DStageDir={STAGE}", f"/O{DIST}",
+    run([str(iscc), f"/DAppVersion={version}", f"/DStageDir={STAGE}", f"/O{DIST}", *iscc_sign_args(signer),
          str(ROOT / "installer" / "OpenAuteur.iss")])
-    return DIST / f"OpenAuteur-Setup-{version}.exe"
+    out = DIST / f"OpenAuteur-Setup-{version}.exe"
+    check_installer_signature(out, signer)
+    return out
 
 
-def build_desktop(version: str) -> Path:
+def build_desktop(version: str, signer: Optional[signing.Signer] = None) -> Path:
     """electron-builder makes the app folder (``--dir``: no NSIS, whose uninstaller step runs a freshly built
     exe that antivirus blocks); Inno Setup packs it into the installer."""
     npm = shutil.which("npm")
@@ -184,12 +213,16 @@ def build_desktop(version: str) -> Path:
         run([npm, "ci" if (desktop / "package-lock.json").is_file() else "install", "--no-audit", "--no-fund"], desktop)
     run([npm, "run", "pack", "--", f"-c.extraMetadata.version={version}"], desktop)
     app_dir = DIST / "desktop" / "win-unpacked"
+    if signer:
+        signing.sign_file(signer, app_dir / "OpenAuteur.exe")
     iscc = find_iscc()
     if iscc is None:
         raise SystemExit("Inno Setup 6 (ISCC.exe) was not found: install it from https://jrsoftware.org/isdl.php.")
-    run([str(iscc), f"/DAppVersion={version}", f"/DAppDir={app_dir}", f"/O{DIST}",
+    run([str(iscc), f"/DAppVersion={version}", f"/DAppDir={app_dir}", f"/O{DIST}", *iscc_sign_args(signer),
          str(ROOT / "installer" / "OpenAuteur-desktop.iss")])
-    return DIST / f"OpenAuteur-Setup-{version}.exe"
+    out = DIST / f"OpenAuteur-Setup-{version}.exe"
+    check_installer_signature(out, signer)
+    return out
 
 
 def main_checkout() -> Path:
@@ -212,20 +245,42 @@ def publish_to_project_folder(installer: Path) -> Path:
     return target
 
 
+def resolve_signer(mode: str, env=os.environ) -> Optional[signing.Signer]:
+    """Checked before anything is built, so a signing mistake doesn't cost a full build."""
+    if mode == "off":
+        print("[build] code signing: off", flush=True)
+        return None
+    try:
+        signer = signing.signer_from_env(env)
+    except signing.SigningError as exc:
+        raise SystemExit(f"Code signing is misconfigured: {exc}") from None
+    if signer is None:
+        if mode == "require":
+            raise SystemExit("--sign require: no signing configured (see installer/signing.py).")
+        print("[build] code signing: not configured, the installer will be UNSIGNED "
+              "(fine for testing; sign anything you publish).", flush=True)
+    else:
+        print(f"[build] code signing: {signer.mode}", flush=True)
+    return signer
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
     parser.add_argument("--target", choices=["desktop", "inno"], default="desktop")
     parser.add_argument("--version", default="0.2.0")
     parser.add_argument("--skip-frontend", action="store_true", help="reuse the existing frontend/dist")
+    parser.add_argument("--sign", choices=["auto", "require", "off"], default="auto",
+                        help="code signing (see installer/signing.py): auto signs when configured")
     args = parser.parse_args(argv)
+    signer = resolve_signer(args.sign)
     if not args.skip_frontend:
         build_frontend()
     if args.target == "desktop":
-        stage(freeze_bootstrap("OpenAuteur-engine", args.version), engine_subdir=True)
-        out = build_desktop(args.version)
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version, signer), engine_subdir=True)
+        out = build_desktop(args.version, signer)
     else:
-        stage(freeze_bootstrap("OpenAuteur", args.version), engine_subdir=False)
-        out = compile_installer(args.version)
+        stage(freeze_bootstrap("OpenAuteur", args.version, signer), engine_subdir=False)
+        out = compile_installer(args.version, signer)
     print(f"[build] installer: {publish_to_project_folder(out)}")
     return 0
 

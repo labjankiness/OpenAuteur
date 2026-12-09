@@ -27,6 +27,11 @@ DefaultDirName={localappdata}\Programs\OpenAuteur
 DefaultGroupName=OpenAuteur
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+#ifdef Sign
+; build.py --sign: Inno signs the setup and the uninstaller it generates (ISCC /Soasign=...)
+SignTool=oasign
+SignedUninstaller=yes
+#endif
 OutputBaseFilename=OpenAuteur-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
