@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 import math
 import random
 import uuid
@@ -466,14 +467,17 @@ def thumbnail_frame_command(ffmpeg: str, video: Path, out: Path, width: int, hei
             "-frames:v", "1", "-update", "1", str(out)]
 
 
-def extract_thumbnail_frame(ffmpeg: str, video: Path, aspect_ratio: str, out_stem: Path) -> GeneratedMedia:
-    """Thumbnail from the rendered video: seconds on the CPU instead of minutes of Flux on the GPU."""
+def extract_thumbnail_frame(
+    ffmpeg: str, video: Path, aspect_ratio: str, out_stem: Path, cancel: Optional[threading.Event] = None
+) -> GeneratedMedia:
+    """Thumbnail from the rendered video: seconds on the CPU instead of minutes of Flux on the GPU. ``cancel``
+    comes from ``core.proc.to_thread_cancellable`` (the scheduler's call) and stops ffmpeg with the job."""
     from core.proc import run_process
 
     width, height = IMAGE_SIZES.get(aspect_ratio, IMAGE_SIZES["16:9"])
     out = out_stem.with_suffix(".png")
     out.parent.mkdir(parents=True, exist_ok=True)
-    proc = run_process(thumbnail_frame_command(ffmpeg, video, out, width, height), timeout=120)
+    proc = run_process(thumbnail_frame_command(ffmpeg, video, out, width, height), timeout=120, cancel=cancel)
     if proc.returncode != 0 or not out.is_file():
         raise RuntimeError(f"ffmpeg could not take a thumbnail frame from {video.name}: {proc.stderr[-300:]}")
     return GeneratedMedia(out, None)

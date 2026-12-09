@@ -1023,7 +1023,12 @@ def test_frame_thumbnail_with_real_ffmpeg(tmp_path):
     video = tmp_path / "clip.mp4"
     subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
                     "testsrc2=s=832x480:r=16:d=2", "-pix_fmt", "yuv420p", str(video)], check=True)
-    media = visual_worker.extract_thumbnail_frame(ffmpeg, video, "16:9", tmp_path / "thumb")
+    # The way the scheduler calls it (to_thread_cancellable passes cancel=): this broke every real thumbnail.
+    import asyncio
+
+    from core.proc import to_thread_cancellable
+
+    media = asyncio.run(to_thread_cancellable(visual_worker.extract_thumbnail_frame, ffmpeg, video, "16:9", tmp_path / "thumb"))
     assert media.path == tmp_path / "thumb.png" and media.path.stat().st_size > 1000
     probe = binaries.resolve_ffprobe(ffmpeg).path
     if probe:
