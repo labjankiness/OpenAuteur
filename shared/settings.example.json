@@ -29,7 +29,7 @@
   ],
   "llm_models": {},
   "openai_compat_url": "http://127.0.0.1:1234/v1",
-  "llm_timeout_sec": 120,
+  "llm_timeout_sec": 300,
   "gguf_dir": null,
   "llama_server_path": null,
   "llama_server_port": 8081,
