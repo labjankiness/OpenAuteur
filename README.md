@@ -37,7 +37,16 @@ OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**
 
 ---
 
-## Quick Start
+## Windows Installer (preview)
+
+Build it with `backend/.venv/Scripts/python installer/build.py`, which writes `dist/OpenAuteur-Setup-<version>.exe` (about 9 MB). The build needs Node, PyInstaller and Inno Setup 6.
+
+* The installer puts the app in `%LOCALAPPDATA%\Programs\OpenAuteur`, with no admin prompt, and adds Start menu and desktop shortcuts.
+* The first start of `OpenAuteur.exe` finds Python 3.10–3.13, or offers to install 3.12 with winget. It then creates the app's environment, installs the packages and opens the editor at `http://127.0.0.1:8000`. Node is not needed: the backend serves the built editor.
+* Models, ComfyUI and the AI audio packages are not bundled yet. The in-app **Setup check** lists what is missing.
+* The installer and `OpenAuteur.exe` are not code-signed yet, so Windows SmartScreen or antivirus software may warn or block them.
+
+## Quick Start (from source)
 
 **Requirements:** Python 3.12, Node.js 20+, FFmpeg, [Ollama](https://ollama.com) (or another chat provider), and [ComfyUI](https://github.com/comfyanonymous/ComfyUI) with the video models for real renders.
 

@@ -1,7 +1,10 @@
 """Start OpenAuteur with one command: backend, frontend, then the browser.
 
-    python launch.py [--comfyui DIR] [--no-browser]
+    python launch.py [--comfyui DIR] [--no-browser] [--built]
 
+With Node and ``frontend/node_modules`` the editor runs on the Vite dev server (port 5173); otherwise
+(or with ``--built``) the backend serves ``frontend/dist`` itself on port 8000, which is how the
+installed app runs. The ComfyUI folder defaults to ``comfyui_dir`` in ``backend/settings.json``.
 Ollama is started when it is installed but not running, and ComfyUI when its folder is given
 (``--comfyui`` or ``OPENAUTEUR_COMFYUI_DIR``), with the memory flags of the hardware tier in
 ``shared/model_catalog.json`` (e.g. ``--lowvram`` on a 6 GB GPU; override with ``OPENAUTEUR_COMFYUI_FLAGS``). Anything already running is reused and left alone;
@@ -51,6 +54,24 @@ def backend_python(root: Path) -> Path:
 def backend_command(root: Path, python: Path, port: int) -> list[str]:
     return [str(python), "-m", "uvicorn", "main:app", "--host", HOST, "--port", str(port),
             "--app-dir", str(root / "backend")]
+
+
+def has_built_editor(root: Path) -> bool:
+    """``frontend/dist`` from ``npm run build``: the backend serves it, so no Node is needed (installed app)."""
+    return (root / "frontend" / "dist" / "index.html").is_file()
+
+
+def has_dev_frontend(root: Path) -> bool:
+    return (root / "frontend" / "node_modules" / "vite" / "bin" / "vite.js").is_file()
+
+
+def settings_comfyui_dir(root: Path) -> Optional[str]:
+    """``comfyui_dir`` from ``backend/settings.json`` (set in Settings → Models), if any."""
+    try:
+        value = json.loads((root / "backend" / "settings.json").read_text(encoding="utf-8")).get("comfyui_dir")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def frontend_command(root: Path, node: str, port: int) -> list[str]:
@@ -140,10 +161,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--backend-port", type=int, default=8000)
     parser.add_argument("--frontend-port", type=int, default=5173)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--built", action="store_true",
+                        help="serve the built editor (frontend/dist) from the backend instead of the Vite dev server")
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    if not args.comfyui:
+        found = settings_comfyui_dir(root)
+        args.comfyui = Path(found) if found else None
     backend_url = f"http://{HOST}:{args.backend_port}"
-    app_url = f"http://{HOST}:{args.frontend_port}"
+    node = shutil.which("node")
+    # Developers get Vite (hot reload); the installed app, or a machine without Node, gets the built editor.
+    use_dev = not args.built and node is not None and has_dev_frontend(root)
+    app_url = f"http://{HOST}:{args.frontend_port}" if use_dev else backend_url
     started: list[tuple[str, subprocess.Popen[bytes]]] = []
 
     def start(name: str, command: list[str], cwd: Path, env: Optional[dict[str, str]] = None) -> subprocess.Popen[bytes]:
@@ -153,9 +182,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return proc
 
     try:
-        node = shutil.which("node")
-        if node is None:
-            raise LaunchError("Node.js is not installed (https://nodejs.org).")
+        if not use_dev and not has_built_editor(root):
+            if node is None:
+                raise LaunchError("Node.js is not installed (https://nodejs.org), and there is no built editor in frontend/dist.")
+            frontend_command(root, node, args.frontend_port)  # raises with the `npm ci` hint
+            raise LaunchError(f"No built editor in {root / 'frontend' / 'dist'}. Run `npm run build` in {root / 'frontend'}.")
 
         # Optional helpers: a problem here must not stop the editor from opening.
         if not responds(f"http://{HOST}:11434/api/tags"):
@@ -177,20 +208,24 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print("[OpenAuteur] ComfyUI is not running: real video generation needs it (mock mode does not).")
 
         # Never reuse a backend or frontend that is already there: it may be running older code.
-        for port in (args.backend_port, args.frontend_port):
+        for port in (args.backend_port, *([args.frontend_port] if use_dev else [])):
             if port_in_use(port):
                 raise LaunchError(f"Port {port} is already in use. Is OpenAuteur already open? Close it and try again.")
         backend_env = {**os.environ, **({"OPENAUTEUR_COMFYUI_DIR": str(args.comfyui)} if args.comfyui else {})}
         backend = start("backend", backend_command(root, backend_python(root), args.backend_port), root / "backend",
                         backend_env)
-        frontend = start("frontend", frontend_command(root, node, args.frontend_port), root / "frontend",
-                         {**os.environ, "OPENAUTEUR_BACKEND": backend_url})
+        frontend = None
+        if use_dev:
+            assert node is not None
+            frontend = start("frontend", frontend_command(root, node, args.frontend_port), root / "frontend",
+                             {**os.environ, "OPENAUTEUR_BACKEND": backend_url})
         wait_for(f"{backend_url}/api/settings", backend, "The backend")
-        wait_for(app_url, frontend, "The frontend")
+        if frontend is not None:
+            wait_for(app_url, frontend, "The frontend")
         print(f"\n[OpenAuteur] ready at {app_url} - keep this window open; close it to quit.\n", flush=True)
         if not args.no_browser:
             webbrowser.open(app_url)
-        while backend.poll() is None and frontend.poll() is None:
+        while backend.poll() is None and (frontend is None or frontend.poll() is None):
             time.sleep(1)
         raise LaunchError("The backend or frontend stopped; see its messages above.")
     except LaunchError as exc:

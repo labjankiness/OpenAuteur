@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import api_router
-from api.paths import MEDIA_ROOT, MEDIA_URL_PREFIX, ensure_dirs
+from api.paths import BACKEND_ROOT, MEDIA_ROOT, MEDIA_URL_PREFIX, ensure_dirs
 
 ensure_dirs()
 
@@ -30,3 +31,10 @@ app.mount(MEDIA_URL_PREFIX, StaticFiles(directory=MEDIA_ROOT), name="media")
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# The installed app has no Node: the backend serves the built editor (``npm run build``) on its own
+# port. Mounted last so the API, WebSocket and media routes above always win.
+FRONTEND_DIST = Path(os.environ.get("OPENAUTEUR_FRONTEND_DIST", BACKEND_ROOT.parent / "frontend" / "dist"))
+if (FRONTEND_DIST / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="editor")
