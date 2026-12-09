@@ -4,7 +4,7 @@ The user installs the official CLI and signs in there; OpenAuteur never sees the
 or token. We find the CLI with ``shutil.which``, run it non-interactively with an argument
 list (never a shell) and a timeout, and hand the JSON back to ``normalize_plan``.
 
-Terms (checked 2026-12-08, see ``PROGRESS.md``): a subscription path is offered only where
+Terms (checked 2026-12-08, see ``docs/PROGRESS.md``): a subscription path is offered only where
 the provider's terms don't rule out another app driving its CLI with a consumer plan.
 
 * OpenAI Codex CLI: offered. ``codex exec`` is the CLI's documented non-interactive mode and

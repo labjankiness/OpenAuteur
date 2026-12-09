@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/",
-    "dist": "electron-builder --win --publish never"
+    "pack": "electron-builder --win --dir --publish never"
   },
   "devDependencies": {
     "electron": "^45.6.2",
@@ -34,17 +34,7 @@
       }
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "artifactName": "OpenAuteur-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "OpenAuteur",
-      "deleteAppDataOnUninstall": false
+      "target": [{ "target": "dir", "arch": ["x64"] }]
     }
   }
 }

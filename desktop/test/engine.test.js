@@ -16,6 +16,8 @@ test('packaged app runs the engine exe with all user data outside the install fo
     env: { PATH: 'x' },
   });
   assert.equal(path.basename(cmd.command), 'OpenAuteur-engine.exe');
+  assert.equal(path.basename(path.dirname(cmd.command)), 'engine'); // unpacked: no extraction to %TEMP%
+  assert.equal(cmd.env.OPENAUTEUR_APP_ROOT, cmd.cwd);
   assert.deepEqual(cmd.args, ['--no-browser', '--backend-port', '8000']);
   for (const key of ['OPENAUTEUR_VENV', 'OPENAUTEUR_SETTINGS', 'OPENAUTEUR_MEDIA_ROOT', 'OPENAUTEUR_GGUF_DIR']) {
     assert.ok(cmd.env[key].includes('Roaming'), key);

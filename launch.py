@@ -54,7 +54,7 @@ def backend_python(root: Path) -> Path:
         found = venv_python(folder / "backend" / ".venv")
         if found:
             return found
-    raise LaunchError(f"No backend/.venv found for {root}. See SETUP_CHECKLIST.md.")
+    raise LaunchError(f"No backend/.venv found for {root}. See docs/SETUP_CHECKLIST.md.")
 
 
 def backend_command(root: Path, python: Path, port: int) -> list[str]:
@@ -124,7 +124,7 @@ def comfyui_command(folder: Path, extra_flags: Optional[list[str]] = None) -> li
         raise LaunchError(f"{folder} is not a ComfyUI folder with its own venv.")
     command = [str(python), "main.py", "--listen", HOST, "--port", "8188", "--cuda-device", "0"]
     if has_sageattention(python):
-        command.append("--use-sage-attention")  # faster attention; see SETUP_CHECKLIST.md
+        command.append("--use-sage-attention")  # faster attention; see docs/SETUP_CHECKLIST.md
     command.extend(extra_flags or [])
     return command
 

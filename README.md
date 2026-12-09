@@ -41,8 +41,8 @@ OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**
 
 OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and taskbar icon, no browser.
 
-* **Build:** `backend/.venv/Scripts/python installer/build.py` writes `dist/desktop/OpenAuteur-Setup-<version>.exe` (about 130 MB). The build needs Node and PyInstaller, and runs `npm install` in `desktop/` the first time.
-* **Install:** per user, with no admin prompt and a choice of folder. It adds Start menu and desktop shortcuts.
+* **Build:** `backend/.venv/Scripts/python installer/build.py`. The finished installer, `OpenAuteur-Setup-<version>.exe` (about 130 MB), is copied to the top of the project folder. The build needs Node, PyInstaller and Inno Setup 6, and runs `npm install` in `desktop/` the first time. Electron makes the app folder and Inno Setup packs it (`installer/OpenAuteur-desktop.iss`).
+* **Install:** per user, with no admin prompt. It adds Start menu and desktop shortcuts, and offers to remove earlier test versions first.
 * **First start:** a loading screen shows the setup progress. The bundled engine (`OpenAuteur-engine.exe`, frozen from `installer/bootstrap.py`) finds Python 3.10–3.13, or asks before installing 3.12 with winget, then sets up the app's Python packages. The editor then opens in the window. The backend serves the built editor on `127.0.0.1:8000`, or the next free port.
 * **Your data:** projects, settings, the Python environment and downloaded GGUF models live in `%APPDATA%\OpenAuteur`, so updates and uninstalls keep them. **Help → Open data folder** opens it.
 * **Closing:** closing the window stops the engine and everything it started.
@@ -94,11 +94,14 @@ Contract-first hub and spoke around `shared/`:
 
 ---
 
-## Repository Structure
+## Project Folder
 
-* `CLAUDE.md`: architecture rules, cross-platform constraints, lanes.
-* `PROGRESS.md`: build tracker (Lane A: frontend/contracts/API; Lane B: scheduler/workers/renderer).
-* `PROMPTS.md`: prompts for each work slice.
-* `SETUP_CHECKLIST.md`: environment checklist.
-* `launch.py` / `OpenAuteur.bat`: one-click launcher.
-* `shared/`, `frontend/`, `backend/`: see above.
+* `OpenAuteur-Setup-<version>.exe`: the latest desktop installer, once built (not in git).
+* `OpenAuteur.bat` / `launch.py`: run OpenAuteur from source.
+* `README.md`, `CLAUDE.md`: overview, and the architecture rules for AI coding agents.
+* `docs/`: `PROGRESS.md` (build tracker; Lane A frontend/contracts/API, Lane B scheduler/workers/renderer), `PROMPTS.md` (work-slice prompts), `SETUP_CHECKLIST.md` (environment checklist).
+* `frontend/`: the editor (React + TypeScript).
+* `backend/`: FastAPI server, GPU scheduler, AI/3D workers, FFmpeg compiler.
+* `shared/`: JSON contracts and the model catalog.
+* `desktop/`: the Electron desktop app.
+* `installer/`: the first-start engine (`bootstrap.py`), the build script and the Inno Setup scripts.

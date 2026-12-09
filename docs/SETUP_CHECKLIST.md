@@ -24,7 +24,7 @@
 1. Run `git init && git add . && git commit -m "chore: initial OpenAuteur contract and docs"`
 2. Run **Claude** first with Prompt A to scaffold `frontend/` and `backend/models/timeline.py`, then commit
 3. Run **Claude** with Prompt B (and continue frontend polish with Claude in parallel)
-4. Verify `PROGRESS.md` is updated after tasks
+4. Verify `docs/PROGRESS.md` is updated after tasks
 ## 5. Faster Renders (Prompt B7)
 OpenAuteur's defaults already avoid the slowest steps: video uses the **fast** preset, the thumbnail is a frame of the rendered video, and audio shares the CUDA GPU after the video when the second GPU can't run models. The steps below need downloads, installs or a ComfyUI restart, so they are **manual and opt-in**. Stop ComfyUI before changing its venv.
 

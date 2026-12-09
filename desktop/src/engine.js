@@ -2,7 +2,7 @@
 // `node --test` (desktop/test/engine.test.js).
 //
 // Packaged app: resources/app holds the staged app (backend, shared, frontend/dist, launch.py) and
-// OpenAuteur-engine.exe (installer/bootstrap.py frozen by PyInstaller: finds/installs Python, sets up the
+// engine/OpenAuteur-engine.exe (installer/bootstrap.py frozen by PyInstaller: finds/installs Python, sets up the
 // venv, then runs launch.py --built). User data lives in Electron's userData folder, so updates, which
 // replace the install folder, never touch projects, settings, the Python environment or downloaded models.
 //
@@ -37,8 +37,14 @@ function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, plat
   const baseEnv = { ...env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' };
   if (packaged) {
     const appRoot = path.join(resourcesPath, 'app');
-    const exe = path.join(appRoot, platform === 'win32' ? 'OpenAuteur-engine.exe' : 'OpenAuteur-engine');
-    return { command: exe, args: common, cwd: appRoot, env: { ...baseEnv, ...userDataEnv(userData) } };
+    // Shipped unpacked (engine/ + its DLLs) so nothing is extracted to %TEMP% at start (antivirus blocks that).
+    const exe = path.join(appRoot, 'engine', platform === 'win32' ? 'OpenAuteur-engine.exe' : 'OpenAuteur-engine');
+    return {
+      command: exe,
+      args: common,
+      cwd: appRoot,
+      env: { ...baseEnv, ...userDataEnv(userData), OPENAUTEUR_APP_ROOT: appRoot },
+    };
   }
   const python = env.OPENAUTEUR_PYTHON || (platform === 'win32' ? 'python' : 'python3');
   return {

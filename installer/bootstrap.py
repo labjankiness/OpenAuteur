@@ -33,9 +33,14 @@ class SetupError(RuntimeError):
 
 
 def app_root() -> Path:
-    """The install folder: next to the frozen exe, or the repository when run as a script."""
+    """The app folder (the one holding ``launch.py``): ``OPENAUTEUR_APP_ROOT`` if set (desktop app), else next
+    to the frozen exe or one level up (the desktop app ships the engine unpacked in ``engine/``), or the
+    repository when run as a script."""
+    if os.environ.get("OPENAUTEUR_APP_ROOT"):
+        return Path(os.environ["OPENAUTEUR_APP_ROOT"]).resolve()
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        here = Path(sys.executable).resolve().parent
+        return here if (here / "launch.py").is_file() or not (here.parent / "launch.py").is_file() else here.parent
     return Path(__file__).resolve().parent.parent
 
 
