@@ -10,6 +10,8 @@ _tmp = Path(tempfile.mkdtemp(prefix="openauteur_test_"))
 os.environ["OPENAUTEUR_MEDIA_ROOT"] = str(_tmp / "projects")
 os.environ["OPENAUTEUR_SETTINGS"] = str(_tmp / "settings.json")
 os.environ["OPENAUTEUR_MOCK_DELAY"] = "0"
+# Starlette's TestClient sends "Host: testserver"; the app otherwise answers on loopback hosts only.
+os.environ.setdefault("OPENAUTEUR_ALLOWED_HOSTS", "testserver")
 
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))

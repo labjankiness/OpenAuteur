@@ -29,3 +29,12 @@ backend/gguf_models/
 
 # Installers copied to the top of the project folder by installer/build.py
 /OpenAuteur-Setup-*.exe
+
+# Secrets & build artefacts that must never be committed
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+nsecure-result.json

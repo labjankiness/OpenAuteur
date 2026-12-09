@@ -11,6 +11,10 @@ setup + launcher) -> the app files are staged in ``build/installer/stage`` -> th
 * ``inno``: the browser-based preview, frozen as ``OpenAuteur.exe`` and packed by Inno Setup's ``ISCC``
   into ``dist/OpenAuteur-Setup-<v>.exe``.
 
+Both targets freeze the engine ``--onedir`` (no self-extraction into %TEMP%, which antivirus blocks) and
+``--noupx`` (UPX-packed binaries are flagged far more often), with a Windows version resource so the exe isn't
+an anonymous binary. The staged app is checked before packing: no secrets, envs, tests or source maps.
+
 The finished installer is copied to the top of the main project folder as ``OpenAuteur-Setup-<v>.exe``.
 Needs Node (build only), ``pip install pyinstaller`` in the running Python, and Inno Setup 6.
 Argument lists only, no shell (CLAUDE.md rule 6).
@@ -33,9 +37,14 @@ DIST = ROOT / "dist"
 
 # Never shipped: local environments, user data, secrets, caches, tests.
 BACKEND_IGNORE = shutil.ignore_patterns(
-    ".venv", "venv", "__pycache__", "*.pyc", ".pytest_cache", "tests", "projects", "outputs", "temp",
-    "settings.json", "settings.json.tmp", "render_timings.json", "gguf_models", "*.log",
+    ".venv", "venv", "__pycache__", "*.pyc", ".pytest_cache", ".mypy_cache", ".ruff_cache", "tests", "projects",
+    "outputs", "temp", "settings.json", "settings.json.tmp", "render_timings.json", "gguf_models", "*.log",
+    ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.map",
 )
+# Must never reach the installer, whatever the ignore list missed (PyInstaller's ``_internal`` is exempt).
+FORBIDDEN_NAMES = {".env", "settings.json", "render_timings.json", ".git"}
+FORBIDDEN_SUFFIXES = {".map", ".pem", ".key", ".pfx", ".p12", ".log"}
+FORBIDDEN_DIRS = {".venv", "venv", "node_modules", "projects", "gguf_models", "tests", "__pycache__", ".git"}
 
 
 def find_iscc() -> Optional[Path]:
@@ -63,20 +72,76 @@ def build_frontend() -> None:
     run([npm, "run", "build"], ROOT / "frontend")
 
 
-def freeze_bootstrap(name: str = "OpenAuteur", onedir: bool = False) -> Path:
-    """Freeze ``bootstrap.py``. ``onedir`` ships it unpacked (a folder with the exe and its DLLs): a one-file
-    exe unpacks its DLLs into %TEMP% on every start, which antivirus software can block ("Failed to extract
+def version_tuple(version: str) -> tuple[int, int, int, int]:
+    parts = [int(p) for p in version.split(".") if p.isdigit()][:4]
+    return tuple(parts + [0] * (4 - len(parts)))  # type: ignore[return-value]
+
+
+def version_resource(version: str, description: str = "OpenAuteur engine") -> str:
+    """PyInstaller ``--version-file`` contents: the exe's Details tab (publisher, product, version)."""
+    v = version_tuple(version)
+    strings = {
+        "CompanyName": "OpenAuteur contributors",
+        "FileDescription": description,
+        "FileVersion": version,
+        "InternalName": "OpenAuteur",
+        "LegalCopyright": "OpenAuteur contributors",
+        "ProductName": "OpenAuteur",
+        "ProductVersion": version,
+    }
+    entries = ",\n".join(f"        StringStruct({k!r}, {val!r})" for k, val in strings.items())
+    return (
+        "VSVersionInfo(\n"
+        f"  ffi=FixedFileInfo(filevers={v}, prodvers={v}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0,"
+        " date=(0, 0)),\n"
+        "  kids=[\n"
+        "    StringFileInfo([StringTable('040904B0', [\n"
+        f"{entries}\n"
+        "    ])]),\n"
+        "    VarFileInfo([VarStruct('Translation', [1033, 1200])])\n"
+        "  ]\n"
+        ")\n"
+    )
+
+
+def freeze_command(name: str, version_file: Path) -> list[str]:
+    return [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx", "--console",
+            "--name", name, "--version-file", str(version_file), "--distpath", str(BUILD / "exe"),
+            "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")]
+
+
+def freeze_bootstrap(name: str = "OpenAuteur", version: str = "0.0.0") -> Path:
+    """Freeze ``bootstrap.py`` unpacked (``--onedir``: a folder with the exe and ``_internal/``). A one-file exe
+    unpacks its DLLs into %TEMP% on every start, which antivirus software can block ("Failed to extract
     VCRUNTIME140.dll: Permission denied" under Trend Micro)."""
     out = BUILD / "exe"
     if out.exists():
         shutil.rmtree(out)
-    run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir" if onedir else "--onefile",
-         "--console", "--name", name, "--distpath", str(out), "--workpath", str(BUILD / "pyinstaller"),
-         "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")])
-    return out / name if onedir else out / f"{name}.exe"
+    BUILD.mkdir(parents=True, exist_ok=True)
+    version_file = BUILD / "version_info.txt"
+    version_file.write_text(version_resource(version), encoding="utf-8")
+    run(freeze_command(name, version_file))
+    return out / name
 
 
-def stage(exe: Path) -> Path:
+def audit_stage(stage_dir: Path) -> list[str]:
+    """Files in the staged app that must not ship (secrets, local envs, user data, source maps)."""
+    bad = []
+    for path in stage_dir.rglob("*"):
+        rel = path.relative_to(stage_dir)
+        if "_internal" in rel.parts:
+            continue  # the frozen engine's own Python runtime
+        if path.is_file() and (path.name in FORBIDDEN_NAMES or path.name.startswith(".env")
+                               or path.suffix.lower() in FORBIDDEN_SUFFIXES):
+            bad.append(rel.as_posix())
+        elif path.is_dir() and path.name in FORBIDDEN_DIRS:
+            bad.append(rel.as_posix() + "/")
+    return sorted(bad)
+
+
+def stage(frozen: Path, engine_subdir: bool) -> Path:
+    """Stage the app. The desktop app keeps the engine in ``engine/``; the browser preview puts
+    ``OpenAuteur.exe`` + ``_internal/`` next to ``launch.py``."""
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
@@ -88,10 +153,13 @@ def stage(exe: Path) -> Path:
     shutil.copytree(dist, STAGE / "frontend" / "dist")
     for name in ("launch.py", "README.md"):
         shutil.copy2(ROOT / name, STAGE / name)
-    if exe.is_dir():
-        shutil.copytree(exe, STAGE / "engine")  # unpacked engine: engine/<name>.exe + engine/_internal/
+    if engine_subdir:
+        shutil.copytree(frozen, STAGE / "engine")  # unpacked engine: engine/<name>.exe + engine/_internal/
     else:
-        shutil.copy2(exe, STAGE / exe.name)
+        shutil.copytree(frozen, STAGE, dirs_exist_ok=True)  # OpenAuteur.exe + _internal/ at the top
+    bad = audit_stage(STAGE)
+    if bad:
+        raise SystemExit("Refusing to package files that must not ship: " + ", ".join(bad))
     return STAGE
 
 
@@ -153,10 +221,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not args.skip_frontend:
         build_frontend()
     if args.target == "desktop":
-        stage(freeze_bootstrap("OpenAuteur-engine", onedir=True))
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version), engine_subdir=True)
         out = build_desktop(args.version)
     else:
-        stage(freeze_bootstrap("OpenAuteur"))
+        stage(freeze_bootstrap("OpenAuteur", args.version), engine_subdir=False)
         out = compile_installer(args.version)
     print(f"[build] installer: {publish_to_project_folder(out)}")
     return 0
