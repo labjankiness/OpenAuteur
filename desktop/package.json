@@ -1,0 +1,40 @@
+{
+  "name": "openauteur-desktop",
+  "productName": "OpenAuteur",
+  "version": "0.2.0",
+  "description": "OpenAuteur desktop app: AI video studio running on your own GPU",
+  "author": "OpenAuteur contributors",
+  "homepage": "https://github.com/labjankiness/OpenAuteur",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "pack": "electron-builder --win --dir --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.labjankiness.openauteur",
+    "productName": "OpenAuteur",
+    "directories": {
+      "output": "../dist/desktop"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/installer/stage",
+        "to": "app",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": [{ "target": "dir", "arch": ["x64"] }]
+    }
+  }
+}

@@ -33,9 +33,14 @@ class SetupError(RuntimeError):
 
 
 def app_root() -> Path:
-    """The install folder: next to the frozen exe, or the repository when run as a script."""
+    """The app folder (the one holding ``launch.py``): ``OPENAUTEUR_APP_ROOT`` if set (desktop app), else next
+    to the frozen exe or one level up (the desktop app ships the engine unpacked in ``engine/``), or the
+    repository when run as a script."""
+    if os.environ.get("OPENAUTEUR_APP_ROOT"):
+        return Path(os.environ["OPENAUTEUR_APP_ROOT"]).resolve()
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        here = Path(sys.executable).resolve().parent
+        return here if (here / "launch.py").is_file() or not (here.parent / "launch.py").is_file() else here.parent
     return Path(__file__).resolve().parent.parent
 
 
@@ -126,8 +131,9 @@ def run_checked(command: list[str], what: str) -> None:
 
 
 def ensure_environment(root: Path) -> Path:
-    """``backend/.venv`` with the requirements installed; returns its Python."""
-    venv = root / "backend" / ".venv"
+    """The app's venv with the requirements installed; returns its Python. ``OPENAUTEUR_VENV`` moves it out of
+    the install folder (the desktop app keeps it in the user's data folder so updates don't wipe it)."""
+    venv = Path(os.environ["OPENAUTEUR_VENV"]) if os.environ.get("OPENAUTEUR_VENV") else root / "backend" / ".venv"
     requirements = root / "backend" / "requirements.txt"
     python = venv_python(venv)
     if python is None:

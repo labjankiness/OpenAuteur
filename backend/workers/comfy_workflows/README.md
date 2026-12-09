@@ -22,7 +22,7 @@ Placeholders filled by `visual_worker.py`: `{{PROMPT}} {{NEGATIVE}} {{SEED}} {{W
 plus the sampler values `{{STEPS}} {{CFG}} {{LORA}} {{LORA_STRENGTH}}`. `wan21_t2v_api.json` is the **quality** preset (30 steps, cfg 6).
 The `video_steps` / `video_cfg` / `video_resolution` settings override the preset; custom workflows can use the same placeholders.
 Thumbnails come from the rendered video by default (`thumbnail_source: "frame"`). Flux runs only with `"flux"`, or when nothing has been rendered yet.
-ComfyUI speed-ups (PyTorch cu130, SageAttention) are described in `SETUP_CHECKLIST.md` § 5.
+ComfyUI speed-ups (PyTorch cu130, SageAttention) are described in `docs/SETUP_CHECKLIST.md` § 5.
 
 To use LTX-Video, a larger Wan model, or depth-conditioned generation from the Blender passes, build the
 graph in ComfyUI and export it with **Save (API Format)**, then put the placeholders into the matching

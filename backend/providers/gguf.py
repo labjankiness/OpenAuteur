@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 HF_BASE = os.environ.get("OPENAUTEUR_HF_BASE", "https://huggingface.co").rstrip("/")
 # Not backend/models (that is the Pydantic package); git-ignored
-DEFAULT_GGUF_DIR = Path(__file__).resolve().parent.parent / "gguf_models"
+DEFAULT_GGUF_DIR = Path(os.environ["OPENAUTEUR_GGUF_DIR"]) if os.environ.get("OPENAUTEUR_GGUF_DIR") else Path(__file__).resolve().parent.parent / "gguf_models"
 DEFAULT_PORT = 8081
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}\.gguf$", re.IGNORECASE)

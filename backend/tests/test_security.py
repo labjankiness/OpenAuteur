@@ -79,7 +79,8 @@ def test_stage_audit_flags_secrets_envs_and_source_maps(tmp_path):
     (tmp_path / "backend" / ".env").write_text("KEY=x")
     (tmp_path / "frontend" / "dist" / "assets").mkdir(parents=True)
     (tmp_path / "frontend" / "dist" / "assets" / "index.js.map").write_text("{}")
-    (tmp_path / "_internal" / "tests").mkdir(parents=True)  # PyInstaller runtime folders are fine
+    (tmp_path / "engine" / "_internal" / "tests").mkdir(parents=True)  # PyInstaller runtime folders are fine
+    (tmp_path / "engine" / "_internal" / "x.log").write_text("")
     (tmp_path / "OpenAuteur.exe").write_bytes(b"MZ")
     assert build.audit_stage(tmp_path) == ["backend/.env", "backend/.venv/", "frontend/dist/assets/index.js.map"]
 
@@ -96,10 +97,10 @@ def test_backend_ignore_drops_env_and_key_files(tmp_path):
 
 def test_frozen_launcher_is_not_packed_or_self_extracting(tmp_path):
     build = _build()
-    cmd = build.freeze_command(tmp_path / "v.txt")
+    cmd = build.freeze_command("OpenAuteur-engine", tmp_path / "v.txt")
     assert "--onedir" in cmd and "--noupx" in cmd and "--onefile" not in cmd
     assert "--uac-admin" not in cmd  # runs as the standard user
     resource = build.version_resource("1.2.3")
     assert "filevers=(1, 2, 3, 0)" in resource and "'ProductName', 'OpenAuteur'" in resource
-    iss = (REPO / "installer" / "OpenAuteur.iss").read_text(encoding="utf-8")
-    assert "PrivilegesRequired=lowest" in iss
+    for name in ("OpenAuteur.iss", "OpenAuteur-desktop.iss"):
+        assert "PrivilegesRequired=lowest" in (REPO / "installer" / name).read_text(encoding="utf-8")

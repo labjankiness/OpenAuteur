@@ -1,14 +1,21 @@
-"""Build the Windows installer ``dist/OpenAuteur-Setup-<version>.exe``.
+"""Build the Windows installer.
 
-    backend/.venv/Scripts/python installer/build.py [--version 0.1.0] [--skip-frontend]
+    backend/.venv/Scripts/python installer/build.py [--target desktop|inno] [--version 0.2.0] [--skip-frontend]
 
-Steps: ``npm run build`` (the editor) -> PyInstaller freezes ``installer/bootstrap.py`` into ``OpenAuteur.exe``
--> the app files are staged in ``build/installer/stage`` (and checked: no secrets, envs or source maps)
--> Inno Setup's ``ISCC`` compiles ``OpenAuteur.iss``.
+Steps: ``npm run build`` (the editor) -> PyInstaller freezes ``installer/bootstrap.py`` (first-start Python
+setup + launcher) -> the app files are staged in ``build/installer/stage`` -> then either
 
-Antivirus-friendly freezing: ``--onedir`` (no self-extraction into %TEMP% at every start, a common heuristic
-trigger for packed PyInstaller apps), ``--noupx`` (UPX-packed binaries are flagged far more often), and a
-Windows version resource (company, product, version) so the exe isn't an anonymous binary.
+* ``desktop`` (default): the Electron app in ``desktop/`` with the stage as its ``resources/app`` and the
+  frozen engine unpacked in ``engine/OpenAuteur-engine.exe``; electron-builder makes the app folder and
+  Inno Setup packs it (``installer/OpenAuteur-desktop.iss``);
+* ``inno``: the browser-based preview, frozen as ``OpenAuteur.exe`` and packed by Inno Setup's ``ISCC``
+  into ``dist/OpenAuteur-Setup-<v>.exe``.
+
+Both targets freeze the engine ``--onedir`` (no self-extraction into %TEMP%, which antivirus blocks) and
+``--noupx`` (UPX-packed binaries are flagged far more often), with a Windows version resource so the exe isn't
+an anonymous binary. The staged app is checked before packing: no secrets, envs, tests or source maps.
+
+The finished installer is copied to the top of the main project folder as ``OpenAuteur-Setup-<v>.exe``.
 Needs Node (build only), ``pip install pyinstaller`` in the running Python, and Inno Setup 6.
 Argument lists only, no shell (CLAUDE.md rule 6).
 """
@@ -34,7 +41,7 @@ BACKEND_IGNORE = shutil.ignore_patterns(
     "outputs", "temp", "settings.json", "settings.json.tmp", "render_timings.json", "gguf_models", "*.log",
     ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.map",
 )
-# Must never reach the installer, whatever the ignore list missed.
+# Must never reach the installer, whatever the ignore list missed (PyInstaller's ``_internal`` is exempt).
 FORBIDDEN_NAMES = {".env", "settings.json", "render_timings.json", ".git"}
 FORBIDDEN_SUFFIXES = {".map", ".pem", ".key", ".pfx", ".p12", ".log"}
 FORBIDDEN_DIRS = {".venv", "venv", "node_modules", "projects", "gguf_models", "tests", "__pycache__", ".git"}
@@ -70,16 +77,15 @@ def version_tuple(version: str) -> tuple[int, int, int, int]:
     return tuple(parts + [0] * (4 - len(parts)))  # type: ignore[return-value]
 
 
-def version_resource(version: str) -> str:
+def version_resource(version: str, description: str = "OpenAuteur engine") -> str:
     """PyInstaller ``--version-file`` contents: the exe's Details tab (publisher, product, version)."""
     v = version_tuple(version)
     strings = {
         "CompanyName": "OpenAuteur contributors",
-        "FileDescription": "OpenAuteur launcher",
+        "FileDescription": description,
         "FileVersion": version,
         "InternalName": "OpenAuteur",
         "LegalCopyright": "OpenAuteur contributors",
-        "OriginalFilename": "OpenAuteur.exe",
         "ProductName": "OpenAuteur",
         "ProductVersion": version,
     }
@@ -98,20 +104,24 @@ def version_resource(version: str) -> str:
     )
 
 
-def freeze_command(version_file: Path) -> list[str]:
+def freeze_command(name: str, version_file: Path) -> list[str]:
     return [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx", "--console",
-            "--name", "OpenAuteur", "--version-file", str(version_file),
-            "--distpath", str(BUILD / "exe"), "--workpath", str(BUILD / "pyinstaller"),
-            "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")]
+            "--name", name, "--version-file", str(version_file), "--distpath", str(BUILD / "exe"),
+            "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")]
 
 
-def freeze_bootstrap(version: str) -> Path:
-    """Freeze the launcher into ``build/installer/exe/OpenAuteur/`` (``OpenAuteur.exe`` + ``_internal/``)."""
+def freeze_bootstrap(name: str = "OpenAuteur", version: str = "0.0.0") -> Path:
+    """Freeze ``bootstrap.py`` unpacked (``--onedir``: a folder with the exe and ``_internal/``). A one-file exe
+    unpacks its DLLs into %TEMP% on every start, which antivirus software can block ("Failed to extract
+    VCRUNTIME140.dll: Permission denied" under Trend Micro)."""
+    out = BUILD / "exe"
+    if out.exists():
+        shutil.rmtree(out)
     BUILD.mkdir(parents=True, exist_ok=True)
     version_file = BUILD / "version_info.txt"
     version_file.write_text(version_resource(version), encoding="utf-8")
-    run(freeze_command(version_file))
-    return BUILD / "exe" / "OpenAuteur"
+    run(freeze_command(name, version_file))
+    return out / name
 
 
 def audit_stage(stage_dir: Path) -> list[str]:
@@ -119,15 +129,19 @@ def audit_stage(stage_dir: Path) -> list[str]:
     bad = []
     for path in stage_dir.rglob("*"):
         rel = path.relative_to(stage_dir)
+        if "_internal" in rel.parts:
+            continue  # the frozen engine's own Python runtime
         if path.is_file() and (path.name in FORBIDDEN_NAMES or path.name.startswith(".env")
                                or path.suffix.lower() in FORBIDDEN_SUFFIXES):
             bad.append(rel.as_posix())
-        elif path.is_dir() and path.name in FORBIDDEN_DIRS and rel.parts[0] != "_internal":
+        elif path.is_dir() and path.name in FORBIDDEN_DIRS:
             bad.append(rel.as_posix() + "/")
     return sorted(bad)
 
 
-def stage(frozen: Path) -> Path:
+def stage(frozen: Path, engine_subdir: bool) -> Path:
+    """Stage the app. The desktop app keeps the engine in ``engine/``; the browser preview puts
+    ``OpenAuteur.exe`` + ``_internal/`` next to ``launch.py``."""
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
@@ -139,8 +153,10 @@ def stage(frozen: Path) -> Path:
     shutil.copytree(dist, STAGE / "frontend" / "dist")
     for name in ("launch.py", "README.md"):
         shutil.copy2(ROOT / name, STAGE / name)
-    shutil.copy2(frozen / "OpenAuteur.exe", STAGE / "OpenAuteur.exe")
-    shutil.copytree(frozen / "_internal", STAGE / "_internal")  # the frozen launcher's runtime (--onedir)
+    if engine_subdir:
+        shutil.copytree(frozen, STAGE / "engine")  # unpacked engine: engine/<name>.exe + engine/_internal/
+    else:
+        shutil.copytree(frozen, STAGE, dirs_exist_ok=True)  # OpenAuteur.exe + _internal/ at the top
     bad = audit_stage(STAGE)
     if bad:
         raise SystemExit("Refusing to package files that must not ship: " + ", ".join(bad))
@@ -157,16 +173,60 @@ def compile_installer(version: str) -> Path:
     return DIST / f"OpenAuteur-Setup-{version}.exe"
 
 
+def build_desktop(version: str) -> Path:
+    """electron-builder makes the app folder (``--dir``: no NSIS, whose uninstaller step runs a freshly built
+    exe that antivirus blocks); Inno Setup packs it into the installer."""
+    npm = shutil.which("npm")
+    if not npm:
+        raise SystemExit("npm is needed to build the desktop app (https://nodejs.org).")
+    desktop = ROOT / "desktop"
+    if not (desktop / "node_modules" / "electron-builder").is_dir():
+        run([npm, "ci" if (desktop / "package-lock.json").is_file() else "install", "--no-audit", "--no-fund"], desktop)
+    run([npm, "run", "pack", "--", f"-c.extraMetadata.version={version}"], desktop)
+    app_dir = DIST / "desktop" / "win-unpacked"
+    iscc = find_iscc()
+    if iscc is None:
+        raise SystemExit("Inno Setup 6 (ISCC.exe) was not found: install it from https://jrsoftware.org/isdl.php.")
+    run([str(iscc), f"/DAppVersion={version}", f"/DAppDir={app_dir}", f"/O{DIST}",
+         str(ROOT / "installer" / "OpenAuteur-desktop.iss")])
+    return DIST / f"OpenAuteur-Setup-{version}.exe"
+
+
+def main_checkout() -> Path:
+    """The main project folder, also when building from a git worktree inside ``.claude/worktrees``."""
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(ROOT),
+                                capture_output=True, text=True, check=True).stdout.strip()
+        return Path(common).parent
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+
+
+def publish_to_project_folder(installer: Path) -> Path:
+    """Copy the installer to the top of the main project folder (git-ignored), replacing older ones there."""
+    top = main_checkout()
+    for old in top.glob("OpenAuteur-Setup-*.exe"):
+        old.unlink()
+    target = top / installer.name
+    shutil.copy2(installer, target)
+    return target
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
-    parser.add_argument("--version", default="0.1.0")
+    parser.add_argument("--target", choices=["desktop", "inno"], default="desktop")
+    parser.add_argument("--version", default="0.2.0")
     parser.add_argument("--skip-frontend", action="store_true", help="reuse the existing frontend/dist")
     args = parser.parse_args(argv)
     if not args.skip_frontend:
         build_frontend()
-    stage(freeze_bootstrap(args.version))
-    out = compile_installer(args.version)
-    print(f"[build] installer: {out}")
+    if args.target == "desktop":
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version), engine_subdir=True)
+        out = build_desktop(args.version)
+    else:
+        stage(freeze_bootstrap("OpenAuteur", args.version), engine_subdir=False)
+        out = compile_installer(args.version)
+    print(f"[build] installer: {publish_to_project_folder(out)}")
     return 0
 
 

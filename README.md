@@ -37,14 +37,20 @@ OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**
 
 ---
 
-## Windows Installer (preview)
+## Desktop App (Windows, preview)
 
-Build it with `backend/.venv/Scripts/python installer/build.py`, which writes `dist/OpenAuteur-Setup-<version>.exe` (about 9 MB). The build needs Node, PyInstaller and Inno Setup 6.
+OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and taskbar icon, no browser.
 
-* The installer puts the app in `%LOCALAPPDATA%\Programs\OpenAuteur`, with no admin prompt, and adds Start menu and desktop shortcuts.
-* The first start of `OpenAuteur.exe` finds Python 3.10–3.13, or offers to install 3.12 with winget. It then creates the app's environment, installs the packages and opens the editor at `http://127.0.0.1:8000`. Node is not needed: the backend serves the built editor.
-* Models, ComfyUI and the AI audio packages are not bundled yet. The in-app **Setup check** lists what is missing.
-* The installer and `OpenAuteur.exe` are not code-signed yet, so Windows SmartScreen or antivirus software may warn or block them.
+* **Build:** `backend/.venv/Scripts/python installer/build.py`. The finished installer, `OpenAuteur-Setup-<version>.exe` (about 130 MB), is copied to the top of the project folder. The build needs Node, PyInstaller and Inno Setup 6, and runs `npm install` in `desktop/` the first time. Electron makes the app folder and Inno Setup packs it (`installer/OpenAuteur-desktop.iss`).
+* **Install:** per user, with no admin prompt. It adds Start menu and desktop shortcuts, and offers to remove earlier test versions first.
+* **First start:** a loading screen shows the setup progress. The bundled engine (`OpenAuteur-engine.exe`, frozen from `installer/bootstrap.py`) finds Python 3.10–3.13, or asks before installing 3.12 with winget, then sets up the app's Python packages. The editor then opens in the window. The backend serves the built editor on `127.0.0.1:8000`, or the next free port.
+* **Your data:** projects, settings, the Python environment and downloaded GGUF models live in `%APPDATA%\OpenAuteur`, so updates and uninstalls keep them. **Help → Open data folder** opens it.
+* **Closing:** closing the window stops the engine and everything it started.
+* **Microphone:** allowed for the editor only, for voice input.
+* **Not bundled yet:** models, ComfyUI and the AI audio packages. The in-app **Setup check** lists what is missing.
+* **Not signed yet:** neither the installer nor the engine is code-signed, so Windows SmartScreen or antivirus software may warn or block them.
+* **Older preview:** `installer/build.py --target inno` still builds the browser-based Inno Setup installer.
+* **Development:** in `desktop/`, run `npm install`, then `npm start`. Set `OPENAUTEUR_PYTHON` to your backend venv's Python.
 
 ## Quick Start (from source)
 
@@ -88,11 +94,14 @@ Contract-first hub and spoke around `shared/`:
 
 ---
 
-## Repository Structure
+## Project Folder
 
-* `CLAUDE.md`: architecture rules, cross-platform constraints, lanes.
-* `PROGRESS.md`: build tracker (Lane A: frontend/contracts/API; Lane B: scheduler/workers/renderer).
-* `PROMPTS.md`: prompts for each work slice.
-* `SETUP_CHECKLIST.md`: environment checklist.
-* `launch.py` / `OpenAuteur.bat`: one-click launcher.
-* `shared/`, `frontend/`, `backend/`: see above.
+* `OpenAuteur-Setup-<version>.exe`: the latest desktop installer, once built (not in git).
+* `OpenAuteur.bat` / `launch.py`: run OpenAuteur from source.
+* `README.md`, `CLAUDE.md`: overview, and the architecture rules for AI coding agents.
+* `docs/`: `PROGRESS.md` (build tracker; Lane A frontend/contracts/API, Lane B scheduler/workers/renderer), `PROMPTS.md` (work-slice prompts), `SETUP_CHECKLIST.md` (environment checklist).
+* `frontend/`: the editor (React + TypeScript).
+* `backend/`: FastAPI server, GPU scheduler, AI/3D workers, FFmpeg compiler.
+* `shared/`: JSON contracts and the model catalog.
+* `desktop/`: the Electron desktop app.
+* `installer/`: the first-start engine (`bootstrap.py`), the build script and the Inno Setup scripts.

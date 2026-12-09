@@ -43,12 +43,18 @@ def venv_python(venv: Path) -> Optional[Path]:
 
 
 def backend_python(root: Path) -> Path:
-    """The backend venv of ``root``, or of a parent folder (git worktrees live inside the main checkout)."""
+    """``OPENAUTEUR_VENV`` if set (desktop app), else the backend venv of ``root`` or of a parent folder
+    (git worktrees live inside the main checkout)."""
+    if os.environ.get("OPENAUTEUR_VENV"):
+        found = venv_python(Path(os.environ["OPENAUTEUR_VENV"]))
+        if found:
+            return found
+        raise LaunchError(f"No Python environment in {os.environ['OPENAUTEUR_VENV']} (OPENAUTEUR_VENV).")
     for folder in (root, *root.parents):
         found = venv_python(folder / "backend" / ".venv")
         if found:
             return found
-    raise LaunchError(f"No backend/.venv found for {root}. See SETUP_CHECKLIST.md.")
+    raise LaunchError(f"No backend/.venv found for {root}. See docs/SETUP_CHECKLIST.md.")
 
 
 def backend_command(root: Path, python: Path, port: int) -> list[str]:
@@ -66,9 +72,10 @@ def has_dev_frontend(root: Path) -> bool:
 
 
 def settings_comfyui_dir(root: Path) -> Optional[str]:
-    """``comfyui_dir`` from ``backend/settings.json`` (set in Settings → Models), if any."""
+    """``comfyui_dir`` from the settings file (``OPENAUTEUR_SETTINGS`` or ``backend/settings.json``), if any."""
+    path = Path(os.environ["OPENAUTEUR_SETTINGS"]) if os.environ.get("OPENAUTEUR_SETTINGS") else root / "backend" / "settings.json"
     try:
-        value = json.loads((root / "backend" / "settings.json").read_text(encoding="utf-8")).get("comfyui_dir")
+        value = json.loads(path.read_text(encoding="utf-8")).get("comfyui_dir")
     except (OSError, ValueError, AttributeError):
         return None
     return value if isinstance(value, str) and value.strip() else None
@@ -117,7 +124,7 @@ def comfyui_command(folder: Path, extra_flags: Optional[list[str]] = None) -> li
         raise LaunchError(f"{folder} is not a ComfyUI folder with its own venv.")
     command = [str(python), "main.py", "--listen", HOST, "--port", "8188", "--cuda-device", "0"]
     if has_sageattention(python):
-        command.append("--use-sage-attention")  # faster attention; see SETUP_CHECKLIST.md
+        command.append("--use-sage-attention")  # faster attention; see docs/SETUP_CHECKLIST.md
     command.extend(extra_flags or [])
     return command
 

@@ -27,6 +27,9 @@ render_timings.json
 # GGUF chat models downloaded from Hugging Face (Prompt A11)
 backend/gguf_models/
 
+# Installers copied to the top of the project folder by installer/build.py
+/OpenAuteur-Setup-*.exe
+
 # Secrets & build artefacts that must never be committed
 .env
 .env.*

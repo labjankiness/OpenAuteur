@@ -20,15 +20,15 @@
    - Resolve `ffmpeg` and `blender` via `shutil.which()` first, falling back to standard Windows (`C:\Program Files\Blender Foundation\...`), macOS (`/Applications/Blender.app/Contents/MacOS/Blender`), and Linux paths, or a user-configurable `settings.json`.
    - Auto-select FFmpeg hardware video encoders by platform: `h264_nvenc` (NVIDIA), `h264_amf` / `h264_vaapi` (AMD/Intel), `h264_videotoolbox` (macOS), falling back to `libx264`.
 
-## Mandatory Progress Logging (`PROGRESS.md`)
-8. **Auto-Update Tracker:** At the end of EVERY completed task or feature slice—before finishing your response—you MUST update `PROGRESS.md`:
+## Mandatory Progress Logging (`docs/PROGRESS.md`)
+8. **Auto-Update Tracker:** At the end of EVERY completed task or feature slice—before finishing your response—you MUST update `docs/PROGRESS.md`:
    - Check off completed items (`- [ ]` -> `- [x]`) under the lane you worked in (`## Lane A` for frontend/contracts/API work, `## Lane B` for scheduler/workers/renderer work). Claude owns both lanes.
    - Add any newly discovered subtasks or blockers under `### In Progress / Remaining`.
    - Append a concise timestamped bullet under your `### Latest Update Log` summarizing what was built, files modified, and what remains next.
    - Keep each lane's checklist and log inside its own section so the two work streams stay readable.
 
-9. **Prompt Archive & Next-Step Prompts (`PROMPTS.md`):**
-   - Whenever you create, refine, or recommend follow-up prompts for subsequent slices, new features, or cross-lane handoffs, append them into `PROMPTS.md` under the matching section (`## Claude Prompts — Lane A` or `## Claude Prompts — Lane B`) with a clear title and timestamp.
+9. **Prompt Archive & Next-Step Prompts (`docs/PROMPTS.md`):**
+   - Whenever you create, refine, or recommend follow-up prompts for subsequent slices, new features, or cross-lane handoffs, append them into `docs/PROMPTS.md` under the matching section (`## Claude Prompts — Lane A` or `## Claude Prompts — Lane B`) with a clear title and timestamp.
    - Never delete or overwrite earlier prompts; append new ones.
 
 ## Ownership & Lanes
