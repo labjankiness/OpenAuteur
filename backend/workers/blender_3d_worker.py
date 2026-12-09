@@ -62,7 +62,7 @@ def build_command(
 ) -> list[str]:
     width, height = pass_resolution(aspect_ratio)
     frames = max(2, round(duration_sec * PASS_FPS))
-    seed = int(hashlib.sha1(seed_source.encode("utf-8")).hexdigest()[:8], 16)
+    seed = int(hashlib.sha1(seed_source.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16)  # a render seed, not security
     return [
         blender,
         "-b",

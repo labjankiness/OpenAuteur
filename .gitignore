@@ -26,3 +26,12 @@ render_timings.json
 *.blend
 # GGUF chat models downloaded from Hugging Face (Prompt A11)
 backend/gguf_models/
+
+# Secrets & build artefacts that must never be committed
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+nsecure-result.json

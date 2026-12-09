@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api import api_router
 from api.paths import BACKEND_ROOT, MEDIA_ROOT, MEDIA_URL_PREFIX, ensure_dirs
+from api.security import LocalOnlyMiddleware
 
 ensure_dirs()
 
@@ -24,6 +25,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last = outermost: refuse non-localhost Host headers (DNS rebinding) and cross-site writes/WebSockets.
+app.add_middleware(LocalOnlyMiddleware)
 app.include_router(api_router)
 app.mount(MEDIA_URL_PREFIX, StaticFiles(directory=MEDIA_ROOT), name="media")
 
