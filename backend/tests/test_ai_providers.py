@@ -424,7 +424,7 @@ def test_complete_limits_concurrency_and_allows_plain_text(monkeypatch: pytest.M
 def test_chat_mode_replies_without_drafting_or_rendering(client: TestClient, http, monkeypatch: pytest.MonkeyPatch) -> None:
     """Chat mode is text only: it never drafts a plan, pre-warms models or reaches the scheduler."""
     monkeypatch.setattr(showrunner.scheduler_bridge, "prewarm_audio", lambda *a: pytest.fail("chat must not pre-warm"))
-    seen = http(lambda r: httpx.Response(200, json={"message": {"content": json.dumps({"reply": "Open with the 2am panic."})}}))
+    seen = http(lambda r: httpx.Response(200, json={"message": {"content": "Open with the 2am panic."}}))
     _settings(client, llm_provider="ollama", llm_fallbacks=[])
     body = client.post("/api/showrunner/chat", json={
         "message": "hook ideas for exam tips?", "platform_preset": "tiktok",
@@ -434,6 +434,7 @@ def test_chat_mode_replies_without_drafting_or_rendering(client: TestClient, htt
     sent = _body(seen[0])
     assert [m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "user"]
     assert "TikTok" in sent["messages"][-1]["content"]
+    assert "format" not in sent  # plain text, no JSON schema
 
 
 def test_chat_mode_all_providers_failing_is_502(client: TestClient, http) -> None:

@@ -6,10 +6,19 @@ import { useIsPro } from '../../store/uiStore';
 import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
-import { placeholder, sendLabel } from '../../lib/showrunnerMode';
+import { placeholder, sendLabel, splitBold } from '../../lib/showrunnerMode';
 import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
 import { VoiceButton } from './VoiceButton';
+
+/** Chat replies from LLMs use **bold**; show it as bold instead of raw asterisks (no HTML is ever injected). */
+function RichText({ text }: { text: string }) {
+  return (
+    <>
+      {splitBold(text).map((part, i) => (part.bold ? <strong key={i}>{part.text}</strong> : <span key={i}>{part.text}</span>))}
+    </>
+  );
+}
 
 const MODE_TITLES = {
   chat: 'Send to the Showrunner (nothing renders in Chat mode)',
@@ -71,7 +80,7 @@ export function ShowrunnerChat() {
                   : 'mr-6 bg-zinc-800'
             }`}
           >
-            {m.content}
+            <RichText text={m.content} />
             {m.note && <div className="mt-0.5 text-[10px] text-amber-300/80">{m.note}</div>}
           </div>
         ))}

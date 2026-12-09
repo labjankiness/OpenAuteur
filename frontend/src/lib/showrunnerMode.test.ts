@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bypassAcknowledged, acknowledgeBypass, loadMode, saveMode, secondsLeft, sendLabel } from './showrunnerMode';
+import { splitBold, bypassAcknowledged, acknowledgeBypass, loadMode, saveMode, secondsLeft, sendLabel } from './showrunnerMode';
 
 const memory = () => {
   const data = new Map<string, string>();
@@ -32,5 +32,16 @@ describe('showrunner modes', () => {
     expect(sendLabel('chat', false)).toBe('Send');
     expect(sendLabel('plan', true)).toBe('Plan');
     expect(sendLabel('bypass', false)).toContain('now');
+  });
+});
+
+describe('chat formatting', () => {
+  it('turns **bold** into bold parts and leaves stray asterisks alone', () => {
+    expect(splitBold('1. **Hook:** stop scrolling')).toEqual([
+      { text: '1. ', bold: false },
+      { text: 'Hook:', bold: true },
+      { text: ' stop scrolling', bold: false },
+    ]);
+    expect(splitBold('a * b')).toEqual([{ text: 'a * b', bold: false }]);
   });
 });

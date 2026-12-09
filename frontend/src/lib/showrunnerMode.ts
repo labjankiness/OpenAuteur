@@ -87,3 +87,17 @@ export function placeholder(mode: ShowrunnerMode): string {
     ? 'Ask for hooks, scripts or titles. Nothing renders in Chat mode…'
     : 'Describe your video concept, or click the mic and say it…';
 }
+
+/** "**Hook:** text" -> [{bold, "Hook:"}, {plain, " text"}]. Unpaired asterisks stay as they are. */
+export function splitBold(text: string): { text: string; bold: boolean }[] {
+  const parts: { text: string; bold: boolean }[] = [];
+  const re = /\*\*([^*\n]+?)\*\*/g;
+  let last = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index), bold: false });
+    parts.push({ text: m[1], bold: true });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), bold: false });
+  return parts;
+}

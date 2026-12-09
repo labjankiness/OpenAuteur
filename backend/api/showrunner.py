@@ -385,13 +385,7 @@ async def polish_prompt(req: PolishRequest) -> PolishResponse:
 CHAT_SYSTEM_PROMPT = """You are the Showrunner for OpenAuteur, an AI video studio, in brainstorming mode.
 Help the user shape a short video: hooks, angles, scripts, titles, pacing, platform tips. Be concise and
 practical. You cannot render or draft a production plan here: when the idea is ready, tell the user to switch
-to Plan, Auto or Bypass mode and press the button. Output ONLY JSON matching the schema."""
-
-CHAT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {"reply": {"type": "string", "minLength": 1}},
-    "required": ["reply"],
-}
+to Plan, Auto or Bypass mode and press the button. Answer in plain text (short lists are fine), no JSON."""
 
 chat_router = APIRouter(prefix="/api/showrunner", tags=["plan"])
 
@@ -420,17 +414,16 @@ async def chat(req: ChatRequest) -> ChatResponse:
     ]
     messages.append({"role": "user", "content": req.message + _platform_hint(req.platform_preset)})
     llm_req = llm_providers.LLMRequest(
-        system=CHAT_SYSTEM_PROMPT, messages=messages, schema=CHAT_SCHEMA, schema_name="chat_reply", max_tokens=1500,
+        system=CHAT_SYSTEM_PROMPT, messages=messages, max_tokens=1500,  # plain text: small models garble a 1-field JSON reply
     )
     attempts: list[dict[str, str]] = []
     for pid in provider_chain(None, settings):
         try:
             provider = llm_providers.get(pid)
-            raw = json.loads(llm_providers.extract_json_text(await provider.run(llm_req, settings, settings.llm_timeout_sec)))
-            text = str(raw.get("reply") or "").strip() if isinstance(raw, dict) else ""
+            text = (await provider.run(llm_req, settings, settings.llm_timeout_sec)).strip()
             if not text:
                 raise ValueError("empty reply")
-        except (llm_providers.ProviderError, httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        except (llm_providers.ProviderError, httpx.HTTPError, TypeError, ValueError) as exc:
             attempts.append({"provider": pid, "error": _short(exc)})
             continue
         return ChatResponse(reply=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
