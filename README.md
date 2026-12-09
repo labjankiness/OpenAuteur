@@ -49,7 +49,7 @@ OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and t
 * **Closing:** closing the window stops the engine and everything it started.
 * **Microphone:** allowed for the editor only, for voice input.
 * **Not bundled yet:** models, ComfyUI and the AI audio packages. The in-app **Setup check** lists what is missing.
-* **Not signed yet:** neither the installer nor the engine is code-signed, so Windows SmartScreen or antivirus software may warn or block them.
+* **Code signing:** optional and off until you set it up. Builds are unsigned by default, and Windows SmartScreen or antivirus software may warn about or block them. To sign, set one of the environment variables described in `installer/signing.py` and build with `--sign require`. It works with a certificate in your Windows certificate store (`OPENAUTEUR_SIGN_CERT_SHA1`), Azure Trusted Signing (`OPENAUTEUR_SIGN_DLIB` + `OPENAUTEUR_SIGN_METADATA`) or any other signer (`OPENAUTEUR_SIGN_COMMAND`). The build then signs the engine, the app, the setup and its uninstaller.
 * **Older preview:** `installer/build.py --target inno` still builds the browser-based Inno Setup installer.
 * **Development:** in `desktop/`, run `npm install`, then `npm start`. Set `OPENAUTEUR_PYTHON` to your backend venv's Python.
 
