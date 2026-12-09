@@ -1,5 +1,6 @@
 """Prompt A8: platform presets + export settings (contract v1.4.0), first-run setup checks."""
 
+import sys
 import json
 import shutil
 import subprocess
@@ -259,6 +260,9 @@ def test_setup_check_reports_whats_missing():
     assert ("vae", "wan_2.1_vae.safetensors") in missing
     assert ("checkpoints", "flux1-schnell-fp8.safetensors") in missing
     assert set(result["packages"]) == set(setup_check.AUDIO_PACKAGES)
+    # The install hint names this backend's own Python (the desktop app has its own environment).
+    assert sys.executable in result["packages_install"]
+    assert "requirements-ai.txt" in result["packages_install"]
 
 
 def test_status_setup_section(client):

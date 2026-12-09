@@ -356,6 +356,8 @@ export interface SetupCheck {
   ffmpeg: { found: boolean; path: string | null };
   /** Python packages of the local audio workers in the backend's environment. */
   packages: Record<string, boolean>;
+  /** Exact command(s) that install the missing packages into the backend's own Python environment. */
+  packages_install?: string;
 }
 
 export interface GeneratePlanRequest {

@@ -69,6 +69,10 @@ describe('first-run setup check', () => {
     );
     expect(byId(items, 'ffmpeg')?.fix).toBe('brew install ffmpeg');
     expect(byId(items, 'audio')?.detail).toContain('kokoro, faster_whisper');
+    const own = setupItems(
+      status({}, { packages: { torch: false, kokoro: true, faster_whisper: true }, packages_install: '"C:/env/python.exe" -m pip …' }),
+    );
+    expect(byId(own, 'audio')?.fix).toBe('"C:/env/python.exe" -m pip …');
     expect(ffmpegInstallHint('Windows')).toContain('winget');
   });
 

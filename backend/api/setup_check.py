@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
@@ -35,6 +36,18 @@ MODEL_INPUTS: dict[str, str] = {
 CLASS_INPUT_FOLDERS: dict[str, dict[str, str]] = {"UnetLoaderGGUF": {"unet_name": "unet_gguf"}}
 # Python packages the local audio workers import (AudioCraft usually lives in its own venv, see audio_warnings).
 AUDIO_PACKAGES = ("torch", "kokoro", "faster_whisper")
+REQUIREMENTS_AI = Path(__file__).resolve().parent.parent / "requirements-ai.txt"
+
+
+def packages_install_command() -> str:
+    """The exact command that installs the audio packages into the environment this backend runs in (the
+    desktop app keeps its own one under %APPDATA%, so a generic ``backend/.venv`` hint would be wrong).
+    PyTorch comes first, CUDA build, as requirements-ai.txt explains."""
+    py = f'"{sys.executable}"'
+    torch = f"{py} -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128"
+    if sys.platform == "darwin":
+        torch = f"{py} -m pip install torch torchaudio"
+    return "\n".join([torch, f'{py} -m pip install -r "{REQUIREMENTS_AI}"'])
 
 
 def required_models(workflow: dict[str, Any]) -> list[tuple[str, str]]:
@@ -171,4 +184,5 @@ async def setup_check(settings: AppSettings, comfy_reachable: bool, client: Opti
         "comfyui_models": comfy,
         "ffmpeg": {"found": bool(ffmpeg), "path": ffmpeg},
         "packages": {name: importlib.util.find_spec(name) is not None for name in AUDIO_PACKAGES},
+        "packages_install": packages_install_command(),
     }
