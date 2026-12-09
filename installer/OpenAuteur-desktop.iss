@@ -113,8 +113,15 @@ begin
     ForceDirectories(ExpandConstant('{userappdata}\OpenAuteur'));
     RenameFile(ExtractFileDir(Preview) + '\backend\projects', ExpandConstant('{userappdata}\OpenAuteur\projects-from-preview'));
   end;
-  if (Nsis <> '') and FileExists(Nsis) then
-    RunUninstaller(Nsis, '/S /currentuser', NsisKey);
+  // Preview first: the NSIS uninstaller deletes the whole folder, the preview's unins000.exe included,
+  // which would leave a stale 0.1.0 entry pointing at the new install's own unins000.exe.
   if (Preview <> '') and FileExists(Preview) then
     RunUninstaller(Preview, '/SILENT /NORESTART', PreviewKey);
+  if (Nsis <> '') and FileExists(Nsis) then
+    RunUninstaller(Nsis, '/S /currentuser', NsisKey);
+  // Entries whose uninstaller is already gone are stale: drop them.
+  if RegKeyExists(HKCU, UninstallKey + PreviewKey) and not FileExists(UninstallerOf(PreviewKey)) then
+    RegDeleteKeyIncludingSubkeys(HKCU, UninstallKey + PreviewKey);
+  if RegKeyExists(HKCU, UninstallKey + NsisKey) and not FileExists(UninstallerOf(NsisKey)) then
+    RegDeleteKeyIncludingSubkeys(HKCU, UninstallKey + NsisKey);
 end;
