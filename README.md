@@ -37,14 +37,20 @@ OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**
 
 ---
 
-## Windows Installer (preview)
+## Desktop App (Windows, preview)
 
-Build it with `backend/.venv/Scripts/python installer/build.py`, which writes `dist/OpenAuteur-Setup-<version>.exe` (about 9 MB). The build needs Node, PyInstaller and Inno Setup 6.
+OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and taskbar icon, no browser.
 
-* The installer puts the app in `%LOCALAPPDATA%\Programs\OpenAuteur`, with no admin prompt, and adds Start menu and desktop shortcuts.
-* The first start of `OpenAuteur.exe` finds Python 3.10–3.13, or offers to install 3.12 with winget. It then creates the app's environment, installs the packages and opens the editor at `http://127.0.0.1:8000`. Node is not needed: the backend serves the built editor.
-* Models, ComfyUI and the AI audio packages are not bundled yet. The in-app **Setup check** lists what is missing.
-* The installer and `OpenAuteur.exe` are not code-signed yet, so Windows SmartScreen or antivirus software may warn or block them.
+* **Build:** `backend/.venv/Scripts/python installer/build.py` writes `dist/desktop/OpenAuteur-Setup-<version>.exe` (about 130 MB). The build needs Node and PyInstaller, and runs `npm install` in `desktop/` the first time.
+* **Install:** per user, with no admin prompt and a choice of folder. It adds Start menu and desktop shortcuts.
+* **First start:** a loading screen shows the setup progress. The bundled engine (`OpenAuteur-engine.exe`, frozen from `installer/bootstrap.py`) finds Python 3.10–3.13, or asks before installing 3.12 with winget, then sets up the app's Python packages. The editor then opens in the window. The backend serves the built editor on `127.0.0.1:8000`, or the next free port.
+* **Your data:** projects, settings, the Python environment and downloaded GGUF models live in `%APPDATA%\OpenAuteur`, so updates and uninstalls keep them. **Help → Open data folder** opens it.
+* **Closing:** closing the window stops the engine and everything it started.
+* **Microphone:** allowed for the editor only, for voice input.
+* **Not bundled yet:** models, ComfyUI and the AI audio packages. The in-app **Setup check** lists what is missing.
+* **Not signed yet:** neither the installer nor the engine is code-signed, so Windows SmartScreen or antivirus software may warn or block them.
+* **Older preview:** `installer/build.py --target inno` still builds the browser-based Inno Setup installer.
+* **Development:** in `desktop/`, run `npm install`, then `npm start`. Set `OPENAUTEUR_PYTHON` to your backend venv's Python.
 
 ## Quick Start (from source)
 

@@ -1,0 +1,58 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const engine = require('../src/engine');
+
+test('packaged app runs the engine exe with all user data outside the install folder', () => {
+  const cmd = engine.engineCommand({
+    packaged: true,
+    resourcesPath: path.join('C:', 'Apps', 'OpenAuteur', 'resources'),
+    repoRoot: 'unused',
+    userData: path.join('C:', 'Users', 'u', 'AppData', 'Roaming', 'OpenAuteur'),
+    port: 8000,
+    platform: 'win32',
+    env: { PATH: 'x' },
+  });
+  assert.equal(path.basename(cmd.command), 'OpenAuteur-engine.exe');
+  assert.deepEqual(cmd.args, ['--no-browser', '--backend-port', '8000']);
+  for (const key of ['OPENAUTEUR_VENV', 'OPENAUTEUR_SETTINGS', 'OPENAUTEUR_MEDIA_ROOT', 'OPENAUTEUR_GGUF_DIR']) {
+    assert.ok(cmd.env[key].includes('Roaming'), key);
+  }
+  assert.equal(cmd.env.PATH, 'x');
+  assert.equal(cmd.env.PYTHONUNBUFFERED, '1');
+});
+
+test('development runs launch.py from the repository with the developer settings', () => {
+  const cmd = engine.engineCommand({
+    packaged: false, resourcesPath: '', repoRoot: '/repo', userData: '/ud', port: 8003, platform: 'linux', env: {},
+  });
+  assert.equal(cmd.command, 'python3');
+  assert.deepEqual(cmd.args.slice(1), ['--root', '/repo', '--built', '--no-browser', '--backend-port', '8003']);
+  assert.equal(cmd.env.OPENAUTEUR_SETTINGS, undefined);
+});
+
+test('yes/no questions from the first-start setup are recognised', () => {
+  const q = '[OpenAuteur] Python 3.10-3.13 was not found. Install Python 3.12 now with winget (about 30 MB)? [Y/n] ';
+  assert.ok(engine.isQuestion(q));
+  assert.equal(engine.questionText(q), 'Python 3.10-3.13 was not found. Install Python 3.12 now with winget (about 30 MB)?');
+  assert.ok(!engine.isQuestion('[OpenAuteur] starting backend...'));
+});
+
+test('output is split into lines and a prompt without a newline is delivered', () => {
+  const lines = [];
+  const s = engine.lineSplitter((l) => lines.push(l));
+  s.push('[OpenAuteur] one\r\n[Open');
+  s.push('Auteur] two\n\nInstall? [Y/n] ');
+  assert.deepEqual(lines, ['[OpenAuteur] one', '[OpenAuteur] two', 'Install? [Y/n] ']);
+  s.push('tail without newline');
+  s.flush();
+  assert.equal(lines.at(-1), 'tail without newline');
+});
+
+test('port 8000 is preferred, else the next free one', async () => {
+  assert.equal(await engine.choosePort(async () => true), 8000);
+  assert.equal(await engine.choosePort(async (p) => p >= 8002), 8002);
+  await assert.rejects(engine.choosePort(async () => false), /No free port/);
+});

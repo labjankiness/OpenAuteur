@@ -1,0 +1,237 @@
+// OpenAuteur desktop app (Electron main process).
+// One window: a loading screen while the Python engine starts (first start sets up Python, a few
+// minutes), then the editor served by the engine on 127.0.0.1. Closing the window stops the engine.
+
+'use strict';
+
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
+const { execFileSync, spawn } = require('node:child_process');
+const http = require('node:http');
+const path = require('node:path');
+const engine = require('./engine');
+
+let mainWindow = null;
+let engineProc = null;
+let appUrl = null;
+let quitting = false;
+const logLines = [];
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+  app.whenReady().then(start);
+}
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed() && !appUrl) mainWindow.webContents.send(channel, payload);
+}
+
+function log(line) {
+  logLines.push(line);
+  if (logLines.length > 400) logLines.shift();
+  send('oa:log', line);
+}
+
+function isAppUrl(url) {
+  return Boolean(appUrl) && typeof url === 'string' && url.startsWith(appUrl);
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1600,
+    height: 960,
+    minWidth: 1100,
+    minHeight: 700,
+    title: 'OpenAuteur',
+    backgroundColor: '#09090b',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.loadFile(path.join(__dirname, 'loading.html'));
+
+  // Links to other sites open in the user's browser; the window only ever shows OpenAuteur.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url) && !isAppUrl(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url) || url.startsWith('file:')) return;
+    event.preventDefault();
+    if (/^https?:/.test(url)) shell.openExternal(url);
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function setupPermissions() {
+  // The microphone (voice input) is allowed for the editor only; everything else is denied.
+  const allowed = new Set(['media', 'clipboard-sanitized-write', 'fullscreen']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    callback(allowed.has(permission) && isAppUrl(details.requestingUrl));
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => allowed.has(permission) && isAppUrl(origin));
+}
+
+function setupMenu() {
+  const template = [
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit OpenAuteur' }] },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [
+        { label: 'OpenAuteur on GitHub', click: () => shell.openExternal('https://github.com/labjankiness/OpenAuteur') },
+        { label: 'Open data folder', click: () => shell.openPath(app.getPath('userData')) },
+        { label: 'Show engine log', click: showLog },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function showLog() {
+  dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: 'Engine log',
+    message: 'Last messages from the OpenAuteur engine',
+    detail: logLines.slice(-40).join('\n') || '(nothing yet)',
+  });
+}
+
+function healthy(url) {
+  return new Promise((resolve) => {
+    const req = http.get(`${url}/api/health`, { timeout: 2000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function answerQuestion(line) {
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['Yes', 'No'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'OpenAuteur setup',
+    message: engine.questionText(line),
+  });
+  if (engineProc && engineProc.stdin.writable) engineProc.stdin.write(response === 0 ? 'y\n' : 'n\n');
+}
+
+function startEngine(port) {
+  const cmd = engine.engineCommand({
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    repoRoot: engine.repoRootFrom(path.resolve(__dirname, '..')),
+    userData: app.getPath('userData'),
+    port,
+  });
+  log(`[desktop] starting the engine on port ${port}`);
+  engineProc = spawn(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env, windowsHide: true });
+  const onLine = (line) => {
+    log(line);
+    if (engine.isQuestion(line)) answerQuestion(line);
+  };
+  const out = engine.lineSplitter(onLine);
+  const err = engine.lineSplitter(onLine);
+  engineProc.stdout.setEncoding('utf8').on('data', (c) => out.push(c));
+  engineProc.stderr.setEncoding('utf8').on('data', (c) => err.push(c));
+  engineProc.on('error', (e) => fail(`The engine could not start: ${e.message}`));
+  engineProc.on('exit', (code) => {
+    out.flush();
+    err.flush();
+    engineProc = null;
+    if (!quitting) fail(`The OpenAuteur engine stopped (exit code ${code}).`);
+  });
+}
+
+function fail(message) {
+  log(`[desktop] ${message}`);
+  if (appUrl && mainWindow) {
+    dialog.showErrorBox('OpenAuteur', `${message}\n\nLast messages:\n${logLines.slice(-15).join('\n')}`);
+    app.quit();
+    return;
+  }
+  send('oa:error', message);
+}
+
+async function waitAndOpen(url) {
+  send('oa:status', 'Starting OpenAuteur…');
+  while (engineProc && !quitting) {
+    if (await healthy(url)) {
+      appUrl = url;
+      log(`[desktop] ready at ${url}`);
+      if (mainWindow) await mainWindow.loadURL(url);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 700));
+  }
+}
+
+function stopEngine() {
+  if (!engineProc) return;
+  const pid = engineProc.pid;
+  if (process.platform === 'win32') {
+    // The engine starts the backend (and maybe Ollama/ComfyUI); end the whole tree it owns. Synchronous:
+    // a background taskkill dies with the app before it finishes and leaves the backend running.
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 15000, windowsHide: true });
+    } catch {
+      /* already gone */
+    }
+  } else {
+    engineProc.kill('SIGTERM');
+  }
+  engineProc = null;
+}
+
+async function start() {
+  setupPermissions();
+  setupMenu();
+  createWindow();
+  ipcMain.handle('oa:quit', () => app.quit());
+  ipcMain.handle('oa:log-history', () => logLines.slice());
+  try {
+    const port = await engine.choosePort();
+    startEngine(port);
+    await waitAndOpen(`http://${engine.HOST}:${port}`);
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
+app.on('before-quit', () => {
+  quitting = true;
+  stopEngine();
+});
+app.on('window-all-closed', () => app.quit());

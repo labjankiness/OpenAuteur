@@ -65,7 +65,8 @@ def test_launcher_uses_the_built_editor_without_node(tmp_path):
     assert launch.has_built_editor(tmp_path) and not launch.has_dev_frontend(tmp_path)
 
 
-def test_comfyui_folder_comes_from_settings(tmp_path):
+def test_comfyui_folder_comes_from_settings(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAUTEUR_SETTINGS", raising=False)  # the test suite points it at a scratch file
     assert launch.settings_comfyui_dir(tmp_path) is None
     (tmp_path / "backend").mkdir()
     (tmp_path / "backend" / "settings.json").write_text(json.dumps({"comfyui_dir": "R:/AI/ComfyUI"}))
@@ -82,3 +83,23 @@ def test_backend_serves_the_built_editor_without_hiding_the_api():
         if (REPO_ROOT / "frontend" / "dist" / "index.html").is_file():
             page = client.get("/")
             assert page.status_code == 200 and "<div id=\"root\"" in page.text
+
+
+def test_desktop_app_keeps_the_python_environment_and_settings_in_user_data(tmp_path, monkeypatch):
+    venv = tmp_path / "python-env"
+    exe = venv / "Scripts" / "python.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    monkeypatch.setenv("OPENAUTEUR_VENV", str(venv))
+    assert launch.backend_python(tmp_path / "install") == exe
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"comfyui_dir": "D:/ComfyUI"}))
+    monkeypatch.setenv("OPENAUTEUR_SETTINGS", str(settings))
+    assert launch.settings_comfyui_dir(tmp_path / "install") == "D:/ComfyUI"
+    monkeypatch.setenv("OPENAUTEUR_VENV", str(tmp_path / "missing"))
+    try:
+        launch.backend_python(tmp_path)
+    except launch.LaunchError as exc:
+        assert "OPENAUTEUR_VENV" in str(exc)
+    else:
+        raise AssertionError("a missing OPENAUTEUR_VENV must be reported")

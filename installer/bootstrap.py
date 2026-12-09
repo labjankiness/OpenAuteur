@@ -126,8 +126,9 @@ def run_checked(command: list[str], what: str) -> None:
 
 
 def ensure_environment(root: Path) -> Path:
-    """``backend/.venv`` with the requirements installed; returns its Python."""
-    venv = root / "backend" / ".venv"
+    """The app's venv with the requirements installed; returns its Python. ``OPENAUTEUR_VENV`` moves it out of
+    the install folder (the desktop app keeps it in the user's data folder so updates don't wipe it)."""
+    venv = Path(os.environ["OPENAUTEUR_VENV"]) if os.environ.get("OPENAUTEUR_VENV") else root / "backend" / ".venv"
     requirements = root / "backend" / "requirements.txt"
     python = venv_python(venv)
     if python is None:
