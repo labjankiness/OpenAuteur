@@ -38,7 +38,7 @@
 - [x] Security & desktop-safety audit before the Windows `.exe` (report: `docs/SECURITY_AUDIT.md`): loopback-only Host check (DNS rebinding) and Origin check for writes/WebSockets (CSRF) in `backend/api/security.py`; dev-dep vitest 3 → 5 (npm audit 0); installer frozen `--onedir --noupx` with a version resource, and a staging audit that refuses `.env`/keys/source maps/venvs
 ### In Progress / Remaining
 - [ ] Before publishing the installer: Authenticode-sign `OpenAuteur.exe` and `OpenAuteur-Setup-*.exe` (SHA-256 + timestamp), publish the SHA-256s, VirusTotal check, and a Trend Micro false-positive submission if flagged (see `docs/SECURITY_AUDIT.md` §4)
-- [ ] Dev machine: `backend/.venv` has `filelock` 4.2.4 and `setuptools` 78.1.0 with known CVEs (fresh installs are clean): `python -m pip install -U filelock setuptools`
+- [x] Dev machine: `backend/.venv` upgraded to `filelock` 4.4.1 and `setuptools` 84.2.1 (2026-12-09); pip-audit of the venv is clean. pip warns that torch 2.11 asks for `setuptools<82` (82 dropped `pkg_resources`); torch imports, CUDA works and all tests pass, and only onnxruntime benchmark scripts and guarded fallbacks import `pkg_resources`
 - [ ] Optional hardening: a per-launch API token so other local processes can't drive the API (today any process running as the user can)
 - [ ] Voice input: the mic only works on https or localhost (browser rule), so a LAN address like `http://192.168.x.x:5173` hides the button. Optional next steps: speak replies aloud with Kokoro, a hold-to-talk shortcut, and a language choice (Whisper currently auto-detects)
 - [x] Menu Duplicate places the copy right after the selection and may overlap the next clip — "Duplicate (insert)" now ripples instead (Prompt A6)
