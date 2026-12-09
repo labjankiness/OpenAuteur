@@ -114,7 +114,7 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
             label: 'Voice and captions (Kokoro, Whisper)',
             state: 'missing',
             detail: `Python packages not installed: ${missing.join(', ')}.`,
-            fix: 'pip install -r backend/requirements-ai.txt   (inside backend/.venv)',
+            fix: setup.packages_install ?? 'pip install -r backend/requirements-ai.txt   (inside backend/.venv)',
           }
         : { id: 'audio', label: 'Voice and captions (Kokoro, Whisper)', state: 'ok', detail: 'Installed.' },
     );
