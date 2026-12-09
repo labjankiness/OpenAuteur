@@ -40,3 +40,59 @@ describe('render summary', () => {
     expect(failures).toEqual([{ clipId: 'captions (captions_vo1)', reason: 'cublas missing' }]);
   });
 });
+
+describe('short chat messages', () => {
+  it('turns provider errors into a few plain words', async () => {
+    const { friendlyReason } = await import('./showrunnerStore');
+    expect(friendlyReason('No AI provider answered (ollama: Ollama: ReadTimeout: ); using a template plan.')).toBe('Ollama timed out');
+    expect(friendlyReason('ollama: ConnectError: refused; anthropic: No Anthropic API key saved')).toBe(
+      'Ollama is not running, Anthropic has no API key',
+    );
+  });
+
+  it('summarises a drafted plan in one line', async () => {
+    const { planReadyText } = await import('./showrunnerStore');
+    const plan = { scenes: [{ duration_sec: 4 }, { duration_sec: 3.6 }] } as never;
+    expect(planReadyText(plan)).toBe('Plan ready · 2 scenes · 8 s');
+  });
+});
+
+describe('modes', () => {
+  const plan = (id: string) =>
+    ({ plan_id: id, project_id: useTimelineStore.getState().timeline.project_id, title: 't', scenes: [{ id: 's1', duration_sec: 4 }] }) as never;
+
+  it('Auto approves after the countdown, and editing the plan stops it', async () => {
+    vi.useFakeTimers();
+    const { api } = await import('../lib/api');
+    const generate = vi.spyOn(api, 'generatePlan').mockResolvedValue({ plan: plan('p1'), source: 'ollama', attempts: [] } as never);
+    const store = useShowrunnerStore;
+    const approvePlan = vi.fn(async () => undefined);
+    store.setState({ mode: 'auto', approvePlan, draftPlan: null, isGenerating: false });
+    await store.getState().sendConcept('x', { targetDuration: 8, sceneCount: null });
+    expect(store.getState().autoApproveAt).not.toBeNull();
+    vi.advanceTimersByTime(10_000);
+    expect(approvePlan).toHaveBeenCalledTimes(1);
+
+    approvePlan.mockClear();
+    generate.mockResolvedValue({ plan: plan('p2'), source: 'ollama', attempts: [] } as never);
+    await store.getState().sendConcept('y', { targetDuration: 8, sceneCount: null });
+    store.getState().updatePlan({ title: 'edited' } as never);
+    expect(store.getState().autoApproveAt).toBeNull();
+    vi.advanceTimersByTime(20_000);
+    expect(approvePlan).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('Bypass approves at once; Plan waits for the user', async () => {
+    const { api } = await import('../lib/api');
+    vi.spyOn(api, 'generatePlan').mockResolvedValue({ plan: plan('p3'), source: 'ollama', attempts: [] } as never);
+    const approvePlan = vi.fn(async () => undefined);
+    useShowrunnerStore.setState({ mode: 'bypass', approvePlan, isGenerating: false });
+    await useShowrunnerStore.getState().sendConcept('x', { targetDuration: 8, sceneCount: null });
+    expect(approvePlan).toHaveBeenCalledTimes(1);
+    useShowrunnerStore.setState({ mode: 'plan', isGenerating: false });
+    await useShowrunnerStore.getState().sendConcept('y', { targetDuration: 8, sceneCount: null });
+    expect(approvePlan).toHaveBeenCalledTimes(1);
+    expect(useShowrunnerStore.getState().autoApproveAt).toBeNull();
+  });
+});

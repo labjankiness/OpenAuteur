@@ -6,8 +6,17 @@ import { useIsPro } from '../../store/uiStore';
 import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
+import { placeholder, sendLabel } from '../../lib/showrunnerMode';
+import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
 import { VoiceButton } from './VoiceButton';
+
+const MODE_TITLES = {
+  chat: 'Send to the Showrunner (nothing renders in Chat mode)',
+  plan: 'Draft a plan you can check, then approve it',
+  auto: 'Draft a plan; it starts after a countdown you can stop',
+  bypass: 'Draft a plan and start rendering right away',
+} as const;
 
 export function ShowrunnerChat() {
   const messages = useShowrunnerStore((s) => s.messages);
@@ -15,6 +24,10 @@ export function ShowrunnerChat() {
   const draftPlan = useShowrunnerStore((s) => s.draftPlan);
   const renderJob = useShowrunnerStore((s) => (s.activeRenderJobId ? s.jobs[s.activeRenderJobId] : undefined));
   const sendConcept = useShowrunnerStore((s) => s.sendConcept);
+  const sendChat = useShowrunnerStore((s) => s.sendChat);
+  const isChatting = useShowrunnerStore((s) => s.isChatting);
+  const mode = useShowrunnerStore((s) => s.mode);
+  const busy = isGenerating || isChatting;
 
   const pro = useIsPro();
   const preset = useTimelineStore((s) => s.timeline.platform_preset);
@@ -38,8 +51,9 @@ export function ShowrunnerChat() {
   }, [messages.length, draftPlan?.plan_id]);
 
   const submit = () => {
-    if (!concept.trim()) return;
-    void sendConcept(concept, { targetDuration: duration, sceneCount: pro ? scenes : null });
+    if (!concept.trim() || busy) return;
+    if (mode === 'chat') void sendChat(concept);
+    else void sendConcept(concept, { targetDuration: duration, sceneCount: pro ? scenes : null });
     setConcept('');
   };
 
@@ -58,9 +72,14 @@ export function ShowrunnerChat() {
             }`}
           >
             {m.content}
+            {m.note && <div className="mt-0.5 text-[10px] text-amber-300/80">{m.note}</div>}
           </div>
         ))}
-        {isGenerating && <div className="mr-6 animate-pulse rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs">Drafting plan…</div>}
+        {busy && (
+          <div className="mr-6 animate-pulse rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs">
+            {isChatting ? 'Thinking…' : 'Drafting plan…'}
+          </div>
+        )}
         <PlanApprovalCard />
         {renderJob && (
           <div className="rounded border border-zinc-800 p-2 text-[11px]">
@@ -78,9 +97,10 @@ export function ShowrunnerChat() {
       </div>
 
       <div className="border-t border-zinc-800 p-2">
+        <ModePicker />
         <textarea
           className={`${inputClass} h-16 resize-none`}
-          placeholder="Describe your video concept, or click the mic and say it…"
+          placeholder={placeholder(mode)}
           value={concept}
           onChange={(e) => setConcept(e.target.value)}
           onKeyDown={(e) => {
@@ -130,17 +150,18 @@ export function ShowrunnerChat() {
           )}
           <div className="ml-auto flex items-center gap-1.5">
             <VoiceButton
-              disabled={isGenerating}
+              disabled={busy}
               onText={(text) => setConcept((c) => appendTranscript(c, text))}
               onError={setVoiceError}
             />
             <Button
               variant="primary"
-              disabled={isGenerating || !concept.trim()}
+              disabled={busy || !concept.trim()}
               onClick={submit}
-              title={pro ? 'Draft a production plan' : 'Draft a plan you can check, then make the video'}
+              title={MODE_TITLES[mode]}
+              className={mode === 'bypass' ? '!bg-amber-600 hover:!bg-amber-500' : undefined}
             >
-              {pro ? 'Plan' : '▶ Make video'}
+              {sendLabel(mode, pro)}
             </Button>
           </div>
         </div>

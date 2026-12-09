@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from typing import Any, Optional
 
@@ -164,18 +165,38 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
     )
 
 
+ROLE_PREFIX = re.compile(r"^(act as|you are|imagine you are|pretend|write|create|make|generate|produce|keep|structure|use|format)\b", re.I)
+
+
+def concept_subject(concept: str, max_words: int = 12) -> str:
+    """A short subject for the template plan, so a long instruction-style prompt ("Act as a TikTok strategist...
+    Write a 30-second video about X. Keep the tone...") becomes "X" instead of being pasted into every scene."""
+    text = " ".join(concept.split())
+    quoted = re.search(r'["“]([^"”]{8,200})["”]', text)
+    if quoted:
+        subject = quoted.group(1)
+    else:
+        about = re.search(r"\b(?:about|on the topic of|concept:|topic:)\s+(.{8,200}?)(?:[.!?]|$)", text, re.I)
+        sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
+        plain = [x for x in sentences if not ROLE_PREFIX.match(x)]
+        subject = about.group(1) if about else (plain[0] if plain else (sentences[0] if sentences else ""))
+    words = subject.strip(" .!?:;").split()
+    short = " ".join(words[:max_words])
+    return short + ("…" if len(words) > max_words else "")
+
+
 def mock_plan(req: GeneratePlanRequest) -> ProductionPlan:
     count = req.scene_count or max(1, min(8, round(req.target_duration_sec / 4)))
     per_scene = round(req.target_duration_sec / count, 2)
-    concept = req.concept.strip()
+    subject = concept_subject(req.concept) or "the idea"
     beats = ["Establishing shot", "Detail close-up", "Character moment", "Rising action", "Reveal", "Closing wide shot"]
     cameras = ["slow dolly in", "static", "handheld", "orbit left", "crane up", "slow dolly out"]
     raw = {
-        "title": concept[:60] or "Untitled",
+        "title": (subject[:1].upper() + subject[1:])[:60] or "Untitled",
         "scenes": [
             {
                 "duration_sec": per_scene,
-                "visual_prompt": f"{beats[i % len(beats)]}: {concept}, cinematic lighting, high detail",
+                "visual_prompt": f"{beats[i % len(beats)]} illustrating {subject}, cinematic lighting, high detail, no text",
                 "camera": cameras[i % len(cameras)],
                 "narration": "",
                 "requires_3d": False,
@@ -184,8 +205,8 @@ def mock_plan(req: GeneratePlanRequest) -> ProductionPlan:
             }
             for i in range(count)
         ],
-        "audio": {"voice": "af_heart", "music_prompt": f"Cinematic underscore for: {concept}", "generate_captions": True},
-        "thumbnail": {"prompt": f"Striking key art for: {concept}, bold composition, title space"},
+        "audio": {"voice": "af_heart", "music_prompt": "Upbeat modern background music, steady beat, no vocals", "generate_captions": True},
+        "thumbnail": {"prompt": f"Striking key art about {subject}, bold composition, title space"},
     }
     return normalize_plan(raw, req, "mock")
 
@@ -358,3 +379,60 @@ async def polish_prompt(req: PolishRequest) -> PolishResponse:
         return PolishResponse(prompt=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
     reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
     raise HTTPException(status_code=502, detail=f"Prompt polishing failed: {reasons}")
+
+
+# --------------------------------------------------------------------------- chat mode
+CHAT_SYSTEM_PROMPT = """You are the Showrunner for OpenAuteur, an AI video studio, in brainstorming mode.
+Help the user shape a short video: hooks, angles, scripts, titles, pacing, platform tips. Be concise and
+practical. You cannot render or draft a production plan here: when the idea is ready, tell the user to switch
+to Plan, Auto or Bypass mode and press the button. Output ONLY JSON matching the schema."""
+
+CHAT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"reply": {"type": "string", "minLength": 1}},
+    "required": ["reply"],
+}
+
+chat_router = APIRouter(prefix="/api/showrunner", tags=["plan"])
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    platform_preset: PlatformPreset = "custom"
+    history: list[dict[str, str]] = Field(default_factory=list, description="Prior chat turns {role, content}")
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    source: str
+    model: Optional[str] = None
+    attempts: list[dict[str, str]] = Field(default_factory=list)
+
+
+@chat_router.post("/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest) -> ChatResponse:
+    """Chat mode: talk the idea through with the plan LLM. Text only: never drafts a plan or renders (rule 2)."""
+    settings = load_settings()
+    messages = [
+        {"role": m["role"], "content": m["content"]}
+        for m in req.history[-20:]
+        if m.get("role") in {"user", "assistant"} and m.get("content")
+    ]
+    messages.append({"role": "user", "content": req.message + _platform_hint(req.platform_preset)})
+    llm_req = llm_providers.LLMRequest(
+        system=CHAT_SYSTEM_PROMPT, messages=messages, schema=CHAT_SCHEMA, schema_name="chat_reply", max_tokens=1500,
+    )
+    attempts: list[dict[str, str]] = []
+    for pid in provider_chain(None, settings):
+        try:
+            provider = llm_providers.get(pid)
+            raw = json.loads(llm_providers.extract_json_text(await provider.run(llm_req, settings, settings.llm_timeout_sec)))
+            text = str(raw.get("reply") or "").strip() if isinstance(raw, dict) else ""
+            if not text:
+                raise ValueError("empty reply")
+        except (llm_providers.ProviderError, httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            attempts.append({"provider": pid, "error": _short(exc)})
+            continue
+        return ChatResponse(reply=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
+    reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
+    raise HTTPException(status_code=502, detail=f"No AI provider answered: {reasons}")

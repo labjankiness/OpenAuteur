@@ -3,12 +3,15 @@ import { api, subscribeProgress } from '../lib/api';
 import { timelineDuration } from '../lib/timelineOps';
 import type { HardwareInfo, JobKind, ProgressEvent } from '../types/api';
 import type { ProductionPlan, Scene } from '../types/plan';
+import { AUTO_APPROVE_SECONDS, loadMode, saveMode, type ShowrunnerMode } from '../lib/showrunnerMode';
 import { useTimelineStore } from './timelineStore';
 
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  /** A short side note shown under the message (e.g. "Template plan: Ollama timed out"). */
+  note?: string;
 }
 
 export interface JobState {
@@ -33,7 +36,16 @@ interface ShowrunnerStore {
   activeExportJobId: string | null;
   hardware: HardwareInfo | null;
   hardwareError: string | null;
+  /** How far a request goes before the user steps in (lib/showrunnerMode.ts). */
+  mode: ShowrunnerMode;
+  /** Auto mode: when the drafted plan starts by itself (ms timestamp), or null when no countdown runs. */
+  autoApproveAt: number | null;
+  isChatting: boolean;
 
+  setMode: (mode: ShowrunnerMode) => void;
+  cancelAutoApprove: () => void;
+  /** Chat mode: one brainstorming turn with the plan LLM (never drafts or renders). */
+  sendChat: (message: string) => Promise<void>;
   loadHardware: (refresh?: boolean) => Promise<void>;
   sendConcept: (concept: string, opts: { targetDuration: number; sceneCount: number | null }) => Promise<void>;
   updatePlan: (patch: Partial<ProductionPlan>) => void;
@@ -67,11 +79,49 @@ function forgetJob(jobId: string) {
 }
 
 let msgCounter = 0;
-const msg = (role: ChatMessage['role'], content: string): ChatMessage => ({ id: `m${++msgCounter}`, role, content });
+const msg = (role: ChatMessage['role'], content: string, note?: string): ChatMessage => ({
+  id: `m${++msgCounter}`,
+  role,
+  content,
+  ...(note ? { note } : {}),
+});
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MAX_EVENTS = 300;
 const GREETING = 'Describe your video. I will draft a Production Plan you can edit before anything renders.';
 const currentProject = () => useTimelineStore.getState().timeline.project_id;
+let autoTimer: ReturnType<typeof setTimeout> | null = null;
+const clearAutoTimer = () => {
+  if (autoTimer) clearTimeout(autoTimer);
+  autoTimer = null;
+};
+
+/** "ollama: Ollama: ReadTimeout: " -> "Ollama timed out": one short reason per provider, no exception names. */
+export function friendlyReason(raw: string): string {
+  const parts = raw.replace(/^No AI provider answered \(|\); using a template plan\.?$/g, '').split(/;\s*/);
+  const nice = parts.map((part) => {
+    const m = /^\s*([\w-]+)\s*:\s*(.*)$/.exec(part);
+    const who = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : '';
+    const why = (m ? m[2] : part).toLowerCase();
+    const what = /timeout|timed out/.test(why)
+      ? 'timed out'
+      : /connect|refused|unreachable|not running/.test(why)
+        ? 'is not running'
+        : /key/.test(why)
+          ? 'has no API key'
+          : /not found|pull/.test(why)
+            ? 'is missing the model'
+            : 'did not answer';
+    return who ? `${who} ${what}` : what;
+  });
+  return [...new Set(nice)].join(', ');
+}
+
+/** "Plan ready · 8 scenes · 30 s" */
+export function planReadyText(plan: ProductionPlan): string {
+  const n = plan.scenes.length;
+  const secs = Math.round(plan.scenes.reduce((t, sc) => t + sc.duration_sec, 0));
+  return `Plan ready · ${n} ${n === 1 ? 'scene' : 'scenes'} · ${secs} s`;
+}
 
 /** Clips whose task failed in this job (last failure per clip), with the worker's reason. */
 export function failedClips(events: ProgressEvent[]): { clipId: string; reason: string }[] {
@@ -201,6 +251,39 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
     activeExportJobId: null,
     hardware: null,
     hardwareError: null,
+    mode: loadMode(),
+    autoApproveAt: null,
+    isChatting: false,
+
+    setMode: (mode) => {
+      saveMode(mode);
+      if (mode !== 'auto') get().cancelAutoApprove();
+      set({ mode });
+    },
+
+    cancelAutoApprove: () => {
+      clearAutoTimer();
+      set({ autoApproveAt: null });
+    },
+
+    sendChat: async (message) => {
+      const text = message.trim();
+      if (!text || get().isChatting || get().isGenerating) return;
+      const history = get()
+        .messages.filter((m) => m.role !== 'system')
+        .slice(-12)
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+      pushMessage(msg('user', text));
+      set({ isChatting: true });
+      try {
+        const res = await api.showrunnerChat({ message: text, history, platform_preset: useTimelineStore.getState().timeline.platform_preset });
+        pushMessage(msg('assistant', res.reply));
+      } catch (e) {
+        pushMessage(msg('system', `No AI provider answered: ${friendlyReason(errorText(e))}`));
+      } finally {
+        set({ isChatting: false });
+      }
+    },
 
     loadHardware: async (refresh = false) => {
       try {
@@ -232,9 +315,27 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         });
         if (currentProject() !== timeline.project_id) return; // switched projects while drafting
         set({ draftPlan: res.plan });
-        const summary = `Drafted “${res.plan.title}” — ${res.plan.scenes.length} ${res.plan.scenes.length === 1 ? 'scene' : 'scenes'}. Review and edit the plan below, then approve to render.`;
-        const note = res.source === 'mock' ? `Template plan: ${res.warning ?? 'no AI provider answered'}` : res.warning;
-        pushMessage(msg('assistant', note ? `${summary}\n(${note})` : summary));
+        const note =
+          res.source === 'mock'
+            ? `Template plan: ${res.warning ? friendlyReason(res.warning) : 'no AI provider answered'}`
+            : res.warning
+              ? `Fallback: ${friendlyReason(res.warning.replace(/^Used .*? because /, ''))}`
+              : undefined;
+        pushMessage(msg('assistant', planReadyText(res.plan), note));
+        const { mode } = get();
+        if (mode === 'bypass') {
+          void get().approvePlan();
+        } else if (mode === 'auto') {
+          const planId = res.plan.plan_id;
+          clearAutoTimer();
+          set({ autoApproveAt: Date.now() + AUTO_APPROVE_SECONDS * 1000 });
+          autoTimer = setTimeout(() => {
+            autoTimer = null;
+            const s = get();
+            if (s.autoApproveAt !== null && s.draftPlan?.plan_id === planId) void s.approvePlan();
+            set({ autoApproveAt: null });
+          }, AUTO_APPROVE_SECONDS * 1000);
+        }
       } catch (e) {
         pushMessage(msg('system', `Plan generation failed: ${errorText(e)}`));
       } finally {
@@ -242,24 +343,35 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       }
     },
 
-    updatePlan: (patch) => set((s) => (s.draftPlan ? { draftPlan: { ...s.draftPlan, ...patch } } : s)),
-    updateScene: (sceneId, patch) =>
+    updatePlan: (patch) => {
+      get().cancelAutoApprove(); // editing means reviewing: the user approves this plan themselves
+      set((s) => (s.draftPlan ? { draftPlan: { ...s.draftPlan, ...patch } } : s));
+    },
+    updateScene: (sceneId, patch) => {
+      get().cancelAutoApprove();
       set((s) =>
         s.draftPlan
           ? { draftPlan: { ...s.draftPlan, scenes: s.draftPlan.scenes.map((sc) => (sc.id === sceneId ? { ...sc, ...patch } : sc)) } }
           : s,
-      ),
-    removeScene: (sceneId) =>
+      );
+    },
+    removeScene: (sceneId) => {
+      get().cancelAutoApprove();
       set((s) => {
         if (!s.draftPlan || s.draftPlan.scenes.length <= 1) return s;
         const scenes = s.draftPlan.scenes.filter((sc) => sc.id !== sceneId).map((sc, i) => ({ ...sc, order: i + 1 }));
         return { draftPlan: { ...s.draftPlan, scenes } };
-      }),
-    discardPlan: () => set({ draftPlan: null }),
+      });
+    },
+    discardPlan: () => {
+      get().cancelAutoApprove();
+      set({ draftPlan: null });
+    },
 
     approvePlan: async () => {
       const plan = get().draftPlan;
       if (!plan || get().isApproving) return;
+      get().cancelAutoApprove();
       set({ isApproving: true });
       try {
         // The open project's export settings survive approval (the plan's preset fills them otherwise).
@@ -273,7 +385,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
         useTimelineStore.getState().setPlayhead(0);
         void useTimelineStore.getState().saveProject(); // persist the approved timeline right away
         set({ draftPlan: null, activeRenderJobId: res.job_id });
-        pushMessage(msg('assistant', `Plan approved. Rendering started (job ${res.job_id}).`));
+        pushMessage(msg('assistant', 'Rendering started'));
         trackJob(res.job_id, 'render', res.ws_url, res.timeline.project_id);
       } catch (e) {
         pushMessage(msg('system', `Approval failed: ${errorText(e)}`));
@@ -334,6 +446,7 @@ useTimelineStore.subscribe((state, prev) => {
   useShowrunnerStore.setState((s) => ({
     messages: [msg('assistant', GREETING)],
     draftPlan: s.draftPlan?.project_id === projectId ? s.draftPlan : null,
+    autoApproveAt: s.draftPlan?.project_id === projectId ? s.autoApproveAt : null,
     activeRenderJobId: latestJob(s.jobs, 'render', projectId),
     activeExportJobId: latestJob(s.jobs, 'export', projectId),
   }));

@@ -60,7 +60,7 @@ class AppSettings(BaseModel):
     llm_models: dict[str, str] = Field(default_factory=dict)
     # Base URL of a local OpenAI-compatible server (LM Studio, llama.cpp llama-server, vLLM)
     openai_compat_url: str = "http://127.0.0.1:1234/v1"
-    llm_timeout_sec: float = Field(default=120.0, gt=0, le=900)
+    llm_timeout_sec: float = Field(default=300.0, gt=0, le=900)
     # --- GGUF chat models from Hugging Face run by llama.cpp llama-server (A11; providers/gguf.py)
     # Folder for downloaded .gguf files; null = backend/gguf_models
     gguf_dir: Optional[str] = None
