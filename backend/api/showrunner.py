@@ -358,3 +358,60 @@ async def polish_prompt(req: PolishRequest) -> PolishResponse:
         return PolishResponse(prompt=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
     reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
     raise HTTPException(status_code=502, detail=f"Prompt polishing failed: {reasons}")
+
+
+# --------------------------------------------------------------------------- chat mode
+CHAT_SYSTEM_PROMPT = """You are the Showrunner for OpenAuteur, an AI video studio, in brainstorming mode.
+Help the user shape a short video: hooks, angles, scripts, titles, pacing, platform tips. Be concise and
+practical. You cannot render or draft a production plan here: when the idea is ready, tell the user to switch
+to Plan, Auto or Bypass mode and press the button. Output ONLY JSON matching the schema."""
+
+CHAT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"reply": {"type": "string", "minLength": 1}},
+    "required": ["reply"],
+}
+
+chat_router = APIRouter(prefix="/api/showrunner", tags=["plan"])
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    platform_preset: PlatformPreset = "custom"
+    history: list[dict[str, str]] = Field(default_factory=list, description="Prior chat turns {role, content}")
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    source: str
+    model: Optional[str] = None
+    attempts: list[dict[str, str]] = Field(default_factory=list)
+
+
+@chat_router.post("/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest) -> ChatResponse:
+    """Chat mode: talk the idea through with the plan LLM. Text only: never drafts a plan or renders (rule 2)."""
+    settings = load_settings()
+    messages = [
+        {"role": m["role"], "content": m["content"]}
+        for m in req.history[-20:]
+        if m.get("role") in {"user", "assistant"} and m.get("content")
+    ]
+    messages.append({"role": "user", "content": req.message + _platform_hint(req.platform_preset)})
+    llm_req = llm_providers.LLMRequest(
+        system=CHAT_SYSTEM_PROMPT, messages=messages, schema=CHAT_SCHEMA, schema_name="chat_reply", max_tokens=1500,
+    )
+    attempts: list[dict[str, str]] = []
+    for pid in provider_chain(None, settings):
+        try:
+            provider = llm_providers.get(pid)
+            raw = json.loads(llm_providers.extract_json_text(await provider.run(llm_req, settings, settings.llm_timeout_sec)))
+            text = str(raw.get("reply") or "").strip() if isinstance(raw, dict) else ""
+            if not text:
+                raise ValueError("empty reply")
+        except (llm_providers.ProviderError, httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            attempts.append({"provider": pid, "error": _short(exc)})
+            continue
+        return ChatResponse(reply=text, source=provider.id, model=provider.model(settings) or None, attempts=attempts)
+    reasons = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no provider configured"
+    raise HTTPException(status_code=502, detail=f"No AI provider answered: {reasons}")

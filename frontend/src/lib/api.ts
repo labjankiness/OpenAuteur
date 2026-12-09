@@ -152,6 +152,9 @@ export const api = {
   polishPrompt: (prompt: string, context?: string) =>
     post<{ prompt: string; source: string; model: string | null }>('/api/prompt/polish', { prompt, context }),
   generatePlan: (req: GeneratePlanRequest) => post<GeneratePlanResponse>('/api/plan/generate', req),
+  /** Chat mode: text only, never drafts a plan or renders. */
+  showrunnerChat: (req: { message: string; history: { role: 'user' | 'assistant'; content: string }[]; platform_preset: string }) =>
+    post<{ reply: string; source: string; model: string | null }>('/api/showrunner/chat', req),
   approvePlan: (plan: ProductionPlan, opts?: { export_settings?: ExportSettings; caption_style?: CaptionStyle }) =>
     post<ApproveResponse>('/api/plan/approve', { plan, ...opts }),
   regenerateClip: (timeline: Timeline, clipId: string, prompt?: string) =>

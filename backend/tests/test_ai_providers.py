@@ -419,3 +419,25 @@ def test_complete_limits_concurrency_and_allows_plain_text(monkeypatch: pytest.M
 
     assert asyncio.run(main()) == ["m0:True", "m1:True", "m2:True", "m3:True"]
     assert peak == 1  # local Ollama: one call at a time
+
+
+def test_chat_mode_replies_without_drafting_or_rendering(client: TestClient, http, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chat mode is text only: it never drafts a plan, pre-warms models or reaches the scheduler."""
+    monkeypatch.setattr(showrunner.scheduler_bridge, "prewarm_audio", lambda *a: pytest.fail("chat must not pre-warm"))
+    seen = http(lambda r: httpx.Response(200, json={"message": {"content": json.dumps({"reply": "Open with the 2am panic."})}}))
+    _settings(client, llm_provider="ollama", llm_fallbacks=[])
+    body = client.post("/api/showrunner/chat", json={
+        "message": "hook ideas for exam tips?", "platform_preset": "tiktok",
+        "history": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}, {"role": "system", "content": "x"}],
+    }).json()
+    assert body["reply"] == "Open with the 2am panic." and body["source"] == "ollama"
+    sent = _body(seen[0])
+    assert [m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "user"]
+    assert "TikTok" in sent["messages"][-1]["content"]
+
+
+def test_chat_mode_all_providers_failing_is_502(client: TestClient, http) -> None:
+    http(lambda r: httpx.Response(503, text="down"))
+    _settings(client, llm_provider="ollama", llm_fallbacks=[])
+    res = client.post("/api/showrunner/chat", json={"message": "hi"})
+    assert res.status_code == 502 and "ollama" in res.json()["detail"]

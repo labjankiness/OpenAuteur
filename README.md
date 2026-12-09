@@ -11,6 +11,7 @@ OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**
 ## Key Features
 
 * **AI Showrunner with a human-in-the-loop gate:** Plans come first. Generation starts only after `POST /api/plan/approve`. Each scene can be edited, or "polished" by the LLM, before approval.
+* **Showrunner modes:** **Chat** to brainstorm hooks and scripts (nothing renders), **Plan** to review every plan (default), **Auto** to start after a 10-second countdown you can stop, and **Bypass** to start rendering as soon as the plan is drafted. Bypass resets to Plan on restart, and MCP clients always need approval.
 * **Voice input:** Click the mic in the chat and speak; your local Whisper transcribes it into the concept box. Needs `localhost` or https.
 * **Beginner and Pro modes:** Beginner shows one simple path: describe, pick a platform, make the video. Pro exposes every plan field, per-clip model/seed/steps/CFG, captions and encoder settings.
 * **Platform presets:** YouTube 16:9 (1080p/4K), YouTube Shorts, TikTok and Instagram Reels (9:16). Each sets the frame, the target length, bold safe-zone captions, H.264 settings, −14 LUFS loudness and the thumbnail size.

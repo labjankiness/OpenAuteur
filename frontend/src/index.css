@@ -9,6 +9,98 @@ body,
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
+/* Native controls (select lists, number spinners, date pickers) follow the dark editor theme. */
+:root {
+  color-scheme: dark;
+}
+
 input[type='number']::-webkit-inner-spin-button {
   opacity: 0.4;
+}
+
+/* Scrollbars: 6px overlay-style bars instead of the OS's white ones. Faint at rest, clearer while the
+   pointer is over the scrolling panel, brightest on the bar itself. */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(113 113 122 / 0.25);
+  border-radius: 9999px;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: rgb(113 113 122 / 0.55);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background: #a1a1aa;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(113 113 122 / 0.55) transparent;
+  }
+}
+
+/* Sliders (timeline zoom, clip volume): thin dark track, round indigo thumb with a soft ring. */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range']:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #3f3f46;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: #6366f1;
+  box-shadow: 0 0 0 3px rgb(99 102 241 / 0.25);
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+input[type='range']:hover::-webkit-slider-thumb,
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px rgb(99 102 241 / 0.3);
+  transform: scale(1.1);
+}
+input[type='range']:focus {
+  outline: none;
+}
+input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #3f3f46;
+}
+input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: #6366f1;
+}
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 9999px;
+  background: #6366f1;
+  box-shadow: 0 0 0 3px rgb(99 102 241 / 0.25);
 }

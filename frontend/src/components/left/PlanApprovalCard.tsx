@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AUTO_APPROVE_SECONDS, secondsLeft } from '../../lib/showrunnerMode';
 import { PRESET_LABELS } from '../../lib/presets';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { useIsPro, useUiStore } from '../../store/uiStore';
@@ -6,6 +7,34 @@ import type { Scene } from '../../types/plan';
 import { useMockMode } from '../ModeBar';
 import { Button, Field, NumberInput, inputClass } from '../ui';
 import { PolishButton, SOURCE_LABEL } from './PolishButton';
+
+/** Auto mode: "Starting in 8 s" with Stop; editing the plan also stops it (the store cancels on edits). */
+function AutoCountdown() {
+  const dueAt = useShowrunnerStore((s) => s.autoApproveAt);
+  const cancel = useShowrunnerStore((s) => s.cancelAutoApprove);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (dueAt === null) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [dueAt]);
+  if (dueAt === null) return null;
+  const total = AUTO_APPROVE_SECONDS * 1000;
+  const left = secondsLeft(dueAt, now);
+  return (
+    <div className="mt-2 rounded border border-indigo-700/60 bg-indigo-950/40 p-1.5 text-[11px] text-indigo-100">
+      <div className="flex items-center justify-between">
+        <span>Auto: starting in {left} s. Edit anything to review it first.</span>
+        <Button variant="ghost" onClick={cancel}>
+          Stop
+        </Button>
+      </div>
+      <div className="mt-1 h-0.5 overflow-hidden rounded bg-indigo-900">
+        <div className="h-full bg-indigo-400 transition-[width] duration-200" style={{ width: `${Math.min(100, ((dueAt - now) / total) * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
 
 /** Comma-separated sound effects, committed on blur so typing a trailing comma works. */
 function SfxInput({ scene }: { scene: Scene }) {
@@ -232,6 +261,7 @@ export function PlanApprovalCard() {
         </div>
       )}
 
+      <AutoCountdown />
       <div className="mt-2 flex gap-2">
         <Button variant="primary" className="flex-1 py-1.5" disabled={isApproving} onClick={() => void approvePlan()}>
           {isApproving ? 'Approving…' : pro ? 'Approve & Render' : mock ? 'Approve & make placeholder video' : 'Approve & make video'}
