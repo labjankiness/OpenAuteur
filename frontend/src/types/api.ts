@@ -447,10 +447,33 @@ export interface PackageInstallJob {
   error: string | null;
   lines: { seq: number; text: string }[];
   last_seq: number;
+  /** ComfyUI jobs only: install, update to the pinned release, or repair (same job type, same log polling). */
+  kind?: 'install' | 'update' | 'repair';
+  version?: string | null;
+}
+export interface ComfyUiHealth {
+  /** False when something needs a Repair (main.py / venv missing, PyTorch not importable). */
+  ok: boolean;
+  main_py: boolean;
+  venv: boolean;
+  /** null = not checked (running, or the check timed out). */
+  torch_importable: boolean | null;
+  torch_version: string | null;
+  running: boolean;
+  problems: string[];
 }
 export interface ComfyUiStatus {
   /** A ComfyUI folder with its own venv found on this machine (settings, env, default or common folders). */
   installed_folder: string | null;
+  /** A ComfyUI folder whose venv is gone (Repair can rebuild it). */
+  broken_folder?: string | null;
+  installed_version?: string | null;
+  installed_at?: string | null;
+  installed_torch_index?: string | null;
+  /** The release the app installs/updates to (`COMFYUI_PINNED_VERSION`, or `latest` via OPENAUTEUR_COMFYUI_VERSION). */
+  pinned_version?: string;
+  update_available?: boolean;
+  health?: ComfyUiHealth | null;
   configured_folder: string | null;
   default_folder: string;
   running: boolean;

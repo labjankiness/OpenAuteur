@@ -143,6 +143,9 @@ export const api = {
     post<PackageInstallJob>('/api/setup/comfyui/install', { confirm: true, start_after: true, ...body }),
   comfyuiInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/comfyui/install?after=${after}`),
   cancelComfyuiInstall: () => post<PackageInstallJob>('/api/setup/comfyui/install/cancel', {}),
+  /** Managed ComfyUI: click-only update to the pinned release / repair; progress via comfyuiInstallProgress. */
+  updateComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/update', { confirm: true, start_after: true }),
+  repairComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/repair', { confirm: true, start_after: true }),
   startComfyui: () => post<{ message: string; folder: string }>('/api/setup/comfyui/start', {}),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
