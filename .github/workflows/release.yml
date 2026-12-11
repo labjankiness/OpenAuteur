@@ -1,0 +1,81 @@
+# Builds the Windows installer in the cloud and attaches it to a GitHub Release.
+#
+# Publish a version:  1) bump APP_VERSION in backend/version.py + "version" in desktop/package.json (+ lock) and merge,
+#                     2) push a tag that matches:  git tag v0.3.0 && git push origin v0.3.0
+#                        (or on GitHub: Releases -> Draft a new release -> choose a new tag v0.3.0 -> Publish).
+# Or run it by hand: Actions -> Release -> Run workflow (tag = an existing tag, e.g. v0.3.0).
+# The installer is unsigned unless signing secrets are added (see installer/signing.py); SmartScreen may warn.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v0.3.0"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag must match the app version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path backend/version.py -Pattern 'APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG does not match APP_VERSION $version (backend/version.py). Bump the version, merge it, then tag v$version." }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build environment
+        shell: pwsh
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/Scripts/python -m pip install -r backend/requirements.txt pyinstaller
+      - name: Frontend packages
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Build the installer
+        shell: pwsh
+        run: backend/.venv/Scripts/python installer/build.py --sign off
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path . -Filter "OpenAuteur-Setup-$env:VERSION.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "Installer OpenAuteur-Setup-$env:VERSION.exe was not produced." }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "EXE_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "$hash  $($exe.Name)" | Out-File -FilePath "$($exe.FullName).sha256" -Encoding ascii
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: OpenAuteur ${{ env.VERSION }}
+          files: |
+            ${{ env.EXE_PATH }}
+            ${{ env.EXE_PATH }}.sha256
+          body: |
+            Windows preview installer (NVIDIA GPU recommended). **Unsigned**, so Windows SmartScreen may warn: choose *More info -> Run anyway*.
+
+            On first start the Setup check offers to install ComfyUI, the voice packages and a starter pack of models, each after one confirm. See the [README](https://github.com/${{ github.repository }}#quick-start) and `docs/COMFYUI.md`.
+
+            SHA-256: `${{ env.EXE_SHA256 }}`
+          generate_release_notes: true
