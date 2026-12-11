@@ -23,6 +23,7 @@ import type {
   ProjectSummary,
   ProgressEvent,
   PullProgress,
+  UpdateInfo,
 } from '../types/api';
 import { splitNdjson } from './chatModels';
 import type { ProductionPlan } from '../types/plan';
@@ -147,6 +148,7 @@ export const api = {
     streamProgress('/api/ai/gguf/download', { repo, file }, onProgress, signal),
   startGguf: (repo: string, file: string) => post<GgufStartResult>('/api/ai/gguf/start', { repo, file }),
   stopGguf: () => post<{ stopped: boolean; server: GgufStatus['server'] }>('/api/ai/gguf/stop', {}),
+  updates: (force = false) => request<UpdateInfo>(`/api/updates${force ? '?force=true' : ''}`),
   mcpConfig: () => request<McpConfig>('/api/mcp/config'),
   mcpTest: () => post<McpTestResult>('/api/mcp/test', {}),
   polishPrompt: (prompt: string, context?: string) =>

@@ -93,6 +93,24 @@ export interface AppSettings {
   comfyui_dir?: string | null;
   /** Models added from Hugging Face, each run on a bundled base model's workflow (B10). */
   custom_models?: CustomModel[];
+  /** B13: ask GitHub Releases for a newer OpenAuteur (GET /api/updates). false = opt out, no request. */
+  check_updates?: boolean;
+}
+
+/** GET /api/updates. Nothing is ever downloaded or installed automatically. */
+export interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  update_available: boolean;
+  /** false when GitHub couldn't be reached (see error) or check_updates is off. */
+  checked: boolean;
+  enabled: boolean;
+  /** Release page on GitHub (always set; falls back to the releases list). */
+  release_url: string;
+  /** Click-only download link of the Windows installer, when the release has one. */
+  installer_asset_url: string | null;
+  notes: string | null;
+  error: string | null;
 }
 
 export interface CustomModel {

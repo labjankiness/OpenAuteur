@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from . import ai_providers, hardware, mcp_info, models_api, projects, routes, showrunner, voice
+from . import ai_providers, hardware, mcp_info, models_api, projects, routes, showrunner, updates, voice
 
 api_router = APIRouter()
 api_router.include_router(hardware.router)
@@ -15,5 +15,6 @@ api_router.include_router(projects.router)
 api_router.include_router(voice.router)
 api_router.include_router(mcp_info.router)
 api_router.include_router(models_api.router)
+api_router.include_router(updates.router)
 
 __all__ = ["api_router"]

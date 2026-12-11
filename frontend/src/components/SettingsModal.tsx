@@ -8,6 +8,7 @@ import { WorkerHealth } from './WorkerHealth';
 import { AiProvidersSection } from './AiProvidersSection';
 import { McpSection } from './McpSection';
 import { ModelsSection } from './ModelsSection';
+import { UpdatesSection } from './UpdatesSection';
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const hardware = useShowrunnerStore((s) => s.hardware);
@@ -188,6 +189,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             {/* Ollama URL/model live in the AI Providers section with the other Showrunner LLMs. */}
             <AiProvidersSection draft={draft} set={set} />
             <McpSection />
+            <UpdatesSection draft={draft} set={set} />
 
             <Section title="Local Services">
               <Field label="ComfyUI URL">

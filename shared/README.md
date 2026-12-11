@@ -134,6 +134,13 @@ or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`
 checkpoint (~6 GB with its text encoder), so there is no smaller default.
 
 
+**Updates (B13).** `check_updates` (default `true`; opt-out) lets `GET /api/updates` ask GitHub Releases
+(`labjankiness/OpenAuteur`, `releases/latest`, 4 s timeout, cached ~6 h, quiet when offline) whether a newer version
+than `backend/version.py` `APP_VERSION` (the single version source; `desktop/package.json` and the installer build
+follow it) exists. Response: `{current, latest, update_available, checked, enabled, release_url,
+installer_asset_url|null, notes|null, error|null}` (`?force=true` skips the cache). With `false` no request is made.
+It never downloads or installs: the UI only links to the release page or offers the installer as a click-only download.
+
 **Models & VRAM groups (B10).** `model_choices` (task → catalog or `custom:` model id; any model can be picked,
 the visual GPU's VRAM only sets the recommended default), `custom_models` (Hugging Face files the user added) and
 `comfyui_dir` (where model downloads go) are described in `MODEL_CATALOG.md`, with

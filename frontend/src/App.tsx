@@ -7,6 +7,7 @@ import { MockBadge, ModeToggle } from './components/ModeBar';
 import { NewProjectDialog } from './components/NewProjectDialog';
 import { ProjectMenu } from './components/ProjectMenu';
 import { SetupGuide } from './components/SetupGuide';
+import { UpdateNotice } from './components/UpdateNotice';
 import { SettingsModal } from './components/SettingsModal';
 import { ShortcutSheet } from './components/ShortcutSheet';
 import { Button } from './components/ui';
@@ -109,6 +110,7 @@ export default function App() {
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <ShortcutSheet />
       <SetupGuide />
+      <UpdateNotice />
       <NewProjectDialog />
     </div>
   );
