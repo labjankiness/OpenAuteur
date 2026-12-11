@@ -68,6 +68,7 @@
 - [ ] A11: llama-server start was tested with a mocked Popen and with a stand-in executable that exits (crash path); a real llama-server run with a downloaded GGUF is still to do. Downloaded GGUFs can't be deleted from the UI yet
 
 ### Latest Update Log (Claude)
+- 2026-12-11 — Code signing deferred by the owner (cost). README and landing page now warn users to click "More info" then "Run anyway" on the Windows SmartScreen screen.
 - 2026-12-11 — Version bump 0.3.0 -> 0.3.1 (carries the "Set up everything" first-run setup). Next: owner merges, publishes tag v0.3.1.
 - 2026-12-11 — **"Set up everything" first-run automation.** New `backend/api/audio_models.py` (`/api/setup/audio-models`, confirmed background prefetch of Kokoro voice + Whisper weights), `SetupAll.tsx` card at the top of Setup check (opens on first run): one confirm, then runs missing steps in order (audio packages → managed ComfyUI → starter-pack video models → Ollama chat model → voice/caption weights), stops at the first failure and resumes on retry; CausVid LoRA (non-commercial) is excluded. `lib/setupAll.ts` + tests. Next: real-machine validation; version bump + tag for a new exe.
 - **[Init]:** Baseline files created. Ready to scaffold types, API routes, and NLE UI.

@@ -40,7 +40,9 @@ More in [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Quick start
 
-**Desktop app (Windows, preview):** download `OpenAuteur-Setup-<version>.exe` from [Releases](https://github.com/labjankiness/OpenAuteur/releases) (unsigned, so SmartScreen may warn). On first start the **Setup check** installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm. Details: [docs/DESKTOP.md](docs/DESKTOP.md), [docs/COMFYUI.md](docs/COMFYUI.md).
+**Desktop app (Windows, preview):** download `OpenAuteur-Setup-<version>.exe` from [Releases](https://github.com/labjankiness/OpenAuteur/releases) (not code-signed, see the note below). On first start the **Setup check** installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm. Details: [docs/DESKTOP.md](docs/DESKTOP.md), [docs/COMFYUI.md](docs/COMFYUI.md).
+
+> **Windows warning is expected.** The installer is not code-signed yet, so Windows shows *"Windows protected your PC"*. Click **More info**, then **Run anyway**. Each release lists a `.sha256` file if you want to verify the download. The source is open, and the installer is built from it by GitHub Actions.
 
 **From source (any OS):** needs Python 3.12, Node.js 20+, FFmpeg and a chat provider such as [Ollama](https://ollama.com).
 
