@@ -66,6 +66,7 @@ On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. Turn **Moc
 | Run from source, architecture, folder layout | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | Models, VRAM groups and licences | [shared/MODEL_CATALOG.md](shared/MODEL_CATALOG.md) |
 | Data contracts (timeline, plan, settings) | [shared/README.md](shared/README.md) |
+| Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Security audit | [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) |
 | Progress tracker, setup checklist | [docs/PROGRESS.md](docs/PROGRESS.md), [docs/SETUP_CHECKLIST.md](docs/SETUP_CHECKLIST.md) |
 
