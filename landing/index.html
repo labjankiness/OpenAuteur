@@ -67,6 +67,9 @@
   .c-v span { background: #4468d9; } .c-b span { background: #3a8f86; } .c-a span { background: #8c5bd0; }
   .c-m span { background: #c0883d; } .c-t span { background: #bf4d78; }
   .playhead { position: absolute; left: 38%; top: -6px; bottom: -6px; width: 2px; background: #ff6b6b; }
+  .shot { margin: 52px auto 0; max-width: 1000px; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .shot figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); }
   @media (max-width: 640px) { .editor .body { grid-template-columns: 1fr; } .chat { display: none; } }
 
   section { padding: 76px 0; }
@@ -124,24 +127,10 @@
     </div>
     <p class="note">Windows + NVIDIA is the tested setup. Linux should work. macOS (Apple Silicon) is listed but untested. The desktop installer is a preview and is unsigned, so SmartScreen may warn.</p>
 
-    <div class="editor" role="img" aria-label="Illustration of the OpenAuteur editor: Showrunner chat with a plan to approve, a preview monitor and a multi-track timeline">
-      <div class="bar"><i></i><i></i><i></i></div>
-      <div class="body">
-        <div class="chat">
-          <div class="bubble me">A 30 s Short about how tides work</div>
-          <div class="plan"><b>Plan</b> · 5 scenes, narration, music, captions<br><span class="approve">Approve</span></div>
-        </div>
-        <div class="stage">
-          <div class="monitor">Preview · 9:16</div>
-          <div class="tracks">
-            <div class="track"><span>Captions</span><div class="lane c-t"><span style="left:6%;width:14%"></span><span style="left:24%;width:18%"></span><span style="left:46%;width:22%"></span><span style="left:72%;width:20%"></span></div></div>
-            <div class="track"><span>Video</span><div class="lane c-v"><span style="left:2%;width:22%"></span><span style="left:25%;width:24%"></span><span style="left:50%;width:20%"></span><span style="left:71%;width:26%"></span></div></div>
-            <div class="track"><span>Voiceover</span><div class="lane c-a"><span style="left:4%;width:90%"></span></div></div>
-            <div class="track"><span>Music</span><div class="lane c-m"><span style="left:0;width:98%"></span><div class="playhead"></div></div></div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <figure class="shot">
+      <img src="assets/editor.png" width="1600" height="900" alt="The OpenAuteur editor: Showrunner chat, preview monitor and multi-track timeline" fetchpriority="high">
+      <figcaption>The editor in mock mode (placeholder media). Real renders use your local models.</figcaption>
+    </figure>
   </div>
 </div>
 
@@ -204,7 +193,8 @@
 <section id="start">
   <div class="wrap">
     <h2>Get started</h2>
-    <p class="sub">Download the desktop preview, or run it from source on any OS.</p>
+    <p class="sub">Download the desktop preview, or run it from source on any OS. The first-start Setup check installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm.</p>
+    <figure class="shot" style="margin:0 auto 40px"><img src="assets/setup.png" width="1600" height="900" loading="lazy" alt="The Setup check with one-click ComfyUI, audio package and starter pack installs"></figure>
     <div class="two">
       <div>
         <h3>Desktop app (Windows, preview)</h3>

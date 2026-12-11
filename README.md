@@ -1,109 +1,74 @@
-# OpenAuteur
+<p align="center"><img src="docs/images/banner.svg" alt="OpenAuteur: describe a video, approve the plan, get the edit" width="100%"></p>
 
-**Open-source, local-GPU-first AI video studio: describe a video, check the plan, get a finished edit for YouTube, Shorts or TikTok.**
+<p align="center">
+  <b><a href="https://labjankiness.github.io/OpenAuteur/">Website</a></b> ·
+  <a href="https://github.com/labjankiness/OpenAuteur/releases">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation">Docs</a>
+</p>
 
-OpenAuteur is a cross-platform non-linear editor (NLE) with an AI **Showrunner**. You describe a video by typing or speaking. The Showrunner drafts a `ProductionPlan` (scenes, camera, narration, music, sound effects, captions, thumbnail). Nothing renders until you approve it. Local models then generate every clip on your own hardware, and you keep full manual control of the multi-track timeline and the export.
+<p align="center">
+  <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange">
+  <img alt="Windows + NVIDIA tested" src="https://img.shields.io/badge/tested-Windows%20%2B%20NVIDIA-blue">
+  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue">
+  <img alt="Local first" src="https://img.shields.io/badge/runs-on%20your%20GPU-5ee0c1">
+</p>
 
-> Status: in active development. Windows + NVIDIA is the tested setup. Linux should work; macOS (Apple Silicon) options are listed but **untested**.
+**OpenAuteur is an open-source AI video studio.** Describe a video, check the plan, and get a finished edit for YouTube, Shorts or TikTok. Local models generate the clips on your own computer, and you keep a real multi-track timeline to fine-tune the result.
 
----
+<p align="center"><img src="docs/images/editor.png" alt="The OpenAuteur editor: Showrunner chat, preview monitor and multi-track timeline (mock mode placeholder media)" width="100%"><br><sub>The editor in mock mode (placeholder media). Real renders use your local models.</sub></p>
 
-## Key Features
+## How it works
 
-* **AI Showrunner with a human-in-the-loop gate:** Plans come first. Generation starts only after `POST /api/plan/approve`. Each scene can be edited, or "polished" by the LLM, before approval.
-* **Showrunner modes:** **Chat** to brainstorm hooks and scripts (nothing renders), **Plan** to review every plan (default), **Auto** to start after a 10-second countdown you can stop, and **Bypass** to start rendering as soon as the plan is drafted. Bypass resets to Plan on restart, and MCP clients always need approval.
-* **Voice input:** Click the mic in the chat and speak; your local Whisper transcribes it into the concept box. Needs `localhost` or https.
-* **Beginner and Pro modes:** Beginner shows one simple path: describe, pick a platform, make the video. Pro exposes every plan field, per-clip model/seed/steps/CFG, captions and encoder settings.
-* **Platform presets:** YouTube 16:9 (1080p/4K), YouTube Shorts, TikTok and Instagram Reels (9:16). Each sets the frame, the target length, bold safe-zone captions, H.264 settings, −14 LUFS loudness and the thumbnail size.
-* **Professional NLE:** Six tracks (`Overlay/Captions`, `B-Roll`, `Video`, `Voiceover`, `SFX`, `Music`), plus:
-  * editing: snapping, razor, ripple/insert edits, marquee and group moves, markers, keyframe transforms
-  * transitions: fade, crossfade, wipe, with adjustable length
-  * playback: waveforms, safe zones, undo/redo
-* **Any model, grouped by GPU memory:** Every model picker (chat, video, image, voice, captions, music, SFX, upscale) lists all models under VRAM headings (≤ 6 GB, 8–12, 16, 24, 48 GB+). Your detected GPU only marks the recommended ones, and nothing is locked. Models can be added from Hugging Face. Licences are listed in `shared/MODEL_CATALOG.md`; some weights are non-commercial.
-* **Chat models, local or cloud:**
-  * Local: Ollama, any OpenAI-compatible server (LM Studio, llama-server, vLLM), and GGUF files from Hugging Face run with llama.cpp `llama-server`.
-  * Cloud, by API key: Anthropic Claude, OpenAI, Google Gemini, OpenRouter. Keys are stored only in the OS keychain.
-  * Through the OpenAI Codex CLI, using your own ChatGPT plan.
-* **Drive OpenAuteur from LM Studio (MCP):** `backend/mcp_server.py` is an MCP server, so LM Studio, Claude Desktop or any MCP client can draft plans and start approved renders.
-* **Local-first pipeline:**
-  * Visuals: ComfyUI (Wan 2.1 1.3B + optional CausVid fast preset by default; larger models for 16–48 GB cards).
-  * Narration and captions: Kokoro TTS and faster-whisper word timings.
-  * Music and SFX: AudioCraft (MusicGen / AudioGen).
-  * 3D: headless Blender `bpy`.
-  * Export: FFmpeg with automatic hardware encoders (`h264_nvenc`, `h264_amf`, `h264_vaapi`, `h264_videotoolbox`, falling back to `libx264`).
-* **Hardware-aware scheduler:**
-  * Single GPU / Apple Silicon: stages run one at a time with memory cleared between them. By default the visuals go first, then the thumbnail, audio and captions; `single_lane_audio` in the settings switches audio to first.
-  * Multi-GPU: audio, captions and the LLM run on a second device while the main GPU renders.
-  * Mock mode renders placeholders, so the app can be tried without models.
+<p align="center"><img src="docs/images/pipeline.svg" alt="Describe, review the plan, approve, render locally, edit and export" width="100%"></p>
 
----
+The AI **Showrunner** never renders on its own. It drafts a plan first, and nothing is generated until you approve it. Pick how much control you want: **Chat** (brainstorm only), **Plan** (review and approve, the default), **Auto** (starts after a 10 s countdown you can stop) or **Bypass**.
 
-## Desktop App (Windows, preview)
+## Highlights
 
-OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and taskbar icon, no browser.
+| | |
+|---|---|
+| **Pro editor** | Six tracks, snapping, razor, ripple, markers, keyframes, transitions, waveforms, undo/redo |
+| **Platform presets** | YouTube, Shorts, TikTok, Reels: frame size, length, safe-zone captions, loudness |
+| **Local first** | ComfyUI video, Kokoro voice, Whisper captions, AudioCraft music, FFmpeg export |
+| **Any model** | Pickers grouped by GPU memory (≤ 6 GB to 48 GB+), local or cloud chat models |
+| **Beginner or Pro** | One simple path, or every plan field and per-clip seed, steps and CFG |
+| **Works with other AI apps** | MCP server for LM Studio and Claude Desktop, still behind approval |
 
-* **Build:** `backend/.venv/Scripts/python installer/build.py`. The finished installer, `OpenAuteur-Setup-<version>.exe` (about 130 MB), is copied to the top of the project folder. The build needs Node, PyInstaller and Inno Setup 6, and runs `npm install` in `desktop/` the first time. Electron makes the app folder and Inno Setup packs it (`installer/OpenAuteur-desktop.iss`).
-* **Install:** per user, with no admin prompt. It adds Start menu and desktop shortcuts, and offers to remove earlier test versions first.
-* **First start:** a loading screen shows the setup progress. The bundled engine (`OpenAuteur-engine.exe`, frozen from `installer/bootstrap.py`) finds Python 3.10–3.13, or asks before installing 3.12 with winget, then sets up the app's Python packages. The editor then opens in the window. The backend serves the built editor on `127.0.0.1:8000`, or the next free port.
-* **Your data:** projects, settings, the Python environment and downloaded GGUF models live in `%APPDATA%\OpenAuteur`, so updates and uninstalls keep them. **Help → Open data folder** opens it.
-* **Closing:** closing the window stops the engine and everything it started.
-* **Microphone:** allowed for the editor only, for voice input.
-* **Not bundled:** ComfyUI, models and the AI audio packages. The first-start **Setup check** installs ComfyUI (own venv + PyTorch for your GPU, one confirmed click, see `docs/COMFYUI.md`), the voice/audio packages and a starter pack of models, and the app starts ComfyUI for you afterwards.
-* **Code signing:** optional and off until you set it up. Builds are unsigned by default, and Windows SmartScreen or antivirus software may warn about or block them. To sign, set one of the environment variables described in `installer/signing.py` and build with `--sign require`. It works with a certificate in your Windows certificate store (`OPENAUTEUR_SIGN_CERT_SHA1`), Azure Trusted Signing (`OPENAUTEUR_SIGN_DLIB` + `OPENAUTEUR_SIGN_METADATA`) or any other signer (`OPENAUTEUR_SIGN_COMMAND`). The build then signs the engine, the app, the setup and its uninstaller.
-* **Older preview:** `installer/build.py --target inno` still builds the browser-based Inno Setup installer.
-* **Development:** in `desktop/`, run `npm install`, then `npm start`. Set `OPENAUTEUR_PYTHON` to your backend venv's Python.
+More in [docs/FEATURES.md](docs/FEATURES.md).
 
-## Quick Start (from source)
+## Quick start
 
-**Requirements:** Python 3.12, Node.js 20+, FFmpeg, [Ollama](https://ollama.com) (or another chat provider), and [ComfyUI](https://github.com/comfyanonymous/ComfyUI) with the video models for real renders.
+**Desktop app (Windows, preview):** download `OpenAuteur-Setup-<version>.exe` from [Releases](https://github.com/labjankiness/OpenAuteur/releases) (unsigned, so SmartScreen may warn). On first start the **Setup check** installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm. Details: [docs/DESKTOP.md](docs/DESKTOP.md), [docs/COMFYUI.md](docs/COMFYUI.md).
 
-1. Install the backend: `cd backend`, `python -m venv .venv`, then install `requirements.txt` into it.
-2. Install the frontend: `cd frontend`, then `npm ci`.
-3. Start everything from the repository folder:
-   * **Windows:** double-click `OpenAuteur.bat`.
-   * **Any OS:** `python launch.py --comfyui <path to ComfyUI>`.
+**From source (any OS):** needs Python 3.12, Node.js 20+, FFmpeg and a chat provider such as [Ollama](https://ollama.com).
 
-   The launcher starts Ollama and ComfyUI when needed (with memory flags for your GPU, and SageAttention when installed), then the backend on `:8000` and the editor on `:5173`, and opens the browser.
-4. In the app, run **Setup check**. Turn **Mock mode** off once Ollama, ComfyUI and FFmpeg show green.
+```bash
+cd backend && python -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd ../frontend && npm ci
+cd .. && python launch.py --comfyui <ComfyUI folder>   # backend :8000, editor :5173
+```
 
-Manual start, without the launcher:
-* Backend: `cd backend`, then `uvicorn main:app --reload --port 8000`.
-* Frontend: `cd frontend`, then `npm run dev`.
+On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. Turn **Mock mode** off in the app once the Setup check is green. More: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-**LM Studio / MCP:** add an MCP server that runs `<backend python> backend/mcp_server.py --api http://127.0.0.1:8000`. **Settings → Use from LM Studio** shows the exact entry to paste.
+<p align="center">
+  <img src="docs/images/setup.png" alt="Setup check: one-click ComfyUI, audio packages and starter pack" width="49%">
+  <img src="docs/images/editor-pro.png" alt="Pro mode: clip inspector with prompt, transitions and generation overrides" width="49%">
+</p>
 
----
+## Documentation
 
-## Architecture Overview
+| Topic | Where |
+|---|---|
+| Full feature list | [docs/FEATURES.md](docs/FEATURES.md) |
+| Desktop app, installer, code signing | [docs/DESKTOP.md](docs/DESKTOP.md) |
+| ComfyUI install, auto-start | [docs/COMFYUI.md](docs/COMFYUI.md) |
+| Run from source, architecture, folder layout | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
+| Models, VRAM groups and licences | [shared/MODEL_CATALOG.md](shared/MODEL_CATALOG.md) |
+| Data contracts (timeline, plan, settings) | [shared/README.md](shared/README.md) |
+| Security audit | [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) |
+| Progress tracker, setup checklist | [docs/PROGRESS.md](docs/PROGRESS.md), [docs/SETUP_CHECKLIST.md](docs/SETUP_CHECKLIST.md) |
 
-Contract-first hub and spoke around `shared/`:
+## Status
 
-* **`shared/`:** JSON contracts:
-  * `timeline_schema.json`, `production_plan_schema.json`, `progress_event_schema.json`, `settings.example.json`
-  * `platform_presets.json`
-  * `model_catalog.json`: models, VRAM groups, licences
-* **`frontend/`:** React + TypeScript + Tailwind + Zustand NLE, with live progress over WebSocket.
-* **`backend/api/`:** FastAPI routes:
-  * Showrunner and LLM providers
-  * the approval gate
-  * jobs, projects and media
-  * setup check, models, voice, MCP info
-* **`backend/providers/`:** LLM provider registry (HTTP adapters, CLI bridge, GGUF/llama-server, keychain).
-* **`backend/core/`:** `gpu_scheduler.py` (hardware-aware DAG), device detection, binary resolution, the model catalog.
-* **`backend/workers/`:** ComfyUI visual worker, audio worker process (Kokoro, Whisper, AudioCraft), Blender.
-* **`backend/renderer/ffmpeg_compiler.py`:** Timeline to MP4 with loudness normalisation and platform export settings.
-
----
-
-## Project Folder
-
-* `OpenAuteur-Setup-<version>.exe`: the latest desktop installer, once built (not in git).
-* `OpenAuteur.bat` / `launch.py`: run OpenAuteur from source.
-* `README.md`, `CLAUDE.md`: overview, and the architecture rules for AI coding agents.
-* `docs/`: `COMFYUI.md` (ComfyUI install and auto-start), `PROGRESS.md` (build tracker; Lane A frontend/contracts/API, Lane B scheduler/workers/renderer), `PROMPTS.md` (work-slice prompts), `SETUP_CHECKLIST.md` (environment checklist).
-* `frontend/`: the editor (React + TypeScript).
-* `backend/`: FastAPI server, GPU scheduler, AI/3D workers, FFmpeg compiler.
-* `shared/`: JSON contracts and the model catalog.
-* `desktop/`: the Electron desktop app.
-* `landing/`: the static landing page (`index.html`, no build step; open it in a browser or host the folder, e.g. GitHub Pages).
-* `installer/`: the first-start engine (`bootstrap.py`), the build script and the Inno Setup scripts.
+In active development. **Windows + NVIDIA is the tested setup**, Linux should work, and macOS (Apple Silicon) is listed but untested. Some model weights are non-commercial (for example the CausVid speed-up, MusicGen and AudioGen): the plan card warns you before a monetised video uses one. API keys are kept only in your OS keychain.
