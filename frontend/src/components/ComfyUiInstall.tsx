@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { managedAction, managedConfirmText, versionLine } from '../lib/comfyuiManaged';
+import { useIsPro } from '../store/uiStore';
 import type { ComfyUiStatus, PackageInstallJob } from '../types/api';
 import { Button } from './ui';
 
-/** B13: installs ComfyUI (official source release + its own venv + PyTorch for the GPU), or starts an installed one.
- *  Nothing downloads until the user confirms. */
+/** B13: installs ComfyUI (the pinned official source release + its own venv + PyTorch for the GPU), or starts an installed one.
+ *  Managed ComfyUI: shows the version, **Update to <pinned>** when the app's pinned release is newer and **Repair** when
+ *  the install is broken (same confirm dialog + log polling). Nothing downloads or changes until the user confirms. */
 export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState<ComfyUiStatus | null>(null);
   const [job, setJob] = useState<PackageInstallJob | null>(null);
@@ -13,6 +16,7 @@ export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
   const [lines, setLines] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pro = useIsPro();
   const timer = useRef<number | null>(null);
   const cursor = useRef(0);
   const logEnd = useRef<HTMLPreElement | null>(null);
@@ -36,6 +40,7 @@ export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
         if (j.status !== 'running') {
           stop();
           if (j.status === 'done') onDone();
+          void api.comfyuiStatus().then(setStatus).catch(() => undefined);
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -79,6 +84,19 @@ export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  const manage = async (action: 'update' | 'repair') => {
+    if (!status || !window.confirm(managedConfirmText(action, status))) return;
+    setError(null);
+    setMessage(null);
+    setLines([]);
+    cursor.current = 0;
+    try {
+      setJob(await (action === 'update' ? api.updateComfyui() : api.repairComfyui()));
+      watch();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   const start = async () => {
     setError(null);
     try {
@@ -91,16 +109,41 @@ export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
   };
 
   if (!status) return error ? <div className="mt-1 text-[11px] text-rose-300">{error}</div> : null;
+  const action = managedAction(status);
+  const managed = !!(status.installed_folder ?? status.broken_folder);
+  const jobShown = !!job && job.status !== 'idle';
+  // A ComfyUI running elsewhere (not a folder this app manages) needs no controls here.
+  if (!managed && status.running && !jobShown) return null;
   return (
     <div className="mt-1.5" data-testid="comfyui-install">
-      {status.installed_folder ? (
+      {managed && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] text-zinc-400">Found at {status.installed_folder}.</span>
-          <Button variant="primary" disabled={running} onClick={() => void start()}>
-            Start ComfyUI
-          </Button>
+          <span className="text-[10px] text-zinc-400">
+            {status.installed_folder ? `${versionLine(status)} at ${status.installed_folder}.` : `Found at ${status.broken_folder}, but its Python environment is missing.`}
+          </span>
+          {status.installed_folder && !status.running && (
+            <Button variant="primary" disabled={running} onClick={() => void start()}>
+              Start ComfyUI
+            </Button>
+          )}
+          {action === 'update' && (
+            <Button variant={status.running ? 'subtle' : 'primary'} disabled={running} onClick={() => void manage('update')}>
+              Update to {status.pinned_version}
+            </Button>
+          )}
+          {action === 'repair' && (
+            <Button variant="primary" disabled={running} onClick={() => void manage('repair')} title={status.health?.problems.join('; ')}>
+              Repair
+            </Button>
+          )}
+          {pro && status.running && (
+            <a href={status.url} target="_blank" rel="noreferrer" className="text-[10px] text-sky-400 underline">
+              Open ComfyUI (advanced)
+            </a>
+          )}
         </div>
-      ) : (
+      )}
+      {managed ? null : (
         <>
           <label className="flex items-center gap-1 text-[10px] text-zinc-400">
             Install into

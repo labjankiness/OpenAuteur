@@ -95,7 +95,7 @@ export function SetupGuide() {
                 {item.fix && (
                   <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-zinc-800 px-1.5 py-1 font-mono text-[10px] text-zinc-200">{item.fix}</pre>
                 )}
-                {item.id === 'comfyui' && item.state === 'missing' && <ComfyUiInstall onDone={() => void check()} />}
+                {item.id === 'comfyui' && <ComfyUiInstall onDone={() => void check()} />}
                 {item.id === 'audio' && item.state === 'missing' && <PackagesInstall onDone={() => void check()} />}
                 {item.id === 'mock' && status && (
                   <Button

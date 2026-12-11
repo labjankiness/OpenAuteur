@@ -36,6 +36,7 @@ def test_comfyui_uses_sage_attention_only_when_installed(tmp_path):
     _fake_venv(tmp_path / "venv")
     (tmp_path / "main.py").touch()
     assert "--use-sage-attention" not in launch.comfyui_command(tmp_path)
+    assert "--disable-auto-launch" in launch.comfyui_command(tmp_path)  # the app never opens ComfyUI's own UI
     (tmp_path / "venv" / "Lib" / "site-packages" / "sageattention").mkdir(parents=True)
     assert launch.comfyui_command(tmp_path)[-1] == "--use-sage-attention"
 
