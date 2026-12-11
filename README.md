@@ -2,7 +2,7 @@
 
 <p align="center">
   <b><a href="https://labjankiness.github.io/OpenAuteur/">Website</a></b> ·
-  <a href="https://github.com/labjankiness/OpenAuteur/releases">Download</a> ·
+  <a href="https://github.com/labjankiness/OpenAuteur/releases/latest/download/OpenAuteur-Setup.exe">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#documentation">Docs</a>
 </p>
@@ -40,7 +40,7 @@ More in [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Quick start
 
-**Desktop app (Windows, preview):** download `OpenAuteur-Setup-<version>.exe` from [Releases](https://github.com/labjankiness/OpenAuteur/releases) (not code-signed, see the note below). On first start the **Setup check** installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm. Details: [docs/DESKTOP.md](docs/DESKTOP.md), [docs/COMFYUI.md](docs/COMFYUI.md).
+**Desktop app (Windows, preview):** **[download OpenAuteur-Setup.exe](https://github.com/labjankiness/OpenAuteur/releases/latest/download/OpenAuteur-Setup.exe)** (always the latest; older versions stay on [Releases](https://github.com/labjankiness/OpenAuteur/releases)) (not code-signed, see the note below). On first start the **Setup check** installs ComfyUI next to the app, the voice packages and a starter pack of models, each after one confirm. Details: [docs/DESKTOP.md](docs/DESKTOP.md), [docs/COMFYUI.md](docs/COMFYUI.md).
 
 > **Windows warning is expected.** The installer is not code-signed yet, so Windows shows *"Windows protected your PC"*. Click **More info**, then **Run anyway**. Each release lists a `.sha256` file if you want to verify the download. The source is open, and the installer is built from it by GitHub Actions.
 
