@@ -11,7 +11,7 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Space play/pause · C razor split · Delete/Backspace delete selection (Shift = ripple delete) · S snap ·
+ * Space play/pause · C razor split · Delete/Backspace delete selection or the selected marker (Shift = ripple delete) · S snap ·
  * +/- zoom, Shift+Z zoom to fit · ←/→ move playhead one frame (Shift = 1s), Alt+←/→ nudge the selection ·
  * Home/End · M add marker, [/] previous/next marker · Ctrl/Cmd+Z undo, +Shift redo · Ctrl/Cmd+C/X/V
  * copy/cut/paste at playhead, Ctrl/Cmd+Shift+V insert paste · Ctrl/Cmd+S save · ? shortcut sheet.
@@ -97,6 +97,9 @@ export function useKeyboardShortcuts() {
           if (s.selectedClipIds.length) {
             e.preventDefault();
             s.deleteSelected(e.shiftKey);
+          } else if (s.selectedMarkerId) {
+            e.preventDefault();
+            s.deleteMarker(s.selectedMarkerId);
           }
           break;
         case '=':
@@ -123,6 +126,7 @@ export function useKeyboardShortcuts() {
           break;
         case 'escape':
           s.editMarker(null);
+          s.selectMarker(null);
           s.selectClip(null);
           break;
       }
