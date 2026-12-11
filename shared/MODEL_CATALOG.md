@@ -63,7 +63,7 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 | `preset_licenses` | licence of a part a preset adds, judged on its own: `{fast: {part, name, commercial, note, url}}` (Wan 2.1 1.3B: the CausVid LoRA, `no`). `POST /api/plan/licence-check` uses it. |
 | `files` | ComfyUI files: `folder` under `models/`, `file`, `size_gb`, `url`; `preset: "fast"` = only the fast graph needs it; `check_folder` = the listing ComfyUI shows it in (GGUF files: `unet_gguf`) |
 | `files[].sha256`, `files[].license` | optional: a hash that the download verifies (a mismatch deletes the file), and a licence that overrides the model's for that one file (the CausVid LoRA is CC BY-NC-SA) |
-| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`) in `backend/workers/comfy_workflows/` |
+| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`; upscale models: `video` / `image`) in `backend/workers/comfy_workflows/` |
 | `sampler` | default `steps` / `cfg` per preset (the `video_steps` / `video_cfg` settings override) |
 | `fps`, `frame_step`, `size_multiple`, `native_resolution` | video geometry (Wan: 16 fps, 4k+1 frames, ×16; LTX: 24 fps, 8k+1, ×32; Wan 2.2 5B: 24 fps, ×32) |
 | `image_sizes` | native image sizes per aspect ratio |
