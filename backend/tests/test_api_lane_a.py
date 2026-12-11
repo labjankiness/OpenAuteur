@@ -277,6 +277,32 @@ def test_llm_schema_requires_narration_text():
     assert scene["properties"]["narration"]["minLength"] > 0
 
 
+def test_llm_schema_constrains_voice_to_kokoro_ids():
+    from api.showrunner import LLM_PLAN_SCHEMA, GeneratePlanRequest, normalize_plan
+    from providers.llm import strict_schema
+    from workers.audio_worker import DEFAULT_VOICE, KOKORO_VOICES
+
+    voice = LLM_PLAN_SCHEMA["properties"]["audio"]["properties"]["voice"]
+    assert voice["enum"] == list(KOKORO_VOICES) and DEFAULT_VOICE in KOKORO_VOICES
+    assert len(set(KOKORO_VOICES)) == len(KOKORO_VOICES)
+    assert None in strict_schema(LLM_PLAN_SCHEMA)["properties"]["audio"]["properties"]["voice"]["enum"]
+    assert None not in voice["enum"]  # the original schema is not mutated
+
+    scene = {"duration_sec": 4, "visual_prompt": "a fox", "camera": "static", "narration": "A fox walks by.",
+             "requires_3d": False, "requires_sim": False}
+    req = GeneratePlanRequest(concept="c", target_duration_sec=4)
+
+    def voice_for(raw_voice):
+        raw = {"title": "t", "scenes": [scene], "thumbnail": {"prompt": "p"},
+               "audio": {"voice": raw_voice, "music_prompt": "m"}}
+        return normalize_plan(raw, req, "ollama").audio.voice
+
+    assert voice_for("bm_george") == "bm_george"
+    assert voice_for("calm male narrator") == DEFAULT_VOICE  # free text falls back
+    assert voice_for(None) == DEFAULT_VOICE
+    assert voice_for("ff_siwis") == "ff_siwis"  # well-formed ids for other languages still pass
+
+
 def test_finished_render_is_saved_to_the_project(client):
     plan = client.post("/api/plan/generate", json={"concept": "Saved render", "scene_count": 1,
                                                    "project_id": "proj_saved"}).json()["plan"]
