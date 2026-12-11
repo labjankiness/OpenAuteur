@@ -2,6 +2,7 @@
   "name": "openauteur-desktop",
   "productName": "OpenAuteur",
   "version": "0.3.0",
+  "license": "Apache-2.0",
   "description": "OpenAuteur desktop app: AI video studio running on your own GPU",
   "author": "OpenAuteur contributors",
   "homepage": "https://github.com/labjankiness/OpenAuteur",
