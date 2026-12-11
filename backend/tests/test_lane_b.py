@@ -428,7 +428,7 @@ def test_ai_clips_fill_frame_media_clips_fit(tmp_path):
     tl.find_clip("v1")[1].type = "media_video"
     g = ffmpeg_compiler.build_ffmpeg_command(tl, tmp_path / "o.mp4", "ffmpeg", "libx264", tmp_path, tmp_path).filter_script
     assert "force_original_aspect_ratio=decrease" in g  # v1 imported media fits
-    assert "force_original_aspect_ratio=increase,crop=1920:1080" in g  # v2 AI clip fills
+    assert "force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080" in g  # v2 AI clip fills
 
 
 # --------------------------------------------------------------------------- B2: animated scale, wipe, cancellation
@@ -937,7 +937,7 @@ def test_completed_clip_events_carry_their_media():
     asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec))
     done = {e["clip_id"]: e["result"] for e in rec.events if e.get("status") == "completed" and e.get("clip_id")}
     assert done["v1"] == {"clip": {"id": "v1", "source_path": "lane_b_test/generated/v1.mp4",
-                                   "source_in_sec": 0.0, "duration_sec": 4.0}}
+                                   "source_in_sec": 0.0, "duration_sec": 4.0, "source_original_path": None}}
     assert done["vo1"]["clip"]["duration_sec"] == 2.5  # narration length travels with it
     assert all(e.get("result") is None for e in rec.events if e.get("stage") == "captions")
 

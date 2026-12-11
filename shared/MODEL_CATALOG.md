@@ -61,7 +61,7 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 | `min_vram_gb`, `quality`, `speed` | rough guide; quality/speed are 1 – 5 |
 | `license` | `name`, `commercial` (`yes` / `limited` / `no`), `note`, `url` |
 | `files` | ComfyUI files: `folder` under `models/`, `file`, `size_gb`, `url`; `preset: "fast"` = only the fast graph needs it; `check_folder` = the listing ComfyUI shows it in (GGUF files: `unet_gguf`) |
-| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`) in `backend/workers/comfy_workflows/` |
+| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`; upscale models: `video` / `image`) in `backend/workers/comfy_workflows/` |
 | `sampler` | default `steps` / `cfg` per preset (the `video_steps` / `video_cfg` settings override) |
 | `fps`, `frame_step`, `size_multiple`, `native_resolution` | video geometry (Wan: 16 fps, 4k+1 frames, ×16; LTX: 24 fps, 8k+1, ×32; Wan 2.2 5B: 24 fps, ×32) |
 | `image_sizes` | native image sizes per aspect ratio |

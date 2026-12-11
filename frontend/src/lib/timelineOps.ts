@@ -48,6 +48,7 @@ export function makeClip(partial: Partial<Clip> & Pick<Clip, 'type'>): Clip {
     start_sec: 0,
     duration_sec: 4,
     source_path: null,
+    source_original_path: null,
     source_in_sec: 0,
     prompt: '',
     text: null,
@@ -631,7 +632,7 @@ export function upsertKeyframe(clip: Clip, localTime: number, transform?: Transf
 
 /**
  * Merge generation results from a server timeline without discarding local edits:
- * - matched clips take the server's status/source_path/source_in_sec (and duration for narration,
+ * - matched clips take the server's status/source_path/source_in_sec/source_original_path and the seed a Pro clip was generated with (and duration for narration,
  *   whose real length is only known after TTS);
  * - caption clips are owned by the scheduler (Whisper retiming replaces them), so the server's
  *   caption set wins; other clips the server added are appended.
@@ -651,6 +652,12 @@ export function mergeServerTimeline(local: Timeline, server: Timeline): Timeline
           status: s.status,
           source_path: s.source_path ?? c.source_path,
           source_in_sec: s.source_path ? s.source_in_sec : c.source_in_sec,
+          source_original_path: s.source_path ? (s.source_original_path ?? null) : (c.source_original_path ?? null),
+          // The seed the job used is kept for Pro clips; other override edits made meanwhile stay.
+          gen_overrides:
+            c.gen_overrides && s.gen_overrides && s.gen_overrides.seed !== null
+              ? { ...c.gen_overrides, seed: s.gen_overrides.seed }
+              : c.gen_overrides,
           duration_sec: c.type === 'tts' || c.type === 'caption' ? s.duration_sec : c.duration_sec,
           start_sec: c.type === 'caption' ? s.start_sec : c.start_sec,
           text: c.type === 'caption' ? s.text : c.text,

@@ -59,6 +59,7 @@ they drift from this file). Each entry: `id`, `label`, `description`, `aspect_ra
 | `type` | `"ai_video" \| "ai_image" \| "media_video" \| "media_image" \| "media_audio" \| "tts" \| "music" \| "sfx" \| "caption" \| "text"` | |
 | `start_sec`, `duration_sec` | float ≥ 0 | Position on the timeline. |
 | `source_path` | string \| null | **Forward-slash path relative to the backend media root** (served at `/media/<source_path>`). Never an absolute OS path. |
+| `source_original_path` | string \| null | *v1.4.x.* Set when an AI clip was upscaled to the export resolution (Real-ESRGAN via ComfyUI, `model_choices.upscale`): the generated file `source_path` was made from, same path rules; kept so the clip can be upscaled again at another size. `null`/absent = not upscaled (the exporter then scales with Lanczos + a mild sharpen). Older projects load with `null`. |
 | `source_in_sec` | float ≥ 0 (default 0) | Offset into the source media (set by trim-left and razor split). |
 | `prompt` | string | Generation prompt (AI clip types). |
 | `text` | string \| null | Narration text (`tts`) or on-screen text (`caption`/`text`). |
@@ -68,7 +69,7 @@ they drift from this file). Each entry: `id`, `label`, `description`, `aspect_ra
 | `transform` | `{x, y, scale, rotation}` | x/y in output pixels from centre, scale multiplier, rotation degrees. |
 | `transition_in` | `"none" \| "crossfade" \| "fade_black" \| "dip_white" \| "wipe_left"` | Applied at the clip's head. |
 | `transition_duration_sec` | float 0.1–3.0 (default 0.5) | *v1.2.0.* Length of `transition_in`; rendering clamps it to the clip's length. A crossfade holds the previous clip's last frame for this long. |
-| `gen_overrides` | `{model, seed, steps, cfg}` \| null | *v1.4.0.* Pro-mode generation overrides for AI clips; each field `null` = the workflow's own value (`seed` ≥ 0, `steps` 1–200, `cfg` 0–30, `model` a checkpoint file name). Older projects load with `null`. |
+| `gen_overrides` | `{model, seed, steps, cfg}` \| null | *v1.4.0.* Pro-mode generation overrides for AI clips; each field `null` = the workflow's own value (`seed` ≥ 0, `steps` 1–200, `cfg` 0–30, `model` a checkpoint / UNet file name that ComfyUI lists, else the clip fails with "model not installed"). Applied on the next generation; for a clip that has overrides, the renderer writes the seed it used back into `seed` so the result can be reproduced (clear it for a new random one). Older projects load with `null`. |
 | `keyframes` | `[{time_sec, x, y, scale, rotation, easing}]` | `time_sec` is relative to clip start; `easing` ∈ `"linear" \| "ease_in" \| "ease_out" \| "ease_in_out"`. Linear interpolation between keyframes overrides `transform`. |
 
 ## Production Plan (`production_plan_schema.json`)
@@ -105,7 +106,7 @@ Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
 - `stage`: `"queued" \| "audio" \| "captions" \| "3d" \| "sim" \| "visual" \| "thumbnail" \| "export" \| "done"`
 - `status`: `"pending" \| "running" \| "completed" \| "failed"`
 - `progress`: 0.0–1.0 (job-level)
-- `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
+- `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec", "source_original_path"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
 - Timings (scheduler task events, optional): `elapsed_sec` (how long the task took, on `completed`/`failed`), `eta_sec` (estimated seconds left for the whole job), `eta_source` (`"history"` = this machine's past renders, stored in `backend/render_timings.json`; `"default"` = built-in guess), `stage_timings` (seconds per stage so far). A finished render's `result` also has `stage_timings`.
 
 ## Settings (`settings.example.json`)

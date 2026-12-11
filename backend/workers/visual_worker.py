@@ -65,6 +65,8 @@ VIDEO_RESOLUTIONS = {
 }
 IMAGE_SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".gif", ".webp"}
+# Placeholders filled with the name ComfyUI gives an uploaded input file (video condition image / upscale source)
+INPUT_FILE_KEYS = ("CONDITION_IMAGE", "INPUT_FILE")
 
 
 # --------------------------------------------------------------------------- video presets
@@ -357,12 +359,16 @@ async def apply_model_override(comfy: "ComfyUIClient", workflow: dict[str, Any],
             "clear the model field or pick a single-model workflow.")
     _nid, node, key = loaders[0]
     wanted = name.replace("\\", "/")
+    gguf = name.lower().endswith(".gguf") or node.get("class_type") == "UnetLoaderGGUF"
+    # ComfyUI-GGUF lists its files under "unet_gguf"; core ComfyUI never lists .gguf.
+    folders = ("unet_gguf",) if gguf and key == "unet_name" else MODEL_LOADER_FOLDERS[key]
     listed: list[str] = []
-    for folder in MODEL_LOADER_FOLDERS[key]:
+    for folder in folders:
         files = await comfy.list_models(folder)
         listed += [f.replace("\\", "/") for f in files or []]
     if wanted not in listed:
-        raise ModelNotInstalled(f"model not installed: {name} (not in ComfyUI models/{MODEL_LOADER_FOLDERS[key][0]})")
+        hint = " (needs the ComfyUI-GGUF custom nodes)" if gguf else ""
+        raise ModelNotInstalled(f"model not installed: {name} (not in ComfyUI models/{folders[0]}){hint}")
     out = copy.deepcopy(workflow)
     node = out[_nid]
     node["inputs"][key] = name
@@ -405,8 +411,9 @@ async def _run_workflow(
                 used["variant"] = variant
         workflow = apply_sampler_overrides(workflow, overrides)
         workflow = await apply_model_override(comfy, workflow, override_value(overrides, "model"))
-        if condition_image is not None and "{{CONDITION_IMAGE}}" in json.dumps(workflow):
-            values = {**values, "CONDITION_IMAGE": await comfy.upload_image(condition_image)}
+        if condition_image is not None and any(f"{{{{{key}}}}}" in json.dumps(workflow) for key in INPUT_FILE_KEYS):
+            uploaded = await comfy.upload_image(condition_image)
+            values = {**values, **{key: uploaded for key in INPUT_FILE_KEYS}}
         prompt_id = await comfy.queue(fill_workflow(workflow, values))
         try:
             outputs = await comfy.wait(prompt_id)
@@ -569,6 +576,59 @@ async def generate_image(
         path = await provider.generate_image(prompt, width, height, out_stem)
         return GeneratedMedia(path, None)
     return GeneratedMedia(path, None, None, seed)
+
+
+# --------------------------------------------------------------------------- upscale (Prompt B9)
+def upscale_target(size: Optional[tuple[int, int]], target: tuple[int, int]) -> Optional[tuple[int, int]]:
+    """Size a generated clip should be upscaled to so it *covers* the export frame (AI clips fill and centre-crop),
+    keeping its own aspect ratio, or None when it already covers it (or its size is unknown)."""
+    if size is None:
+        return None
+    width, height = size
+    factor = max(target[0] / width, target[1] / height)
+    if factor <= 1.0:
+        return None
+    return _round_to(math.ceil(width * factor), 2), _round_to(math.ceil(height * factor), 2)
+
+
+def upscale_model_file(model: Optional[dict[str, Any]]) -> Optional[str]:
+    """The ComfyUI ``upscale_models`` file of a catalog upscale entry (None for the built-in FFmpeg scaler)."""
+    if not model or model.get("engine") != "comfyui":
+        return None
+    return next((f["file"] for f in model.get("files", []) if f.get("folder") == "upscale_models"), None)
+
+
+async def upscale_media(
+    src: Path,
+    out_stem: Path,
+    comfyui_url: str,
+    model: dict[str, Any],
+    target: tuple[int, int],
+    is_video: bool,
+    client: Optional[httpx.AsyncClient] = None,
+) -> Optional[Path]:
+    """Upscale a generated clip with a ComfyUI upscale model (``UpscaleModelLoader`` + ``ImageUpscaleWithModel``, then a
+    Lanczos resize to ``target``). Returns the new file, or None when the model file is not installed in ComfyUI so the
+    caller falls back to the exporter's GPU-free scaler. ComfyUI errors propagate."""
+    from core.model_catalog import workflow_for
+
+    file = upscale_model_file(model)
+    name = workflow_for(model, "video" if is_video else "image")[0] if file else None
+    if file is None or name is None:
+        return None
+    async with ComfyUIClient(comfyui_url, client=client) as comfy:
+        if not await comfy.is_alive():
+            raise ConnectionError(f"ComfyUI is not reachable at {comfyui_url}")
+        installed = [f.replace("\\", "/") for f in await comfy.list_models("upscale_models") or []]
+        if file not in installed:
+            log.warning("Upscale model %s is not in ComfyUI models/upscale_models; the exporter scales instead", file)
+            return None
+    workflow = copy.deepcopy(load_workflow(None, WORKFLOW_DIR / name))
+    for node in workflow.values():
+        if node.get("class_type") == "UpscaleModelLoader":
+            node["inputs"]["model_name"] = file
+    values = {"WIDTH": target[0], "HEIGHT": target[1], "FILENAME_PREFIX": f"openauteur/{out_stem.name}"}
+    return await _run_workflow(comfyui_url, workflow, values, out_stem, is_video, src, client)
 
 
 # --------------------------------------------------------------------------- frame thumbnails

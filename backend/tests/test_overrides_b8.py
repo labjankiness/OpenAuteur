@@ -126,12 +126,14 @@ def test_wan_video_model_override_uses_the_unet_folder_and_gguf_switches_the_loa
     video(tmp_path, seen, GenOverrides(model="wan2.1_t2v_1.3B_bf16.safetensors"),
           models={"diffusion_models": ["wan2.1_t2v_1.3B_bf16.safetensors"]})
     assert seen["workflow"]["37"]["inputs"]["unet_name"] == "wan2.1_t2v_1.3B_bf16.safetensors"
-    video(tmp_path, seen, GenOverrides(model="wan-q4.gguf"), models={"unet": ["wan-q4.gguf"]})
+    video(tmp_path, seen, GenOverrides(model="wan-q4.gguf"), models={"unet_gguf": ["wan-q4.gguf"]})
     node = seen["workflow"]["37"]
     assert node["class_type"] == "UnetLoaderGGUF" and node["inputs"]["unet_name"] == "wan-q4.gguf"
     assert "weight_dtype" not in node["inputs"]
     with pytest.raises(visual_worker.ModelNotInstalled):
         video(tmp_path, seen, GenOverrides(model="missing.safetensors"), models={"diffusion_models": []})
+    with pytest.raises(visual_worker.ModelNotInstalled, match="ComfyUI-GGUF"):  # no unet_gguf listing at all
+        video(tmp_path, seen, GenOverrides(model="wan-q4.gguf"), models={"unet": ["wan-q4.gguf"]})
 
 
 def test_two_loader_workflows_refuse_a_single_model(tmp_path):
@@ -150,7 +152,7 @@ def test_local_workers_pass_the_clips_overrides_and_scheduler_records_the_seed(m
 
     monkeypatch.setattr(visual_worker, "generate_video", fake_video)
     monkeypatch.setattr(gpu_scheduler, "resolve_ffprobe", lambda *_: type("R", (), {"path": None})())
-    workers = gpu_scheduler.LocalWorkers(AppSettings(), {"models": {"video": {"id": "wan21_1_3b"}}, "video_resolution": "480p"})
+    workers = gpu_scheduler.LocalWorkers(AppSettings(), {"models": {"video": {"id": "wan21_1_3b"}, "upscale": {"id": "ffmpeg_lanczos"}}, "video_resolution": "480p"})
     clip = Clip(id="c1", type="ai_video", start_sec=0, duration_sec=2, prompt="p", gen_overrides=GenOverrides(steps=9))
     ctx = gpu_scheduler.TaskContext(Timeline(project_id="t"), "cuda:0", tmp_path, {})
     asyncio.run(workers.visual(clip, ctx, None))

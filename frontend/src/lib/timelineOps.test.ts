@@ -134,6 +134,18 @@ describe('timelineOps', () => {
     expect(merged).toMatchObject({ prompt: 'local edit', status: 'failed', source_path: 'proj_001/gen/a.mp4' });
   });
 
+  it('keeps the upscale original and the seed a Pro clip was generated with', () => {
+    const local = updateClip(withClip(), 'a', { gen_overrides: { model: null, seed: null, steps: 12, cfg: null } });
+    const server = structuredClone(withClip());
+    server.tracks.video_main[0].source_path = 'p/gen/a_up.mp4';
+    server.tracks.video_main[0].source_original_path = 'p/gen/a.mp4';
+    server.tracks.video_main[0].gen_overrides = { model: null, seed: 99, steps: 8, cfg: null };
+    const merged = findClip(mergeServerTimeline(local, server), 'a')!.clip;
+    expect(merged).toMatchObject({ source_original_path: 'p/gen/a.mp4', gen_overrides: { seed: 99, steps: 12 } });
+    const plain = findClip(mergeServerTimeline(withClip(), server), 'a')!.clip;
+    expect(plain.gen_overrides ?? null).toBeNull(); // no overrides set: stays random on regenerate
+  });
+
   it('new projects get distinct, API-safe ids', () => {
     const a = createEmptyTimeline().project_id;
     const b = createEmptyTimeline().project_id;

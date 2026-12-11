@@ -67,7 +67,7 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
     """``(task, workflow file, catalog model entry)`` the renderer would load for video and image: a custom workflow
     from Settings, else the bundled graph of the chosen model (B10) for the active video preset."""
     from core.model_catalog import find_model, profile_for_settings, workflow_for
-    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR
+    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR, upscale_model_file
 
     profile = profile or profile_for_settings(settings)
     preset = getattr(settings, "video_preset", "fast") or "fast"
@@ -85,6 +85,10 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
         if model and (model.get("base") or model["id"]) == "wan21_1_3b":
             name = model["workflows"]["quality"]
         out.append((task, WORKFLOW_DIR / name if name else default, model))
+    # B9: the ComfyUI upscale model (Real-ESRGAN) is only needed when the user chose it; the FFmpeg scaler needs nothing.
+    upscale = find_model(profile["models"]["upscale"]["id"], settings)
+    if upscale_model_file(upscale) and workflow_for(upscale, "video")[0]:
+        out.append(("upscale", WORKFLOW_DIR / workflow_for(upscale, "video")[0], upscale))  # type: ignore[operator]
     return out
 
 

@@ -69,3 +69,23 @@ def has_audio_stream(path: Path, ffprobe_path: Optional[str]) -> bool:
         return bool(json.loads(proc.stdout).get("streams"))
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
+
+
+def probe_video_size(path: Path, ffprobe_path: Optional[str]) -> Optional[tuple[int, int]]:
+    """``(width, height)`` of the first video stream (or image), None when ffprobe is missing or fails."""
+    if not ffprobe_path:
+        return None
+    try:
+        proc = subprocess.run(
+            [ffprobe_path, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+             "-of", "json", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        stream = json.loads(proc.stdout)["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    return (width, height) if width > 0 and height > 0 else None
