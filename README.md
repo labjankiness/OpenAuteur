@@ -105,4 +105,5 @@ Contract-first hub and spoke around `shared/`:
 * `backend/`: FastAPI server, GPU scheduler, AI/3D workers, FFmpeg compiler.
 * `shared/`: JSON contracts and the model catalog.
 * `desktop/`: the Electron desktop app.
+* `landing/`: the static landing page (`index.html`, no build step; open it in a browser or host the folder, e.g. GitHub Pages).
 * `installer/`: the first-start engine (`bootstrap.py`), the build script and the Inno Setup scripts.
