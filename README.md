@@ -48,7 +48,7 @@ OpenAuteur runs as a desktop app (Electron, in `desktop/`): its own window and t
 * **Your data:** projects, settings, the Python environment and downloaded GGUF models live in `%APPDATA%\OpenAuteur`, so updates and uninstalls keep them. **Help → Open data folder** opens it.
 * **Closing:** closing the window stops the engine and everything it started.
 * **Microphone:** allowed for the editor only, for voice input.
-* **Not bundled yet:** models, ComfyUI and the AI audio packages. The in-app **Setup check** lists what is missing.
+* **Not bundled:** ComfyUI, models and the AI audio packages. The first-start **Setup check** installs ComfyUI (own venv + PyTorch for your GPU, one confirmed click, see `docs/COMFYUI.md`), the voice/audio packages and a starter pack of models, and the app starts ComfyUI for you afterwards.
 * **Code signing:** optional and off until you set it up. Builds are unsigned by default, and Windows SmartScreen or antivirus software may warn about or block them. To sign, set one of the environment variables described in `installer/signing.py` and build with `--sign require`. It works with a certificate in your Windows certificate store (`OPENAUTEUR_SIGN_CERT_SHA1`), Azure Trusted Signing (`OPENAUTEUR_SIGN_DLIB` + `OPENAUTEUR_SIGN_METADATA`) or any other signer (`OPENAUTEUR_SIGN_COMMAND`). The build then signs the engine, the app, the setup and its uninstaller.
 * **Older preview:** `installer/build.py --target inno` still builds the browser-based Inno Setup installer.
 * **Development:** in `desktop/`, run `npm install`, then `npm start`. Set `OPENAUTEUR_PYTHON` to your backend venv's Python.
@@ -100,7 +100,7 @@ Contract-first hub and spoke around `shared/`:
 * `OpenAuteur-Setup-<version>.exe`: the latest desktop installer, once built (not in git).
 * `OpenAuteur.bat` / `launch.py`: run OpenAuteur from source.
 * `README.md`, `CLAUDE.md`: overview, and the architecture rules for AI coding agents.
-* `docs/`: `PROGRESS.md` (build tracker; Lane A frontend/contracts/API, Lane B scheduler/workers/renderer), `PROMPTS.md` (work-slice prompts), `SETUP_CHECKLIST.md` (environment checklist).
+* `docs/`: `COMFYUI.md` (ComfyUI install and auto-start), `PROGRESS.md` (build tracker; Lane A frontend/contracts/API, Lane B scheduler/workers/renderer), `PROMPTS.md` (work-slice prompts), `SETUP_CHECKLIST.md` (environment checklist).
 * `frontend/`: the editor (React + TypeScript).
 * `backend/`: FastAPI server, GPU scheduler, AI/3D workers, FFmpeg compiler.
 * `shared/`: JSON contracts and the model catalog.

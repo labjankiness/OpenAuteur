@@ -448,6 +448,19 @@ export interface PackageInstallJob {
   lines: { seq: number; text: string }[];
   last_seq: number;
 }
+export interface ComfyUiStatus {
+  /** A ComfyUI folder with its own venv found on this machine (settings, env, default or common folders). */
+  installed_folder: string | null;
+  configured_folder: string | null;
+  default_folder: string;
+  running: boolean;
+  url: string;
+  torch_index: string;
+  torch_indexes: string[];
+  source: string;
+  steps: string[];
+  job: PackageInstallJob & { folder?: string | null };
+}
 export interface PackagesStatus {
   packages: Record<string, boolean>;
   torch_version: string | null;

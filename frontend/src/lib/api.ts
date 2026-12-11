@@ -26,6 +26,7 @@ import type {
   ProjectSummary,
   ProgressEvent,
   PullProgress,
+  ComfyUiStatus,
   UpdateInfo,
   StarterDownloadResult,
   StarterPack,
@@ -136,6 +137,13 @@ export const api = {
     post<PackageInstallJob>('/api/setup/packages/install', { confirm: true, torch_index: torchIndex ?? null }),
   packagesInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/packages/install?after=${after}`),
   cancelPackagesInstall: () => post<PackageInstallJob>('/api/setup/packages/install/cancel', {}),
+  /** B13: find, install (click-only) and start ComfyUI. */
+  comfyuiStatus: () => request<ComfyUiStatus>('/api/setup/comfyui'),
+  installComfyui: (body: { folder?: string; torch_index?: string }) =>
+    post<PackageInstallJob>('/api/setup/comfyui/install', { confirm: true, start_after: true, ...body }),
+  comfyuiInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/comfyui/install?after=${after}`),
+  cancelComfyuiInstall: () => post<PackageInstallJob>('/api/setup/comfyui/install/cancel', {}),
+  startComfyui: () => post<{ message: string; folder: string }>('/api/setup/comfyui/start', {}),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),

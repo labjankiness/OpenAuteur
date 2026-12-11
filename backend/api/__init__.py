@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from . import (
-    ai_providers, hardware, mcp_info, models_api, packages_install, projects, routes, showrunner, starter_pack, updates, voice,
+    ai_providers, comfyui_install, hardware, mcp_info, models_api, packages_install, projects, routes, showrunner, starter_pack, updates, voice,
 )
 
 api_router = APIRouter()
@@ -19,6 +19,7 @@ api_router.include_router(mcp_info.router)
 api_router.include_router(models_api.router)
 api_router.include_router(updates.router)
 api_router.include_router(starter_pack.router)
+api_router.include_router(comfyui_install.router)
 api_router.include_router(packages_install.router)
 
 __all__ = ["api_router"]
