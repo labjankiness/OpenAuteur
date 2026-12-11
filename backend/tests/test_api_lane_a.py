@@ -303,7 +303,8 @@ def test_llm_schema_constrains_voice_to_kokoro_ids():
     assert voice_for("ff_siwis") == "ff_siwis"  # well-formed ids for other languages still pass
 
 
-def test_finished_render_is_saved_to_the_project(client):
+def test_finished_render_is_saved_to_the_project(client, monkeypatch):
+    monkeypatch.setenv("OPENAUTEUR_MOCK_DELAY", "0.3")  # keep the job running while the user's edit is saved (a fast machine finished first)
     plan = client.post("/api/plan/generate", json={"concept": "Saved render", "scene_count": 1,
                                                    "project_id": "proj_saved"}).json()["plan"]
     started = client.post("/api/plan/approve", json={"plan": plan}).json()
