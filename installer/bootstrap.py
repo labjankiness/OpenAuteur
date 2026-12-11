@@ -14,6 +14,7 @@ Standard library only. Subprocesses get argument lists, never a shell (CLAUDE.md
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -175,8 +176,6 @@ def main(argv: Optional[list[str]] = None) -> int:
 if __name__ == "__main__":
     code = main()
     if code != 0 and getattr(sys, "frozen", False):
-        try:
+        with contextlib.suppress(EOFError):  # no console attached: nothing to wait for
             input("\nPress Enter to close this window.")
-        except EOFError:
-            pass
     raise SystemExit(code)

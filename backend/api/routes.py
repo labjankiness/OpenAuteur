@@ -231,7 +231,7 @@ async def progress_ws(websocket: WebSocket, job_id: Optional[str] = Query(defaul
                 await websocket.receive_text()  # keep-alive / ignore client messages
         finally:
             sender.cancel()
-    except WebSocketDisconnect:
-        pass
+    except WebSocketDisconnect as exc:
+        log.debug("WebSocket client disconnected (code %s)", exc.code)
     finally:
         hub.unsubscribe(entry)

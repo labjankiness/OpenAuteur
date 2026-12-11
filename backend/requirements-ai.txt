@@ -5,9 +5,10 @@
 #        macOS (Apple Silicon):  pip install torch torchaudio
 -r requirements.txt
 soundfile>=0.12
+numpy>=1.24          # audio buffers in workers/audio_worker.py
 kokoro>=0.9          # narration (Kokoro TTS)
 faster-whisper>=1.0  # word-level caption timing
-# audiocraft         # MusicGen / AudioGen stems - pins old torch; install in its own venv if it conflicts
+# audiocraft         # MusicGen / AudioGen stems - pins old torch; install in its own venv (see requirements-audiocraft.txt)
 #
 # Mixed-vendor dual GPU (NVIDIA + AMD/Intel on Windows): the second GPU hosts the audio lane via
 # DirectML (`pip install torch-directml`) and encodes exports (AMF/QSV). torch-directml pins an older

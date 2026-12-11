@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from typing import Any, Optional
 
@@ -22,6 +23,8 @@ from providers import llm as llm_providers
 from providers import gguf, model_catalog
 
 from .settings_store import load_settings
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -295,8 +298,8 @@ async def gguf_download(body: GgufBody) -> StreamingResponse:
             if part.exists() and not target.exists():
                 try:
                     part.unlink()
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log.warning("Could not remove partial download %s: %s", part, exc)
         yield json.dumps({"status": "success", "done": True, "path": target.as_posix(), "percent": 100.0}) + "\n"
 
     return StreamingResponse(lines(), media_type="application/x-ndjson")

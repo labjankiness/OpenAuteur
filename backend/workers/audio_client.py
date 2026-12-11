@@ -100,8 +100,8 @@ class AudioProcess:
             try:
                 if stream:
                     stream.close()
-            except OSError:
-                pass
+            except OSError as exc:  # pipe already broken because the process was killed
+                log.debug("Closing %s audio worker pipe failed: %s", self.label, exc)
         log.info("Stopped %s audio worker", self.label)
 
     def _cancel_idle(self) -> None:

@@ -1,0 +1,5 @@
+# Optional: MusicGen / AudioGen stems. Install into its OWN venv (it pins an older torch) and point the
+# `audiocraft_python` setting at that venv's interpreter. Not part of the main backend environment.
+# On Windows without a C++ compiler, install with `pip install --no-deps audiocraft` (its av==11.0.0 pin needs one).
+numpy>=1.24
+audiocraft

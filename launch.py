@@ -210,7 +210,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                         print(f"[OpenAuteur] ComfyUI memory flags for this GPU: {' '.join(flags)}")
                     start("ComfyUI", comfyui_command(Path(args.comfyui), flags), Path(args.comfyui))
                 except (LaunchError, OSError) as exc:
-                    print(f"[OpenAuteur] ComfyUI not started: {exc}")
+                    # Optional helper: report why (with the folder) on stderr and keep launching the editor.
+                    print(f"[OpenAuteur] ComfyUI not started from {args.comfyui} ({type(exc).__name__}): {exc}",
+                          file=sys.stderr)
             else:
                 print("[OpenAuteur] ComfyUI is not running: real video generation needs it (mock mode does not).")
 
