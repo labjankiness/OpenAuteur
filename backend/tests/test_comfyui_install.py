@@ -176,3 +176,18 @@ def test_ensure_running_rules(tmp_path, monkeypatch):
     assert ci.ensure_running() == "ok" and started == [folder]
     monkeypatch.setenv("OPENAUTEUR_NO_COMFYUI_AUTOSTART", "1")
     assert ci.ensure_running() is None
+
+
+def test_default_dir_is_side_by_side_with_the_app(tmp_path, monkeypatch):
+    install = tmp_path / "Programs" / "OpenAuteur"
+    install.mkdir(parents=True)
+    monkeypatch.setenv("OPENAUTEUR_COMFYUI_DEFAULT_DIR", str(install / "ComfyUI"))
+    assert ci.default_dir() == install / "ComfyUI"
+
+
+def test_default_dir_falls_back_when_not_writable(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAUTEUR_COMFYUI_DEFAULT_DIR", str(tmp_path / "ro" / "ComfyUI"))
+    monkeypatch.setattr(ci.os, "access", lambda *a, **k: False)
+    assert ci.default_dir().name == "ComfyUI" and ci.default_dir() != tmp_path / "ro" / "ComfyUI"
+    monkeypatch.delenv("OPENAUTEUR_COMFYUI_DEFAULT_DIR")
+    assert ci.default_dir().parent.name == "OpenAuteur"

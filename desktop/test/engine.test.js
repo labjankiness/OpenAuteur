@@ -24,6 +24,8 @@ test('packaged app runs the engine exe with all user data outside the install fo
   }
   assert.equal(cmd.env.PATH, 'x');
   assert.equal(cmd.env.PYTHONUNBUFFERED, '1');
+  // ComfyUI installs side by side with the exe: <install folder>/ComfyUI, next to resources/
+  assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('C:', 'Apps', 'OpenAuteur', 'ComfyUI'));
 });
 
 test('development runs launch.py from the repository with the developer settings', () => {

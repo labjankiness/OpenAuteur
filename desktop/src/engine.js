@@ -43,7 +43,13 @@ function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, plat
       command: exe,
       args: common,
       cwd: appRoot,
-      env: { ...baseEnv, ...userDataEnv(userData), OPENAUTEUR_APP_ROOT: appRoot },
+      env: {
+        ...baseEnv,
+        ...userDataEnv(userData),
+        OPENAUTEUR_APP_ROOT: appRoot,
+        // ComfyUI installs side by side with the exe (<install folder>/ComfyUI); resources/ sits next to the exe.
+        OPENAUTEUR_COMFYUI_DEFAULT_DIR: path.join(path.dirname(resourcesPath), 'ComfyUI'),
+      },
     };
   }
   const python = env.OPENAUTEUR_PYTHON || (platform === 'win32' ? 'python' : 'python3');

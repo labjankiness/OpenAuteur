@@ -6,7 +6,7 @@ OpenAuteur generates video and images through [ComfyUI](https://github.com/comfy
 
 On first start the **Setup check** opens. If ComfyUI is not running, its row shows **Install ComfyUI**:
 
-1. Pick the folder (default: `%APPDATA%\OpenAuteur\ComfyUI` on Windows, `~/Library/Application Support/OpenAuteur/ComfyUI` on macOS, `~/.local/share/OpenAuteur/ComfyUI` on Linux). It must be new or empty.
+1. Pick the folder. **Default: side by side with the app**, i.e. `ComfyUI` next to `OpenAuteur.exe` (`%LOCALAPPDATA%\Programs\OpenAuteur\ComfyUI` for the per-user installer). Outside the desktop app, or when that place is not writable, it falls back to `%APPDATA%\OpenAuteur\ComfyUI` (Windows), `~/Library/Application Support/OpenAuteur/ComfyUI` (macOS) or `~/.local/share/OpenAuteur/ComfyUI` (Linux). The desktop app passes the location in `OPENAUTEUR_COMFYUI_DEFAULT_DIR`. The folder must be new or empty.
 2. Click **Install ComfyUI** and confirm. **Nothing is downloaded before you confirm.** The dialog lists every step, the source and the PyTorch build.
 3. The app then:
    1. downloads the official ComfyUI source release from `github.com` (about 10 MB, no git needed, unpacked with a path-traversal check),
@@ -17,6 +17,8 @@ On first start the **Setup check** opens. If ComfyUI is not running, its row sho
 4. Then use the **Starter pack** below it to fetch the models (also click-only).
 
 An existing ComfyUI is detected (Settings `comfyui_dir`, `OPENAUTEUR_COMFYUI_DIR`, the default folder, `~/ComfyUI`, `~/Documents/ComfyUI`) and shows **Start ComfyUI** instead. Cancelling keeps the partial folder; run the install again to continue.
+
+**Updates and uninstall:** the installer only replaces its own files, so an update leaves `ComfyUI/` and its models in place. Uninstalling OpenAuteur does **not** delete `ComfyUI/` (it can hold tens of GB of models you downloaded); delete that folder yourself to reclaim the space.
 
 ## Starting automatically
 

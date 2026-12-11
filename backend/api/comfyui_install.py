@@ -59,8 +59,25 @@ _popen = subprocess.Popen  # tests replace this with a fake
 
 # --------------------------------------------------------------------------- locating a ComfyUI folder
 
+def _writable_parent(folder: Path) -> bool:
+    """Whether ``folder`` can be created (its nearest existing parent is a writable directory)."""
+    probe = folder
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    return probe.is_dir() and os.access(probe, os.W_OK)
+
+
 def default_dir() -> Path:
-    """Where a fresh install goes unless the user picks a folder: next to the app's other data."""
+    """Where a fresh install goes unless the user picks a folder: side by side with the app.
+
+    The desktop app sets ``OPENAUTEUR_COMFYUI_DEFAULT_DIR`` to ``<install folder>/ComfyUI`` (next to
+    ``OpenAuteur.exe``); when that place is not writable, or outside the desktop app, it falls back to
+    the app's data folder."""
+    override = os.environ.get("OPENAUTEUR_COMFYUI_DEFAULT_DIR")
+    if override and override.strip():
+        side_by_side = Path(override.strip()).expanduser()
+        if _writable_parent(side_by_side):
+            return side_by_side
     system = platform.system()
     if system == "Windows":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
