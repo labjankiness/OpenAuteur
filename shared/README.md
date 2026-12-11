@@ -173,3 +173,15 @@ the user downloads from Hugging Face (only after clicking Download), as `<owner>
 untested) and `llama_server_port` (default 8081, bound to 127.0.0.1) are used to start llama.cpp `llama-server`
 with an argument list; starting a model sets `openai_compat_url` and `llm_models.openai_compat` so the
 `openai_compat` provider drafts plans with it. OpenAuteur never installs llama.cpp.
+
+## Setup check: starter pack and package install (Prompt B13)
+
+No timeline, settings or plan fields changed. New click-only endpoints (each needs `"confirm": true`; nothing starts by itself):
+`GET /api/setup/starter-pack` (plan for the detected VRAM group: one commercially licensed small chat model, Wan 2.1 1.3B
+model + text encoder + VAE, Kokoro, Whisper small, with sizes, licences and installed state; the non-commercial CausVid
+LoRA is listed under `optional`), `POST /api/setup/starter-pack/download` (`{confirm, include_causvid, set_quality_preset}`
+→ ComfyUI file downloads via `models_api.downloads`; the chat model is pulled by the UI through `POST /api/ai/ollama/pull`),
+`GET /api/setup/packages`, `POST /api/setup/packages/install` (`{confirm, torch_index?}`, runs `sys.executable -m pip` as an
+argument list), `GET /api/setup/packages/install?after=<seq>` (status + log lines) and `POST /api/setup/packages/install/cancel`.
+Types: `StarterPack`, `PackagesStatus`, `PackageInstallJob` in `frontend/src/types/api.ts`.
+Catalog files may carry an optional `sha256` (verified before the `.part` is renamed) and a per-file `license` (the CausVid LoRA).

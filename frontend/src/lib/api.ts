@@ -20,11 +20,15 @@ import type {
   MediaItem,
   ModelDownload,
   ModelsResponse,
+  PackageInstallJob,
+  PackagesStatus,
   OllamaModelsResponse,
   ProjectSummary,
   ProgressEvent,
   PullProgress,
   UpdateInfo,
+  StarterDownloadResult,
+  StarterPack,
 } from '../types/api';
 import { splitNdjson } from './chatModels';
 import type { ProductionPlan } from '../types/plan';
@@ -122,6 +126,16 @@ export const api = {
       method: 'DELETE',
     }),
   cancelModelDownload: (id: string) => post<ModelDownload>(`/api/models/downloads/${encodeURIComponent(id)}/cancel`, {}),
+  /** B13: the click-only starter pack for this GPU; nothing downloads until `downloadStarterPack`. */
+  starterPack: () => request<StarterPack>('/api/setup/starter-pack'),
+  downloadStarterPack: (body: { include_causvid: boolean; set_quality_preset: boolean }) =>
+    post<StarterDownloadResult>('/api/setup/starter-pack/download', { confirm: true, ...body }),
+  /** B13: voice/AI audio packages installed into the backend's own Python. */
+  packagesStatus: () => request<PackagesStatus>('/api/setup/packages'),
+  installPackages: (torchIndex?: string) =>
+    post<PackageInstallJob>('/api/setup/packages/install', { confirm: true, torch_index: torchIndex ?? null }),
+  packagesInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/packages/install?after=${after}`),
+  cancelPackagesInstall: () => post<PackageInstallJob>('/api/setup/packages/install/cancel', {}),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),

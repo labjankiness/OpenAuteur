@@ -346,7 +346,7 @@ export interface ModelDownload {
   error: string | null;
   bytes_total: number;
   bytes_done: number;
-  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number }[];
+  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number; resumed_from?: number; sha256?: string | null }[];
 }
 
 export interface ModelsResponse {
@@ -378,6 +378,86 @@ export interface SetupCheck {
   packages: Record<string, boolean>;
   /** Exact command(s) that install the missing packages into the backend's own Python environment. */
   packages_install?: string;
+}
+
+// ---------------------------------------------------------------------------- B13: starter pack + package install
+export interface StarterLicense {
+  name: string;
+  commercial: 'yes' | 'limited' | 'no' | 'unknown';
+  note?: string | null;
+  url?: string | null;
+}
+export interface StarterFile {
+  folder: string;
+  file: string;
+  size_gb: number | null;
+  present: boolean;
+  /** Bytes of an earlier partial download that the next attempt resumes. */
+  partial_bytes: number;
+  /** The catalog gives a sha256 for this file, so it is verified. */
+  verified: boolean;
+}
+export interface StarterItem {
+  id: string;
+  /** ollama: pulled through Ollama; comfyui: files into ComfyUI/models; first_use: Hugging Face on first run. */
+  kind: 'ollama' | 'comfyui' | 'first_use';
+  task: ModelTask;
+  name: string;
+  model_id: string;
+  ollama_tag?: string;
+  size_gb: number | null;
+  license: StarterLicense;
+  files: StarterFile[];
+  /** null = unknown (Ollama / ComfyUI folder unreachable, or downloads itself on first use). */
+  installed: boolean | null;
+  missing_gb: number;
+  note: string;
+}
+export interface StarterOptional extends StarterFile {
+  id: string;
+  name: string;
+  model_id: string;
+  license: StarterLicense;
+}
+export interface StarterPack {
+  tier: { id: string; heading?: string; label?: string };
+  vram_gb: number | null;
+  comfyui_models_dir: string | null;
+  items: StarterItem[];
+  optional: StarterOptional[];
+  video_preset: 'fast' | 'quality';
+  /** The video model has no CausVid LoRA, so the fast preset would fail: use Quality. */
+  quality_preset_needed: boolean;
+  total_missing_gb: number;
+  first_use_gb: number;
+  notes: string[];
+}
+export interface StarterDownloadResult {
+  download: ModelDownload;
+  video_preset: 'fast' | 'quality';
+  preset_changed: boolean;
+}
+export interface PackageInstallJob {
+  id: string | null;
+  status: 'idle' | 'running' | 'done' | 'failed' | 'cancelled';
+  step: number;
+  steps_total: number;
+  step_label: string;
+  torch_index: string;
+  error: string | null;
+  lines: { seq: number; text: string }[];
+  last_seq: number;
+}
+export interface PackagesStatus {
+  packages: Record<string, boolean>;
+  torch_version: string | null;
+  /** PyTorch wheel index matching the GPU (cu128, cu130, cpu, default = PyPI). */
+  torch_index: string;
+  torch_indexes: string[];
+  requirements_found: boolean;
+  /** The exact pip commands that would run. */
+  commands: string[];
+  job: PackageInstallJob;
 }
 
 export interface GeneratePlanRequest {
