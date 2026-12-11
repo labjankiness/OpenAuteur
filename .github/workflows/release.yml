@@ -64,6 +64,10 @@ jobs:
           "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
           "EXE_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$hash  $($exe.Name)" | Out-File -FilePath "$($exe.FullName).sha256" -Encoding ascii
+          # Same installer under a fixed name, so the README can link to .../releases/latest/download/OpenAuteur-Setup.exe
+          $stable = Join-Path $exe.DirectoryName "OpenAuteur-Setup.exe"
+          Copy-Item $exe.FullName $stable -Force
+          "STABLE_PATH=$stable" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
@@ -72,6 +76,7 @@ jobs:
           files: |
             ${{ env.EXE_PATH }}
             ${{ env.EXE_PATH }}.sha256
+            ${{ env.STABLE_PATH }}
           body: |
             Windows preview installer (NVIDIA GPU recommended). **Unsigned**, so Windows SmartScreen may warn: choose *More info -> Run anyway*.
 
