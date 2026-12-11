@@ -294,6 +294,8 @@ export interface CatalogModel {
   speed: number;
   size_gb: number;
   license: { name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string };
+  /** Licence of a part a preset adds (the fast preset's LoRA), judged on its own. */
+  preset_licenses?: Record<string, { part?: string; name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string }>;
   /** VRAM group (tier id) the model is listed under, from its min_vram_gb. */
   vram_group: string;
   /** macOS note (nothing is tested on Mac yet). */
@@ -408,6 +410,50 @@ export interface JobStarted {
 export interface ApproveResponse extends JobStarted {
   plan: ProductionPlan;
   timeline: Timeline;
+}
+
+/** POST /api/plan/licence-check (read-only): non-commercial models a plan would use, for monetised platforms. */
+export interface LicenceAlternative {
+  model_id: string;
+  name: string;
+  commercial: 'yes' | 'limited';
+  licence: string;
+  note?: string | null;
+  speed?: number | null;
+  verified: boolean;
+}
+
+export interface LicenceOffence {
+  task: ModelTask;
+  model_id: string;
+  name: string;
+  /** The non-commercial part when it is not the whole model (the fast preset's CausVid LoRA). */
+  part: string | null;
+  licence: string;
+  note: string | null;
+  url: string | null;
+  /** 'fast' when only the fast preset makes the model non-commercial. */
+  via_preset: string | null;
+  alternatives: LicenceAlternative[];
+}
+
+export interface LicenceAction {
+  kind: 'video_preset' | 'model_choice' | 'clear_music';
+  value: string;
+  task: ModelTask;
+  model_id: string;
+  commercial?: 'yes' | 'limited';
+  label: string;
+}
+
+export interface LicenceCheck {
+  platform_preset: string;
+  monetisable: boolean;
+  video_preset: 'fast' | 'quality';
+  offending: LicenceOffence[];
+  /** offending is not empty and the platform is monetised (YouTube, Shorts, TikTok, Reels). */
+  warn: boolean;
+  actions: LicenceAction[];
 }
 
 export interface MediaItem {

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { api } from '../../lib/api';
+import { licenceKey, licenceWarning, planForAction, settingsForAction } from '../../lib/licence';
 import { AUTO_APPROVE_SECONDS, secondsLeft } from '../../lib/showrunnerMode';
 import { PRESET_LABELS } from '../../lib/presets';
 import { useShowrunnerStore } from '../../store/showrunnerStore';
 import { useIsPro, useUiStore } from '../../store/uiStore';
-import type { Scene } from '../../types/plan';
+import type { LicenceAction, LicenceCheck } from '../../types/api';
+import type { ProductionPlan, Scene } from '../../types/plan';
 import { useMockMode } from '../ModeBar';
 import { Button, Field, NumberInput, inputClass } from '../ui';
 import { PolishButton, SOURCE_LABEL } from './PolishButton';
@@ -32,6 +35,71 @@ function AutoCountdown() {
       <div className="mt-1 h-0.5 overflow-hidden rounded bg-indigo-900">
         <div className="h-full bg-indigo-400 transition-[width] duration-200" style={{ width: `${Math.min(100, ((dueAt - now) / total) * 100)}%` }} />
       </div>
+    </div>
+  );
+}
+
+/** Non-commercial models + a monetised platform (YouTube, Shorts, TikTok, Reels): names the models and offers a
+ * commercial alternative. Switching anything is the user's click; a plan that is not cleared also stops Auto. */
+function LicenceWarning({ plan }: { plan: ProductionPlan }) {
+  const [check, setCheck] = useState<LicenceCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const key = licenceKey(plan);
+  useEffect(() => {
+    let live = true;
+    api
+      .licenceCheck(plan)
+      .then((c) => live && setCheck(c))
+      .catch(() => live && setCheck(null)); // backend unreachable: no warning, the approve call will say why
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only what the licence depends on, not every typed character
+  }, [key, refresh]);
+  const warning = licenceWarning(check);
+  const cancelAuto = useShowrunnerStore((s) => s.cancelAutoApprove);
+  const warns = warning !== null;
+  useEffect(() => {
+    if (warns) cancelAuto();
+  }, [warns, cancelAuto]);
+  if (!warning || !check) return null;
+
+  const apply = async (action: LicenceAction) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const newPlan = planForAction(action, plan);
+      if (newPlan) useShowrunnerStore.getState().updatePlan({ audio: newPlan.audio });
+      const next = settingsForAction(action, await api.getSettings());
+      if (next) await api.saveSettings(next);
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded border border-amber-600 bg-amber-950/70 p-2 text-[11px] text-amber-100" data-testid="plan-licence-warning">
+      <b>{warning.headline}</b>
+      <ul className="mt-1 list-disc pl-4">
+        {warning.models.map((m) => (
+          <li key={m}>{m}</li>
+        ))}
+      </ul>
+      {warning.suggestion && <div className="mt-1">{warning.suggestion}</div>}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {check.actions.map((a) => (
+          <Button key={`${a.kind}:${a.value}:${a.task}`} variant="ghost" disabled={busy} onClick={() => void apply(a)}>
+            {a.label}
+          </Button>
+        ))}
+      </div>
+      <div className="mt-1 text-amber-300/80">Nothing is switched unless you click. You can still approve as it is for a non-monetised video.</div>
+      {error && <div className="mt-1 text-rose-300">{error}</div>}
     </div>
   );
 }
@@ -261,6 +329,7 @@ export function PlanApprovalCard() {
         </div>
       )}
 
+      {!mock && <LicenceWarning plan={plan} />}
       <AutoCountdown />
       <div className="mt-2 flex gap-2">
         <Button variant="primary" className="flex-1 py-1.5" disabled={isApproving} onClick={() => void approvePlan()}>

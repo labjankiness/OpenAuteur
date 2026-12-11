@@ -60,6 +60,7 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 | `verified` | `true` = run on real hardware in this project |
 | `min_vram_gb`, `quality`, `speed` | rough guide; quality/speed are 1 – 5 |
 | `license` | `name`, `commercial` (`yes` / `limited` / `no`), `note`, `url` |
+| `preset_licenses` | licence of a part a preset adds, judged on its own: `{fast: {part, name, commercial, note, url}}` (Wan 2.1 1.3B: the CausVid LoRA, `no`). `POST /api/plan/licence-check` uses it. |
 | `files` | ComfyUI files: `folder` under `models/`, `file`, `size_gb`, `url`; `preset: "fast"` = only the fast graph needs it; `check_folder` = the listing ComfyUI shows it in (GGUF files: `unet_gguf`) |
 | `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`) in `backend/workers/comfy_workflows/` |
 | `sampler` | default `steps` / `cfg` per preset (the `video_steps` / `video_cfg` settings override) |
@@ -72,7 +73,9 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 ## Licences to watch
 
 - **CausVid LoRA** (Wan 2.1 1.3B fast preset): CC BY-NC-SA 4.0, non-commercial. Use the quality preset, or a
-  commercially licensed distillation, for monetised videos.
+  commercially licensed model, for monetised videos: LTX-Video 2B distilled is fast and free below US$10M annual
+  revenue, Wan 2.2 5B is Apache-2.0 but slower. The plan approval card warns about this (`/api/plan/licence-check`)
+  and offers the switch; the defaults are never changed silently.
 - **MusicGen / AudioGen** weights: CC BY-NC 4.0, non-commercial.
 - **Flux.1 Dev**: non-commercial weights (outputs may be used commercially under its licence).
 - **F5-TTS** weights: CC BY-NC 4.0.

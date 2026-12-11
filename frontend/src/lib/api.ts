@@ -14,6 +14,7 @@ import type {
   HardwareInfo,
   JobStarted,
   JobSummary,
+  LicenceCheck,
   McpConfig,
   McpTestResult,
   MediaItem,
@@ -157,6 +158,8 @@ export const api = {
   /** Chat mode: text only, never drafts a plan or renders. */
   showrunnerChat: (req: { message: string; history: { role: 'user' | 'assistant'; content: string }[]; platform_preset: string }) =>
     post<{ reply: string; source: string; model: string | null }>('/api/showrunner/chat', req),
+  /** Read-only: non-commercial models the plan would use on a monetised platform, with alternatives. */
+  licenceCheck: (plan: ProductionPlan) => post<LicenceCheck>('/api/plan/licence-check', { plan }),
   approvePlan: (plan: ProductionPlan, opts?: { export_settings?: ExportSettings; caption_style?: CaptionStyle }) =>
     post<ApproveResponse>('/api/plan/approve', { plan, ...opts }),
   regenerateClip: (timeline: Timeline, clipId: string, prompt?: string) =>
