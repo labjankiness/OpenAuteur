@@ -62,7 +62,7 @@ WebSocket `101`); a rebinding Host gets `400`; cross-site upload, settings `PUT`
 - LM Studio `127.0.0.1:1234`
 
 **Outbound, on user action only:**
-- First start: `pypi.org` / `files.pythonhosted.org` (`pip install -r backend/requirements.txt`). If Python is missing and the user says yes, `winget install Python.Python.3.12 --scope user`.
+- First start: `pypi.org` / `files.pythonhosted.org` (`pip install -r backend/requirements.txt`). No winget or other installer is run any more (av-experiment branch): Python comes from the bundled `runtime/` (`build.py --python-runtime`) or the machine, otherwise the app explains where to get it.
 - Model downloads: `huggingface.co` (catalog models, GGUF files, Whisper/Kokoro weights on first use). Ollama pulls go through the user's own local Ollama.
 - Cloud LLMs, only when a key is set and that provider is chosen:
   - `api.openai.com`

@@ -36,14 +36,49 @@ def test_requirements_are_reinstalled_only_when_they_change(tmp_path):
     assert bootstrap.needs_install(venv, req)
 
 
-def test_missing_python_is_explained_when_the_user_declines(tmp_path, monkeypatch):
+def test_missing_python_is_explained_and_never_installed(tmp_path, monkeypatch, capsys):
     (tmp_path / "backend").mkdir()
     (tmp_path / "backend" / "requirements.txt").write_text("")
     monkeypatch.setattr(bootstrap, "find_python", lambda *a, **k: None)
-    monkeypatch.setattr(bootstrap, "ask", lambda q: False)
     monkeypatch.setattr(bootstrap.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing may run")))
     monkeypatch.setattr(bootstrap, "app_root", lambda: tmp_path)
     assert bootstrap.main([]) == 1
+    assert "python.org" in capsys.readouterr().err
+    assert not hasattr(bootstrap, "install_python_with_winget")  # no installer downloads from an unsigned exe
+
+
+def test_bundled_python_runtime_is_preferred(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    exe = runtime / "python.exe"
+    exe.write_text("")
+    assert bootstrap.bundled_python(tmp_path) == exe
+    assert bootstrap.python_candidates(tmp_path)[0] == [str(exe)]
+    assert bootstrap.bundled_python(tmp_path / "other") is None
+
+
+def test_stage_ships_the_python_runtime_when_given(tmp_path, monkeypatch):
+    for name in ("backend", "shared", "frontend/dist"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "frontend/dist/index.html").write_text("x")
+    for name in ("launch.py", "README.md"):
+        (tmp_path / name).write_text("x")
+    frozen = tmp_path / "frozen"
+    frozen.mkdir()
+    runtime = tmp_path / "py"
+    (runtime / "Lib").mkdir(parents=True)
+    (runtime / "python.exe").write_text("")
+    (runtime / "Lib" / "key.pem").write_text("test data")  # bundled Python test data must not trip the audit
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "STAGE", tmp_path / "stage")
+    out = build.stage(frozen, engine_subdir=True, python_runtime=runtime)
+    assert (out / "runtime" / "python.exe").is_file()
+    try:
+        build.stage(frozen, engine_subdir=True, python_runtime=tmp_path / "frozen")
+    except SystemExit as exc:
+        assert "python.exe" in str(exc)
+    else:
+        raise AssertionError("a folder without python.exe must be refused")
 
 
 def test_stage_never_ships_venvs_settings_or_projects(tmp_path):

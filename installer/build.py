@@ -156,8 +156,8 @@ def audit_stage(stage_dir: Path) -> list[str]:
     bad = []
     for path in stage_dir.rglob("*"):
         rel = path.relative_to(stage_dir)
-        if "_internal" in rel.parts:
-            continue  # the frozen engine's own Python runtime
+        if "_internal" in rel.parts or rel.parts[0] == "runtime":
+            continue  # the frozen engine's / the bundled Python's own files
         if path.is_file() and (path.name in FORBIDDEN_NAMES or path.name.startswith(".env")
                                or path.suffix.lower() in FORBIDDEN_SUFFIXES):
             bad.append(rel.as_posix())
@@ -166,7 +166,7 @@ def audit_stage(stage_dir: Path) -> list[str]:
     return sorted(bad)
 
 
-def stage(frozen: Path, engine_subdir: bool) -> Path:
+def stage(frozen: Path, engine_subdir: bool, python_runtime: Optional[Path] = None) -> Path:
     """Stage the app. The desktop app keeps the engine in ``engine/``; the browser preview puts
     ``OpenAuteur.exe`` + ``_internal/`` next to ``launch.py``."""
     if STAGE.exists():
@@ -184,6 +184,10 @@ def stage(frozen: Path, engine_subdir: bool) -> Path:
         shutil.copytree(frozen, STAGE / "engine")  # unpacked engine: engine/<name>.exe + engine/_internal/
     else:
         shutil.copytree(frozen, STAGE, dirs_exist_ok=True)  # OpenAuteur.exe + _internal/ at the top
+    if python_runtime is not None:
+        if not (python_runtime / "python.exe").is_file() and not (python_runtime / "bin" / "python3").is_file():
+            raise SystemExit(f"--python-runtime {python_runtime} holds no python.exe (or bin/python3).")
+        shutil.copytree(python_runtime, STAGE / "runtime")  # bootstrap.bundled_python() prefers it over winget/PATH
     bad = audit_stage(STAGE)
     if bad:
         raise SystemExit("Refusing to package files that must not ship: " + ", ".join(bad))
@@ -271,15 +275,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--skip-frontend", action="store_true", help="reuse the existing frontend/dist")
     parser.add_argument("--sign", choices=["auto", "require", "off"], default="auto",
                         help="code signing (see installer/signing.py): auto signs when configured")
+    parser.add_argument("--python-runtime", type=Path, default=None,
+                        help="folder holding a relocatable CPython 3.10-3.13 (python.exe at its top, e.g. an extracted "
+                             "python-build-standalone 'install_only' build) to ship in runtime/, so first start needs "
+                             "no Python install")
     args = parser.parse_args(argv)
     signer = resolve_signer(args.sign)
     if not args.skip_frontend:
         build_frontend()
     if args.target == "desktop":
-        stage(freeze_bootstrap("OpenAuteur-engine", args.version, signer), engine_subdir=True)
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version, signer), engine_subdir=True, python_runtime=args.python_runtime)
         out = build_desktop(args.version, signer)
     else:
-        stage(freeze_bootstrap("OpenAuteur", args.version, signer), engine_subdir=False)
+        stage(freeze_bootstrap("OpenAuteur", args.version, signer), engine_subdir=False, python_runtime=args.python_runtime)
         out = compile_installer(args.version, signer)
     print(f"[build] installer: {publish_to_project_folder(out)}")
     return 0

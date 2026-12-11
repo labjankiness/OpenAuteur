@@ -3,9 +3,11 @@
 The installer copies the app (backend source, ``shared/``, the built editor, ``launch.py``) next to this exe.
 On every start this program:
 
-1. finds the app's Python environment, ``backend/.venv``. If it is missing, it finds Python 3.10–3.13 on the
-   machine (``py`` launcher or ``python`` on PATH), or offers to install Python 3.12 with winget (asks first),
-   creates the environment and installs ``backend/requirements.txt``;
+1. finds the app's Python environment, ``backend/.venv``. If it is missing, it uses the Python runtime bundled
+   in ``runtime/`` (``build.py --python-runtime``) or else Python 3.10–3.13 on the machine (``py`` launcher or
+   ``python`` on PATH), creates the environment and installs ``backend/requirements.txt``. It never installs
+   Python itself (no winget): an unsigned exe that downloads and runs installers is a classic antivirus
+   heuristic hit, so a missing Python is explained with the python.org link instead;
 2. re-installs the requirements when that file changed (an app update), tracked by a hash in the venv;
 3. runs ``launch.py --built`` with that Python, passing on any extra arguments.
 
@@ -65,9 +67,21 @@ def version_ok(version: Optional[tuple[int, int]]) -> bool:
     return version is not None and MIN_PY <= version <= MAX_PY
 
 
-def python_candidates() -> list[list[str]]:
-    """Commands that may start a suitable Python, best first."""
+def bundled_python(root: Path) -> Optional[Path]:
+    """The Python runtime shipped inside the install (``runtime/``), if any."""
+    for candidate in (root / "runtime" / "python.exe", root / "runtime" / "bin" / "python3",
+                      root / "runtime" / "bin" / "python"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def python_candidates(root: Optional[Path] = None) -> list[list[str]]:
+    """Commands that may start a suitable Python, best first (the bundled runtime, then the machine's)."""
     found: list[list[str]] = []
+    bundled = bundled_python(root) if root is not None else None
+    if bundled:
+        found.append([str(bundled)])
     py = shutil.which("py")
     if py:
         found += [[py, f"-3.{minor}"] for minor in (12, 11, 13, 10)]
@@ -91,27 +105,12 @@ def probe(command: list[str]) -> Optional[tuple[int, int]]:
 
 
 def find_python(candidates: Optional[list[list[str]]] = None,
-                probe_fn: Callable[[list[str]], Optional[tuple[int, int]]] = probe) -> Optional[list[str]]:
-    for command in candidates if candidates is not None else python_candidates():
+                probe_fn: Callable[[list[str]], Optional[tuple[int, int]]] = probe,
+                root: Optional[Path] = None) -> Optional[list[str]]:
+    for command in candidates if candidates is not None else python_candidates(root):
         if version_ok(probe_fn(command)):
             return command
     return None
-
-
-def ask(question: str) -> bool:
-    try:
-        return input(f"[OpenAuteur] {question} [Y/n] ").strip().lower() in {"", "y", "yes"}
-    except EOFError:
-        return False
-
-
-def install_python_with_winget() -> None:
-    winget = shutil.which("winget")
-    if not winget:
-        raise SetupError("Python 3.12 is needed. Install it from https://www.python.org/downloads/ and start OpenAuteur again.")
-    say("Installing Python 3.12 for your user with winget...")
-    subprocess.run([winget, "install", "--id", "Python.Python.3.12", "-e", "--scope", "user", "--source", "winget",
-                    "--accept-package-agreements", "--accept-source-agreements"], check=False)
 
 
 def requirements_hash(requirements: Path) -> str:
@@ -139,14 +138,10 @@ def ensure_environment(root: Path) -> Path:
     python = venv_python(venv)
     if python is None:
         say("First start: setting up OpenAuteur's Python environment (a few minutes, needs internet).")
-        base = find_python()
+        base = find_python(root=root)
         if base is None:
-            if not ask("Python 3.10-3.13 was not found. Install Python 3.12 now with winget (about 30 MB)?"):
-                raise SetupError("Python is needed. Install Python 3.12 from https://www.python.org/downloads/ and start OpenAuteur again.")
-            install_python_with_winget()
-            base = find_python()
-            if base is None:
-                raise SetupError("Python was installed but can't be found yet. Close this window and start OpenAuteur again.")
+            raise SetupError("Python 3.10-3.13 was not found. Install Python 3.12 from https://www.python.org/downloads/ "
+                             "(tick \"Add python.exe to PATH\") and start OpenAuteur again.")
         say(f"Creating the environment with {' '.join(base)}...")
         run_checked([*base, "-m", "venv", str(venv)], "Creating the Python environment")
         python = venv_python(venv)
