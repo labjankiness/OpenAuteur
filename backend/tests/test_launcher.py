@@ -44,6 +44,7 @@ def test_comfyui_uses_sage_attention_only_when_installed(tmp_path):
 def test_busy_port_stops_the_launch(monkeypatch, capsys):
     monkeypatch.setattr(launch, "responds", lambda url: True)  # Ollama and ComfyUI count as running
     monkeypatch.setattr(launch.shutil, "which", lambda name: name)
+    monkeypatch.setattr(launch, "frontend_command", lambda root, node, port: [node])  # no frontend/node_modules needed (CI)
     monkeypatch.setattr(launch.subprocess, "Popen", lambda *a, **k: pytest.fail("nothing should start"))
     with socket.socket() as busy:
         busy.bind((launch.HOST, 0))

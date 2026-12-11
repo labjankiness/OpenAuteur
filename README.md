@@ -11,6 +11,7 @@
   <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange">
   <img alt="Windows + NVIDIA tested" src="https://img.shields.io/badge/tested-Windows%20%2B%20NVIDIA-blue">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue">
+  <img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue">
   <img alt="Local first" src="https://img.shields.io/badge/runs-on%20your%20GPU-5ee0c1">
 </p>
 
@@ -67,9 +68,14 @@ On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. Turn **Moc
 | Models, VRAM groups and licences | [shared/MODEL_CATALOG.md](shared/MODEL_CATALOG.md) |
 | Data contracts (timeline, plan, settings) | [shared/README.md](shared/README.md) |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| License | [Apache 2.0](LICENSE), third-party notes in [NOTICE](NOTICE) |
 | Security audit | [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) |
 | Progress tracker, setup checklist | [docs/PROGRESS.md](docs/PROGRESS.md), [docs/SETUP_CHECKLIST.md](docs/SETUP_CHECKLIST.md) |
 
 ## Status
 
 In active development. **Windows + NVIDIA is the tested setup**, Linux should work, and macOS (Apple Silicon) is listed but untested. Some model weights are non-commercial (for example the CausVid speed-up, MusicGen and AudioGen): the plan card warns you before a monetised video uses one. API keys are kept only in your OS keychain.
+
+## License
+
+OpenAuteur is licensed under the [Apache License 2.0](LICENSE). ComfyUI (GPL-3.0) and the AI models you download are separate and keep their own licences: see [NOTICE](NOTICE) and [shared/MODEL_CATALOG.md](shared/MODEL_CATALOG.md).

@@ -16,6 +16,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg  # mock renders and export tests use it
       - run: python -m pip install -r backend/requirements.txt pytest
       - run: python -m pytest -q
         working-directory: backend
