@@ -6,7 +6,7 @@
 
 APP_VERSION = "0.2.0"
 
-COMFYUI_PINNED_VERSION = "v0.47.0"
+COMFYUI_PINNED_VERSION = "v0.47.5"
 """The ComfyUI release the bundled workflows were verified against (``docs/PROGRESS.md``: ComfyUI 0.47). The app installs
 and updates its managed ComfyUI to exactly this tag. ``OPENAUTEUR_COMFYUI_VERSION`` overrides it (``latest`` = newest
 release). Bump it only after re-checking the workflows in ``shared/workflows/`` against the new ComfyUI."""
