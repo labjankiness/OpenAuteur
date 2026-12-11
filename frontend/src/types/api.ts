@@ -93,6 +93,24 @@ export interface AppSettings {
   comfyui_dir?: string | null;
   /** Models added from Hugging Face, each run on a bundled base model's workflow (B10). */
   custom_models?: CustomModel[];
+  /** B13: ask GitHub Releases for a newer OpenAuteur (GET /api/updates). false = opt out, no request. */
+  check_updates?: boolean;
+}
+
+/** GET /api/updates. Nothing is ever downloaded or installed automatically. */
+export interface UpdateInfo {
+  current: string;
+  latest: string | null;
+  update_available: boolean;
+  /** false when GitHub couldn't be reached (see error) or check_updates is off. */
+  checked: boolean;
+  enabled: boolean;
+  /** Release page on GitHub (always set; falls back to the releases list). */
+  release_url: string;
+  /** Click-only download link of the Windows installer, when the release has one. */
+  installer_asset_url: string | null;
+  notes: string | null;
+  error: string | null;
 }
 
 export interface CustomModel {
@@ -276,6 +294,8 @@ export interface CatalogModel {
   speed: number;
   size_gb: number;
   license: { name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string };
+  /** Licence of a part a preset adds (the fast preset's LoRA), judged on its own. */
+  preset_licenses?: Record<string, { part?: string; name: string; commercial: 'yes' | 'limited' | 'no' | 'unknown'; note?: string; url?: string }>;
   /** VRAM group (tier id) the model is listed under, from its min_vram_gb. */
   vram_group: string;
   /** macOS note (nothing is tested on Mac yet). */
@@ -326,7 +346,7 @@ export interface ModelDownload {
   error: string | null;
   bytes_total: number;
   bytes_done: number;
-  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number }[];
+  files: { folder: string; file: string; status: string; bytes_total: number; bytes_done: number; resumed_from?: number; sha256?: string | null }[];
 }
 
 export interface ModelsResponse {
@@ -360,6 +380,122 @@ export interface SetupCheck {
   packages_install?: string;
 }
 
+// ---------------------------------------------------------------------------- B13: starter pack + package install
+export interface StarterLicense {
+  name: string;
+  commercial: 'yes' | 'limited' | 'no' | 'unknown';
+  note?: string | null;
+  url?: string | null;
+}
+export interface StarterFile {
+  folder: string;
+  file: string;
+  size_gb: number | null;
+  present: boolean;
+  /** Bytes of an earlier partial download that the next attempt resumes. */
+  partial_bytes: number;
+  /** The catalog gives a sha256 for this file, so it is verified. */
+  verified: boolean;
+}
+export interface StarterItem {
+  id: string;
+  /** ollama: pulled through Ollama; comfyui: files into ComfyUI/models; first_use: Hugging Face on first run. */
+  kind: 'ollama' | 'comfyui' | 'first_use';
+  task: ModelTask;
+  name: string;
+  model_id: string;
+  ollama_tag?: string;
+  size_gb: number | null;
+  license: StarterLicense;
+  files: StarterFile[];
+  /** null = unknown (Ollama / ComfyUI folder unreachable, or downloads itself on first use). */
+  installed: boolean | null;
+  missing_gb: number;
+  note: string;
+}
+export interface StarterOptional extends StarterFile {
+  id: string;
+  name: string;
+  model_id: string;
+  license: StarterLicense;
+}
+export interface StarterPack {
+  tier: { id: string; heading?: string; label?: string };
+  vram_gb: number | null;
+  comfyui_models_dir: string | null;
+  items: StarterItem[];
+  optional: StarterOptional[];
+  video_preset: 'fast' | 'quality';
+  /** The video model has no CausVid LoRA, so the fast preset would fail: use Quality. */
+  quality_preset_needed: boolean;
+  total_missing_gb: number;
+  first_use_gb: number;
+  notes: string[];
+}
+export interface StarterDownloadResult {
+  download: ModelDownload;
+  video_preset: 'fast' | 'quality';
+  preset_changed: boolean;
+}
+export interface PackageInstallJob {
+  id: string | null;
+  status: 'idle' | 'running' | 'done' | 'failed' | 'cancelled';
+  step: number;
+  steps_total: number;
+  step_label: string;
+  torch_index: string;
+  error: string | null;
+  lines: { seq: number; text: string }[];
+  last_seq: number;
+  /** ComfyUI jobs only: install, update to the pinned release, or repair (same job type, same log polling). */
+  kind?: 'install' | 'update' | 'repair';
+  version?: string | null;
+}
+export interface ComfyUiHealth {
+  /** False when something needs a Repair (main.py / venv missing, PyTorch not importable). */
+  ok: boolean;
+  main_py: boolean;
+  venv: boolean;
+  /** null = not checked (running, or the check timed out). */
+  torch_importable: boolean | null;
+  torch_version: string | null;
+  running: boolean;
+  problems: string[];
+}
+export interface ComfyUiStatus {
+  /** A ComfyUI folder with its own venv found on this machine (settings, env, default or common folders). */
+  installed_folder: string | null;
+  /** A ComfyUI folder whose venv is gone (Repair can rebuild it). */
+  broken_folder?: string | null;
+  installed_version?: string | null;
+  installed_at?: string | null;
+  installed_torch_index?: string | null;
+  /** The release the app installs/updates to (`COMFYUI_PINNED_VERSION`, or `latest` via OPENAUTEUR_COMFYUI_VERSION). */
+  pinned_version?: string;
+  update_available?: boolean;
+  health?: ComfyUiHealth | null;
+  configured_folder: string | null;
+  default_folder: string;
+  running: boolean;
+  url: string;
+  torch_index: string;
+  torch_indexes: string[];
+  source: string;
+  steps: string[];
+  job: PackageInstallJob & { folder?: string | null };
+}
+export interface PackagesStatus {
+  packages: Record<string, boolean>;
+  torch_version: string | null;
+  /** PyTorch wheel index matching the GPU (cu128, cu130, cpu, default = PyPI). */
+  torch_index: string;
+  torch_indexes: string[];
+  requirements_found: boolean;
+  /** The exact pip commands that would run. */
+  commands: string[];
+  job: PackageInstallJob;
+}
+
 export interface GeneratePlanRequest {
   concept: string;
   project_id?: string;
@@ -390,6 +526,50 @@ export interface JobStarted {
 export interface ApproveResponse extends JobStarted {
   plan: ProductionPlan;
   timeline: Timeline;
+}
+
+/** POST /api/plan/licence-check (read-only): non-commercial models a plan would use, for monetised platforms. */
+export interface LicenceAlternative {
+  model_id: string;
+  name: string;
+  commercial: 'yes' | 'limited';
+  licence: string;
+  note?: string | null;
+  speed?: number | null;
+  verified: boolean;
+}
+
+export interface LicenceOffence {
+  task: ModelTask;
+  model_id: string;
+  name: string;
+  /** The non-commercial part when it is not the whole model (the fast preset's CausVid LoRA). */
+  part: string | null;
+  licence: string;
+  note: string | null;
+  url: string | null;
+  /** 'fast' when only the fast preset makes the model non-commercial. */
+  via_preset: string | null;
+  alternatives: LicenceAlternative[];
+}
+
+export interface LicenceAction {
+  kind: 'video_preset' | 'model_choice' | 'clear_music';
+  value: string;
+  task: ModelTask;
+  model_id: string;
+  commercial?: 'yes' | 'limited';
+  label: string;
+}
+
+export interface LicenceCheck {
+  platform_preset: string;
+  monetisable: boolean;
+  video_preset: 'fast' | 'quality';
+  offending: LicenceOffence[];
+  /** offending is not empty and the platform is monetised (YouTube, Shorts, TikTok, Reels). */
+  warn: boolean;
+  actions: LicenceAction[];
 }
 
 export interface MediaItem {

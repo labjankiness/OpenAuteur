@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,14 @@ BACKEND_IGNORE = shutil.ignore_patterns(
 FORBIDDEN_NAMES = {".env", "settings.json", "render_timings.json", ".git"}
 FORBIDDEN_SUFFIXES = {".map", ".pem", ".key", ".pfx", ".p12", ".log"}
 FORBIDDEN_DIRS = {".venv", "venv", "node_modules", "projects", "gguf_models", "tests", "__pycache__", ".git"}
+
+
+def app_version() -> str:
+    """The version in ``backend/version.py`` (single source of truth; read as text so no import is needed)."""
+    match = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', (ROOT / "backend" / "version.py").read_text(encoding="utf-8"))
+    if not match:
+        raise SystemExit("backend/version.py has no APP_VERSION.")
+    return match.group(1)
 
 
 def find_iscc() -> Optional[Path]:
@@ -267,7 +276,7 @@ def resolve_signer(mode: str, env=os.environ) -> Optional[signing.Signer]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
     parser.add_argument("--target", choices=["desktop", "inno"], default="desktop")
-    parser.add_argument("--version", default="0.2.0")
+    parser.add_argument("--version", default=app_version(), help="default: APP_VERSION in backend/version.py")
     parser.add_argument("--skip-frontend", action="store_true", help="reuse the existing frontend/dist")
     parser.add_argument("--sign", choices=["auto", "require", "off"], default="auto",
                         help="code signing (see installer/signing.py): auto signs when configured")

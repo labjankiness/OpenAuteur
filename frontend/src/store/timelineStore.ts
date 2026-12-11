@@ -60,6 +60,8 @@ interface TimelineStore {
   scrollRequest: { left: number; n: number } | null;
   /** Marker whose edit popover is open. */
   editingMarkerId: string | null;
+  /** Selected marker (click on its flag): the Delete key removes it. Cleared when clips are selected. */
+  selectedMarkerId: string | null;
   /** Keyboard-shortcut sheet ("?"). */
   shortcutsOpen: boolean;
   past: Timeline[];
@@ -134,6 +136,9 @@ interface TimelineStore {
   /** [ / ]: move the playhead to the previous / next marker. */
   jumpToMarker: (dir: 1 | -1) => void;
   editMarker: (id: string | null) => void;
+  selectMarker: (id: string | null) => void;
+  /** Marker list: move the playhead to a marker and scroll it into view. */
+  goToMarker: (id: string) => void;
   addClip: (track: TrackName, clip: Clip) => void;
   addMediaClip: (track: TrackName, item: MediaItem, start: number) => void;
   addTextClip: () => void;
@@ -158,7 +163,8 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
 
   /** Drop selected ids whose clips no longer exist (after undo, delete, load...). */
   const pruneSelection = () => {
-    const { timeline, selectedClipIds, selectedClipId } = get();
+    const { timeline, selectedClipIds, selectedClipId, selectedMarkerId } = get();
+    if (selectedMarkerId && !timeline.markers?.some((m) => m.id === selectedMarkerId)) set({ selectedMarkerId: null });
     const ids = selectedClipIds.filter((id) => ops.findClip(timeline, id));
     if (ids.length === selectedClipIds.length) return;
     set({
@@ -183,6 +189,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     viewportWidth: 0,
     scrollRequest: null,
     editingMarkerId: null,
+    selectedMarkerId: null,
     shortcutsOpen: false,
     past: [],
     future: [],
@@ -203,6 +210,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
         isPlaying: false,
         projectError: null,
         editingMarkerId: null,
+        selectedMarkerId: null,
       });
     },
     setPlatformPreset: (preset, resolution) => commit(applyPreset(get().timeline, preset, resolution)),
@@ -241,6 +249,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
           isPlaying: false,
           projectError: null,
           editingMarkerId: null,
+          selectedMarkerId: null,
         });
         return true;
       } catch (e) {
@@ -272,8 +281,8 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     },
     setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
     selectClip: (id, additive = false) => {
-      if (!id) return set({ selectedClipId: null, selectedClipIds: [] });
-      if (!additive) return set({ selectedClipId: id, selectedClipIds: [id] });
+      if (!id) return set({ selectedClipId: null, selectedClipIds: [], selectedMarkerId: null });
+      if (!additive) return set({ selectedClipId: id, selectedClipIds: [id], selectedMarkerId: null });
       const ids = get().selectedClipIds;
       if (ids.includes(id)) {
         const rest = ids.filter((x) => x !== id);
@@ -285,7 +294,11 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
 
     selectClips: (ids, additive = false) => {
       const merged = additive ? [...new Set([...get().selectedClipIds, ...ids])] : ids;
-      set({ selectedClipIds: merged, selectedClipId: merged[merged.length - 1] ?? null });
+      set({
+        selectedClipIds: merged,
+        selectedClipId: merged[merged.length - 1] ?? null,
+        ...(merged.length ? { selectedMarkerId: null } : {}),
+      });
     },
 
     checkpoint: () => {
@@ -397,6 +410,7 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
     deleteMarker: (id) => {
       commit(ops.deleteMarker(get().timeline, id));
       if (get().editingMarkerId === id) set({ editingMarkerId: null });
+      if (get().selectedMarkerId === id) set({ selectedMarkerId: null });
     },
     jumpToMarker: (dir) => {
       const { timeline, playhead } = get();
@@ -404,6 +418,13 @@ export const useTimelineStore = create<TimelineStore>((set, get) => {
       if (marker) set({ playhead: marker.time_sec });
     },
     editMarker: (editingMarkerId) => set({ editingMarkerId }),
+    selectMarker: (id) => set(id ? { selectedMarkerId: id, selectedClipId: null, selectedClipIds: [] } : { selectedMarkerId: null }),
+    goToMarker: (id) => {
+      const marker = get().timeline.markers?.find((m) => m.id === id);
+      if (!marker) return;
+      set({ isPlaying: false, playhead: marker.time_sec, selectedMarkerId: id, selectedClipId: null, selectedClipIds: [] });
+      get().requestScroll(marker.time_sec * get().zoom - 120);
+    },
     addClip: (track, clip) => {
       commit(ops.addClip(get().timeline, track, clip));
       set({ selectedClipId: clip.id, selectedClipIds: [clip.id] });

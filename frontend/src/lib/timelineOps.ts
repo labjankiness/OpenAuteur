@@ -48,6 +48,7 @@ export function makeClip(partial: Partial<Clip> & Pick<Clip, 'type'>): Clip {
     start_sec: 0,
     duration_sec: 4,
     source_path: null,
+    source_original_path: null,
     source_in_sec: 0,
     prompt: '',
     text: null,
@@ -294,7 +295,11 @@ export function rippleDelete(tl: Timeline, ids: readonly string[], linkCaptions 
       });
     next = withTrack(next, track, kept);
   }
-  return next;
+  // Markers follow the edit: the time removed on any unlocked track (overlapping cuts counted once) closes up.
+  const spans = TRACK_NAMES.filter((t) => !isLocked(tl, t)).flatMap((t) =>
+    tl.tracks[t].filter((c) => wanted.has(c.id)).map((c): [number, number] => [c.start_sec, clipEnd(c)]),
+  );
+  return withMarkers(next, closeMarkerGaps(markersOf(next), spans));
 }
 
 /**
@@ -433,12 +438,46 @@ export function insertClips(
   if (linkCaptions && tracks.has('voiceover') && !tracks.has('overlay_text')) {
     next = rippleTrackRight(next, 'overlay_text', t, length, (c) => c.type === 'caption');
   }
+  next = withMarkers(next, shiftMarkersRight(markersOf(next), t, length));
   return pasteClips(next, usable, t);
 }
 
 // ---------------------------------------------------------------------------- markers (contract v1.3.0)
 const markersOf = (tl: Timeline): Marker[] => tl.markers ?? [];
 const sortMarkers = (markers: Marker[]) => [...markers].sort((a, b) => a.time_sec - b.time_sec);
+
+function withMarkers(tl: Timeline, markers: Marker[]): Timeline {
+  return markers === tl.markers || (tl.markers === undefined && markers.length === 0) ? tl : { ...tl, markers };
+}
+
+/** Insert edit: markers at or after `at` move right by `length` (same rule as the clips). Returns the input array when nothing moves. */
+export function shiftMarkersRight(markers: Marker[], at: number, length: number): Marker[] {
+  if (length <= 0 || !markers.some((m) => m.time_sec >= at - EPS)) return markers;
+  return sortMarkers(markers.map((m) => (m.time_sec >= at - EPS ? { ...m, time_sec: round(m.time_sec + length) } : m)));
+}
+
+/**
+ * Ripple delete: close up the removed `spans` ([start, end] seconds). A marker moves left by the
+ * removed time before it (overlapping spans counted once); one inside a removed span lands at its start.
+ * Returns the input array when nothing moves.
+ */
+export function closeMarkerGaps(markers: Marker[], spans: readonly (readonly [number, number])[]): Marker[] {
+  if (markers.length === 0 || spans.length === 0) return markers;
+  const merged: [number, number][] = [];
+  for (const [s, e] of [...spans].sort((a, b) => a[0] - b[0])) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1] + EPS) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  let changed = false;
+  const out = markers.map((m) => {
+    const removed = merged.reduce((sum, [s, e]) => sum + Math.max(0, Math.min(m.time_sec, e) - s), 0);
+    if (removed <= EPS) return m;
+    changed = true;
+    return { ...m, time_sec: round(Math.max(0, m.time_sec - removed)) };
+  });
+  return changed ? sortMarkers(out) : markers;
+}
 
 /** Add a marker at `time` (label "Marker N", colours cycling). Returns the new timeline and its id. */
 export function addMarker(tl: Timeline, time: number, partial: Partial<Omit<Marker, 'id'>> = {}): { timeline: Timeline; id: string } {
@@ -631,7 +670,7 @@ export function upsertKeyframe(clip: Clip, localTime: number, transform?: Transf
 
 /**
  * Merge generation results from a server timeline without discarding local edits:
- * - matched clips take the server's status/source_path/source_in_sec (and duration for narration,
+ * - matched clips take the server's status/source_path/source_in_sec/source_original_path and the seed a Pro clip was generated with (and duration for narration,
  *   whose real length is only known after TTS);
  * - caption clips are owned by the scheduler (Whisper retiming replaces them), so the server's
  *   caption set wins; other clips the server added are appended.
@@ -651,6 +690,12 @@ export function mergeServerTimeline(local: Timeline, server: Timeline): Timeline
           status: s.status,
           source_path: s.source_path ?? c.source_path,
           source_in_sec: s.source_path ? s.source_in_sec : c.source_in_sec,
+          source_original_path: s.source_path ? (s.source_original_path ?? null) : (c.source_original_path ?? null),
+          // The seed the job used is kept for Pro clips; other override edits made meanwhile stay.
+          gen_overrides:
+            c.gen_overrides && s.gen_overrides && s.gen_overrides.seed !== null
+              ? { ...c.gen_overrides, seed: s.gen_overrides.seed }
+              : c.gen_overrides,
           duration_sec: c.type === 'tts' || c.type === 'caption' ? s.duration_sec : c.duration_sec,
           start_sec: c.type === 'caption' ? s.start_sec : c.start_sec,
           text: c.type === 'caption' ? s.text : c.text,

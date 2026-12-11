@@ -65,7 +65,7 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
       label: 'ComfyUI (video and images)',
       state: 'missing',
       detail: `Not running at ${c.url}.`,
-      fix: 'Start ComfyUI (see docs/SETUP_CHECKLIST.md), or set its address in Settings.',
+      fix: undefined, // the Setup card offers Install / Start ComfyUI buttons here (docs/COMFYUI.md has the manual steps)
     });
   } else {
     items.push({ id: 'comfyui', label: 'ComfyUI (video and images)', state: 'ok', detail: `Running${c.version ? ` (v${c.version})` : ''}.` });

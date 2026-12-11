@@ -27,6 +27,7 @@
         "start_sec": 0.0,
         "duration_sec": 4.0,
         "source_path": null,
+        "source_original_path": null,
         "source_in_sec": 0.0,
         "prompt": "",
         "text": null,

@@ -10,12 +10,16 @@
   runs on a bundled model's workflow. Only reads the file's size from Hugging Face; nothing is downloaded.
   ``DELETE /api/models/custom/{id}`` removes it from the list (files on disk stay).
 
-Files come only from the catalog's URLs; each is written to ``<name>.part`` and renamed when complete.
+Files come only from the catalog's URLs; each is written to ``<name>.part`` and renamed when complete. A failed,
+cancelled or truncated download keeps its ``.part``: the next attempt resumes it with an HTTP ``Range`` request (a
+server that ignores ``Range`` restarts the file from zero). A catalog file with a ``sha256`` is verified before the
+rename; a mismatch deletes the ``.part`` and fails the download.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import shutil
@@ -84,10 +88,13 @@ class DownloadManager:
         if self.active_for(model["id"]):
             raise ValueError(f"{model['name']} is already downloading.")
         missing = [f for f in files if not (models_dir / f["folder"] / f["file"]).is_file()]
+        # A partial download from an earlier attempt is resumed, so only the rest needs disk space.
         need = sum(int(f.get("size_gb", 0) * 1e9) for f in missing)
+        have = sum(_part_size(models_dir / f["folder"] / f["file"]) for f in missing)
         free = shutil.disk_usage(models_dir).free
-        if need and free < need * 1.05:
-            raise ValueError(f"Not enough disk space: {need / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free on {models_dir}.")
+        left = max(need - have, 0)
+        if left and free < left * 1.05:
+            raise ValueError(f"Not enough disk space: {left / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free on {models_dir}.")
         item = {
             "id": uuid.uuid4().hex[:12],
             "model_id": model["id"],
@@ -100,7 +107,8 @@ class DownloadManager:
             "finished_at": None,
             "files": [
                 {"folder": f["folder"], "file": f["file"], "url": f["url"], "status": "pending" if f in missing else "present",
-                 "bytes_total": int(f.get("size_gb", 0) * 1e9), "bytes_done": 0}
+                 "bytes_total": int(f.get("size_gb", 0) * 1e9), "bytes_done": 0, "sha256": (f.get("sha256") or "").lower() or None,
+                 "resumed_from": 0}
                 for f in files
             ],
         }
@@ -141,26 +149,77 @@ class DownloadManager:
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_name(dest.name + ".part")
         entry["status"] = "running"
+        offset = _part_size(dest)
         try:
-            async with client.stream("GET", entry["url"]) as res:
-                res.raise_for_status()
-                length = int(res.headers.get("content-length") or 0)
-                if length:
-                    item["bytes_total"] += length - entry["bytes_total"]
-                    entry["bytes_total"] = length
-                with part.open("wb") as fh:
-                    async for chunk in res.aiter_bytes(1 << 20):
-                        fh.write(chunk)
-                        entry["bytes_done"] += len(chunk)
-                        item["bytes_done"] += len(chunk)
-            if length and entry["bytes_done"] != length:
-                raise ValueError(f"{dest.name}: got {entry['bytes_done']} of {length} bytes")
+            headers = {"Range": f"bytes={offset}-"} if offset else {}
+            async with client.stream("GET", entry["url"], headers=headers) as res:
+                if res.status_code == 416 and offset:
+                    # Nothing left to send: the .part is either complete (verified below) or out of date.
+                    total = _range_total(res.headers.get("content-range"))
+                    if total != offset:
+                        part.unlink(missing_ok=True)
+                        raise ValueError(f"{dest.name}: the partial file did not match the server's; try again")
+                    _count(item, entry, offset, offset, offset)
+                else:
+                    res.raise_for_status()
+                    resumed = offset > 0 and res.status_code == 206
+                    if not resumed:
+                        offset = 0  # the server ignored Range (or there was no partial file): start over
+                    length = int(res.headers.get("content-length") or 0)
+                    total = (_range_total(res.headers.get("content-range")) or offset + length) if length else 0
+                    _count(item, entry, offset, total, offset)
+                    with part.open("ab" if resumed else "wb") as fh:
+                        async for chunk in res.aiter_bytes(1 << 20):
+                            fh.write(chunk)
+                            entry["bytes_done"] += len(chunk)
+                            item["bytes_done"] += len(chunk)
+            if total and entry["bytes_done"] != total:
+                raise ValueError(f"{dest.name}: got {entry['bytes_done']} of {total} bytes (run it again to resume)")
+            if entry.get("sha256"):
+                entry["status"] = "verifying"
+                digest = await asyncio.to_thread(sha256_of, part)
+                if digest != entry["sha256"]:
+                    part.unlink(missing_ok=True)
+                    raise ValueError(f"{dest.name}: checksum mismatch, the file was discarded")
             os.replace(part, dest)
             entry["status"] = "done"
         except BaseException:
-            entry["status"] = "failed"
-            part.unlink(missing_ok=True)
+            entry["status"] = "failed"  # the .part stays so the next try resumes it (only a bad checksum deletes it)
             raise
+
+
+def _part_size(dest: Path) -> int:
+    part = dest.with_name(dest.name + ".part")
+    try:
+        return part.stat().st_size if part.is_file() else 0
+    except OSError:
+        return 0
+
+
+def _range_total(content_range: Optional[str]) -> int:
+    """Total size from ``Content-Range: bytes 100-199/1000`` or ``bytes */1000`` (0 when absent or unknown)."""
+    try:
+        return int((content_range or "").rsplit("/", 1)[-1])
+    except ValueError:
+        return 0
+
+
+def _count(item: dict[str, Any], entry: dict[str, Any], done: int, total: int, resumed_from: int) -> None:
+    """Start a file's counters at what is already on disk and replace the catalog's size estimate by the real one."""
+    entry["bytes_done"] = done
+    entry["resumed_from"] = resumed_from
+    item["bytes_done"] += done
+    if total:
+        item["bytes_total"] += total - entry["bytes_total"]
+        entry["bytes_total"] = total
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 downloads = DownloadManager()

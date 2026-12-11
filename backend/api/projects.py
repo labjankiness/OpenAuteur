@@ -122,6 +122,10 @@ def merge_generated(local: Timeline, server: Timeline) -> Timeline:
             clip.status = s.status
             if s.source_path:
                 clip.source_path, clip.source_in_sec = s.source_path, s.source_in_sec
+                clip.source_original_path = s.source_original_path
+            if s.gen_overrides is not None and s.gen_overrides.seed is not None and clip.gen_overrides is not None:
+                # The seed the job used; the user's other override edits made meanwhile stay.
+                clip.gen_overrides = clip.gen_overrides.model_copy(update={"seed": s.gen_overrides.seed})
             if clip.type in ("tts", "caption"):
                 clip.duration_sec = s.duration_sec
             if clip.type == "caption":

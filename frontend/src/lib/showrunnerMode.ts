@@ -27,6 +27,15 @@ export const MODES: ModeInfo[] = [
 ];
 
 export const AUTO_APPROVE_SECONDS = 10;
+/** The browser's localStorage; undefined where there is none (Node 22 without --localstorage-file, tests). */
+function defaultStorage(): Storage | undefined {
+  try {
+    return typeof localStorage === 'undefined' ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 const MODE_KEY = 'openauteur.showrunnerMode';
 const BYPASS_ACK_KEY = 'openauteur.bypassAcknowledged';
 
@@ -35,35 +44,35 @@ export function isMode(value: unknown): value is ShowrunnerMode {
 }
 
 /** The mode to start in: the last one used, except Bypass, which always falls back to Plan. */
-export function loadMode(storage: Pick<Storage, 'getItem'> = localStorage): ShowrunnerMode {
+export function loadMode(storage: Pick<Storage, 'getItem'> | undefined = defaultStorage()): ShowrunnerMode {
   try {
-    const stored = storage.getItem(MODE_KEY);
+    const stored = storage?.getItem(MODE_KEY);
     return isMode(stored) && stored !== 'bypass' ? stored : 'plan';
   } catch {
     return 'plan';
   }
 }
 
-export function saveMode(mode: ShowrunnerMode, storage: Pick<Storage, 'setItem'> = localStorage): void {
+export function saveMode(mode: ShowrunnerMode, storage: Pick<Storage, 'setItem'> | undefined = defaultStorage()): void {
   try {
-    storage.setItem(MODE_KEY, mode === 'bypass' ? 'plan' : mode);
+    storage?.setItem(MODE_KEY, mode === 'bypass' ? 'plan' : mode);
   } catch {
     /* private mode / storage full: the mode just isn't remembered */
   }
 }
 
 /** Bypass shows a one-time warning; after the user confirms it once, switching to it is direct. */
-export function bypassAcknowledged(storage: Pick<Storage, 'getItem'> = localStorage): boolean {
+export function bypassAcknowledged(storage: Pick<Storage, 'getItem'> | undefined = defaultStorage()): boolean {
   try {
-    return storage.getItem(BYPASS_ACK_KEY) === '1';
+    return storage?.getItem(BYPASS_ACK_KEY) === '1';
   } catch {
     return false;
   }
 }
 
-export function acknowledgeBypass(storage: Pick<Storage, 'setItem'> = localStorage): void {
+export function acknowledgeBypass(storage: Pick<Storage, 'setItem'> | undefined = defaultStorage()): void {
   try {
-    storage.setItem(BYPASS_ACK_KEY, '1');
+    storage?.setItem(BYPASS_ACK_KEY, '1');
   } catch {
     /* ignore */
   }

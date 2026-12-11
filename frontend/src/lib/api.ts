@@ -14,15 +14,22 @@ import type {
   HardwareInfo,
   JobStarted,
   JobSummary,
+  LicenceCheck,
   McpConfig,
   McpTestResult,
   MediaItem,
   ModelDownload,
   ModelsResponse,
+  PackageInstallJob,
+  PackagesStatus,
   OllamaModelsResponse,
   ProjectSummary,
   ProgressEvent,
   PullProgress,
+  ComfyUiStatus,
+  UpdateInfo,
+  StarterDownloadResult,
+  StarterPack,
 } from '../types/api';
 import { splitNdjson } from './chatModels';
 import type { ProductionPlan } from '../types/plan';
@@ -120,6 +127,26 @@ export const api = {
       method: 'DELETE',
     }),
   cancelModelDownload: (id: string) => post<ModelDownload>(`/api/models/downloads/${encodeURIComponent(id)}/cancel`, {}),
+  /** B13: the click-only starter pack for this GPU; nothing downloads until `downloadStarterPack`. */
+  starterPack: () => request<StarterPack>('/api/setup/starter-pack'),
+  downloadStarterPack: (body: { include_causvid: boolean; set_quality_preset: boolean }) =>
+    post<StarterDownloadResult>('/api/setup/starter-pack/download', { confirm: true, ...body }),
+  /** B13: voice/AI audio packages installed into the backend's own Python. */
+  packagesStatus: () => request<PackagesStatus>('/api/setup/packages'),
+  installPackages: (torchIndex?: string) =>
+    post<PackageInstallJob>('/api/setup/packages/install', { confirm: true, torch_index: torchIndex ?? null }),
+  packagesInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/packages/install?after=${after}`),
+  cancelPackagesInstall: () => post<PackageInstallJob>('/api/setup/packages/install/cancel', {}),
+  /** B13: find, install (click-only) and start ComfyUI. */
+  comfyuiStatus: () => request<ComfyUiStatus>('/api/setup/comfyui'),
+  installComfyui: (body: { folder?: string; torch_index?: string }) =>
+    post<PackageInstallJob>('/api/setup/comfyui/install', { confirm: true, start_after: true, ...body }),
+  comfyuiInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/comfyui/install?after=${after}`),
+  cancelComfyuiInstall: () => post<PackageInstallJob>('/api/setup/comfyui/install/cancel', {}),
+  /** Managed ComfyUI: click-only update to the pinned release / repair; progress via comfyuiInstallProgress. */
+  updateComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/update', { confirm: true, start_after: true }),
+  repairComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/repair', { confirm: true, start_after: true }),
+  startComfyui: () => post<{ message: string; folder: string }>('/api/setup/comfyui/start', {}),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),
@@ -147,6 +174,7 @@ export const api = {
     streamProgress('/api/ai/gguf/download', { repo, file }, onProgress, signal),
   startGguf: (repo: string, file: string) => post<GgufStartResult>('/api/ai/gguf/start', { repo, file }),
   stopGguf: () => post<{ stopped: boolean; server: GgufStatus['server'] }>('/api/ai/gguf/stop', {}),
+  updates: (force = false) => request<UpdateInfo>(`/api/updates${force ? '?force=true' : ''}`),
   mcpConfig: () => request<McpConfig>('/api/mcp/config'),
   mcpTest: () => post<McpTestResult>('/api/mcp/test', {}),
   polishPrompt: (prompt: string, context?: string) =>
@@ -155,6 +183,8 @@ export const api = {
   /** Chat mode: text only, never drafts a plan or renders. */
   showrunnerChat: (req: { message: string; history: { role: 'user' | 'assistant'; content: string }[]; platform_preset: string }) =>
     post<{ reply: string; source: string; model: string | null }>('/api/showrunner/chat', req),
+  /** Read-only: non-commercial models the plan would use on a monetised platform, with alternatives. */
+  licenceCheck: (plan: ProductionPlan) => post<LicenceCheck>('/api/plan/licence-check', { plan }),
   approvePlan: (plan: ProductionPlan, opts?: { export_settings?: ExportSettings; caption_style?: CaptionStyle }) =>
     post<ApproveResponse>('/api/plan/approve', { plan, ...opts }),
   regenerateClip: (timeline: Timeline, clipId: string, prompt?: string) =>

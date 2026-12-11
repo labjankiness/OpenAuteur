@@ -11,7 +11,7 @@ import { mediaUrl } from '../../lib/api';
 import { MEDIA_DRAG_TYPE } from '../left/MediaBin';
 import { Button, ProgressBar, ToggleButton } from '../ui';
 import { ClipContextMenu } from './ClipContextMenu';
-import { MarkerLines, RulerMarkers } from './MarkerLayer';
+import { MarkerLines, MarkerListButton, RulerMarkers } from './MarkerLayer';
 import { TimelineClip } from './TimelineClip';
 
 const HEADER_W = 176;
@@ -75,6 +75,7 @@ function Toolbar() {
       <Button onClick={addMarkerAtPlayhead} title="Add a marker at the playhead (M)">
         ◆ Marker
       </Button>
+      <MarkerListButton />
       <ToggleButton active={snap} onClick={toggleSnap} title="Snap to clip edges & playhead (S)">
         SNAP
       </ToggleButton>

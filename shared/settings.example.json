@@ -35,5 +35,6 @@
   "llama_server_port": 8081,
   "model_choices": {},
   "comfyui_dir": null,
-  "custom_models": []
+  "custom_models": [],
+  "check_updates": true
 }

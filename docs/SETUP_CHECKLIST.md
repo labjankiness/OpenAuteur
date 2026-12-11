@@ -8,7 +8,7 @@
 
 ## 2. Local AI & 3D Engines (Local-First Default)
 - [ ] **Ollama:** Installed (`ollama --version`) and a fast JSON-capable LLM pulled (e.g., `ollama pull qwen2.5:7b` or `llama3.1:8b`)
-- [ ] **ComfyUI:** Installed and tested locally (`http://127.0.0.1:8188`)
+- [ ] **ComfyUI:** Installed and tested locally (`http://127.0.0.1:8188`). The Setup check can install it for you (`docs/COMFYUI.md`)
   - [ ] Image/keyframe model downloaded (e.g., Flux.1 Schnell / Dev)
   - [ ] Video model downloaded (e.g., Wan 2.1 or LTX-Video quantized to fit GPU VRAM)
 - [ ] **Audio / Caption Packages (for backend venv):**

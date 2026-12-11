@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { splitBold, bypassAcknowledged, acknowledgeBypass, loadMode, saveMode, secondsLeft, sendLabel } from './showrunnerMode';
 
 const memory = () => {
@@ -43,5 +43,19 @@ describe('chat formatting', () => {
       { text: ' stop scrolling', bold: false },
     ]);
     expect(splitBold('a * b')).toEqual([{ text: 'a * b', bold: false }]);
+  });
+});
+
+describe('without a localStorage (Node, private contexts)', () => {
+  it('falls back to Plan and does not throw', () => {
+    vi.stubGlobal('localStorage', undefined);
+    try {
+      expect(loadMode()).toBe('plan');
+      expect(bypassAcknowledged()).toBe(false);
+      expect(() => saveMode('auto')).not.toThrow();
+      expect(() => acknowledgeBypass()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

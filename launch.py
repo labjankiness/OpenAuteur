@@ -122,7 +122,7 @@ def comfyui_command(folder: Path, extra_flags: Optional[list[str]] = None) -> li
     python = venv_python(folder / "venv") or venv_python(folder / ".venv")
     if python is None or not (folder / "main.py").is_file():
         raise LaunchError(f"{folder} is not a ComfyUI folder with its own venv.")
-    command = [str(python), "main.py", "--listen", HOST, "--port", "8188", "--cuda-device", "0"]
+    command = [str(python), "main.py", "--listen", HOST, "--port", "8188", "--disable-auto-launch", "--cuda-device", "0"]
     if has_sageattention(python):
         command.append("--use-sage-attention")  # faster attention; see docs/SETUP_CHECKLIST.md
     command.extend(extra_flags or [])

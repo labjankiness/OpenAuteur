@@ -255,6 +255,10 @@ class TaskContext:
     pass_dirs: dict[str, Path]
     # Set by a worker when the variant that ran differs from the planned one (e.g. fast -> quality fallback)
     timing_key: Optional[str] = None
+    # Set by a worker: the sampler seed a visual clip was generated with (recorded on gen_overrides.seed)
+    used_seed: Optional[int] = None
+    # Set by a worker that upscaled the clip: the generated file the upscaled one came from (kept for re-upscaling)
+    original_path: Optional[Path] = None
 
 
 class Workers(Protocol):
@@ -352,6 +356,7 @@ class LocalWorkers:
             media = await visual_worker.generate_image(
                 clip.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_image_workflow, self.settings.cloud_provider, model=self.model("image"),
+                overrides=clip.gen_overrides,
             )
         else:
             condition = blender_3d_worker.middle_frame(condition_dir) if condition_dir else None
@@ -359,10 +364,49 @@ class LocalWorkers:
                 clip.prompt, clip.duration_sec, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
                 options=visual_worker.video_options_from_settings(self.settings, self.profile),
+                overrides=clip.gen_overrides,
             )
             if media.variant:
                 ctx.timing_key = f"visual:{media.variant}"
-        return media.path
+        ctx.used_seed = media.seed
+        return await self._upscale(clip, ctx, media.path)
+
+    async def _upscale(self, clip: Clip, ctx: TaskContext, generated: Path) -> Path:
+        """Upscale a generated AI clip to the export resolution with the chosen ComfyUI upscale model (Prompt B9).
+
+        Only when the upscale model of the profile runs in ComfyUI and the clip does not already cover the export
+        frame; otherwise (FFmpeg scaler chosen, model file not installed, any failure) the generated file is used as
+        is and the exporter scales it with Lanczos + a mild sharpen. The generated file is kept in
+        ``ctx.original_path``."""
+        from renderer.ffmpeg_compiler import output_size
+        from workers import visual_worker
+        from workers.base import probe_video_size
+
+        model = self.model("upscale")
+        if visual_worker.upscale_model_file(model) is None:
+            return generated
+        target = visual_worker.upscale_target(
+            probe_video_size(generated, self.ffprobe),
+            output_size(ctx.timeline.aspect_ratio, ctx.timeline.export_settings.resolution),
+        )
+        if target is None:
+            return generated
+        started = _now()
+        try:
+            upscaled = await visual_worker.upscale_media(
+                generated, generated.with_name(f"{generated.stem}_up"), self.settings.comfyui_url,
+                model, target, clip.type != "ai_image",  # type: ignore[arg-type]
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed upscale must not fail the clip; the exporter still scales it
+            log.warning("Upscale of %s failed (%s: %s); using the generated size", clip.id, type(exc).__name__, exc)
+            return generated
+        if upscaled is None:
+            return generated
+        log.info("Upscaled %s to %dx%d in %.1fs", clip.id, target[0], target[1], _now() - started)
+        ctx.original_path = generated
+        return upscaled
 
     async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
         from workers import visual_worker
@@ -746,7 +790,7 @@ class GPUScheduler:
             return None
         clip = found[1]
         return {"clip": {"id": clip.id, "source_path": clip.source_path, "source_in_sec": clip.source_in_sec,
-                         "duration_sec": clip.duration_sec}}
+                         "duration_sec": clip.duration_sec, "source_original_path": clip.source_original_path}}
 
     def _describe(self, task: Task, tl: Timeline) -> str:
         found = tl.find_clip(task.clip_id) if task.clip_id else None
@@ -802,6 +846,12 @@ class GPUScheduler:
             if path:
                 clip.source_path = paths.relative_media_path(path)
                 clip.source_in_sec = 0.0
+                # Upscaled: keep the generated file so it can be upscaled again at another size.
+                clip.source_original_path = paths.relative_media_path(ctx.original_path) if ctx.original_path else None
+            if ctx.used_seed is not None and clip.gen_overrides is not None:
+                # Pro mode: keep the seed that produced this result so it can be reproduced (clear it in the
+                # Inspector for a new random one). Clips without overrides stay random on every regenerate.
+                clip.gen_overrides = clip.gen_overrides.model_copy(update={"seed": ctx.used_seed})
             clip.status = "ready"
 
 

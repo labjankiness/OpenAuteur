@@ -59,6 +59,7 @@ they drift from this file). Each entry: `id`, `label`, `description`, `aspect_ra
 | `type` | `"ai_video" \| "ai_image" \| "media_video" \| "media_image" \| "media_audio" \| "tts" \| "music" \| "sfx" \| "caption" \| "text"` | |
 | `start_sec`, `duration_sec` | float ≥ 0 | Position on the timeline. |
 | `source_path` | string \| null | **Forward-slash path relative to the backend media root** (served at `/media/<source_path>`). Never an absolute OS path. |
+| `source_original_path` | string \| null | *v1.4.x.* Set when an AI clip was upscaled to the export resolution (Real-ESRGAN via ComfyUI, `model_choices.upscale`): the generated file `source_path` was made from, same path rules; kept so the clip can be upscaled again at another size. `null`/absent = not upscaled (the exporter then scales with Lanczos + a mild sharpen). Older projects load with `null`. |
 | `source_in_sec` | float ≥ 0 (default 0) | Offset into the source media (set by trim-left and razor split). |
 | `prompt` | string | Generation prompt (AI clip types). |
 | `text` | string \| null | Narration text (`tts`) or on-screen text (`caption`/`text`). |
@@ -68,7 +69,7 @@ they drift from this file). Each entry: `id`, `label`, `description`, `aspect_ra
 | `transform` | `{x, y, scale, rotation}` | x/y in output pixels from centre, scale multiplier, rotation degrees. |
 | `transition_in` | `"none" \| "crossfade" \| "fade_black" \| "dip_white" \| "wipe_left"` | Applied at the clip's head. |
 | `transition_duration_sec` | float 0.1–3.0 (default 0.5) | *v1.2.0.* Length of `transition_in`; rendering clamps it to the clip's length. A crossfade holds the previous clip's last frame for this long. |
-| `gen_overrides` | `{model, seed, steps, cfg}` \| null | *v1.4.0.* Pro-mode generation overrides for AI clips; each field `null` = the workflow's own value (`seed` ≥ 0, `steps` 1–200, `cfg` 0–30, `model` a checkpoint file name). Older projects load with `null`. |
+| `gen_overrides` | `{model, seed, steps, cfg}` \| null | *v1.4.0.* Pro-mode generation overrides for AI clips; each field `null` = the workflow's own value (`seed` ≥ 0, `steps` 1–200, `cfg` 0–30, `model` a checkpoint / UNet file name that ComfyUI lists, else the clip fails with "model not installed"). Applied on the next generation; for a clip that has overrides, the renderer writes the seed it used back into `seed` so the result can be reproduced (clear it for a new random one). Older projects load with `null`. |
 | `keyframes` | `[{time_sec, x, y, scale, rotation, easing}]` | `time_sec` is relative to clip start; `easing` ∈ `"linear" \| "ease_in" \| "ease_out" \| "ease_in_out"`. Linear interpolation between keyframes overrides `transform`. |
 
 ## Production Plan (`production_plan_schema.json`)
@@ -88,6 +89,15 @@ true the backend writes the new timeline into the plan's project before renderin
 copy and leaves it off; the MCP server (`backend/mcp_server.py`) sets it. `POST /api/projects` `{title,
 platform_preset, project_id?}` creates an empty project with the preset applied (409 if the id exists).
 
+**Licence check.** `POST /api/plan/licence-check` `{plan}` is read-only (no job, no settings change). It resolves the
+models the plan would use (video always, narration → `tts`, `audio.music_prompt` → `music`, scene `sfx` → `sfx`, Flux
+thumbnail → `image`, `upscale`) from `settings.model_choices` / the hardware tier and the `license.commercial` field
+(and `preset_licenses.fast` for the fast preset's LoRA) of `model_catalog.json`. Response: `platform_preset`,
+`monetisable` (YouTube, YouTube Shorts, TikTok, Instagram Reels), `video_preset`, `offending[]` (`task`, `model_id`,
+`name`, `part`, `licence`, `note`, `url`, `via_preset`, `alternatives[]`), `warn` (`offending` is non-empty and the
+platform is monetisable) and `actions[]` (`kind`: `video_preset` | `model_choice` | `clear_music`, `value`, `label`).
+The approval card shows the warning and applies an action only when the user clicks it.
+
 ## MCP server (`backend/mcp_server.py`, A11)
 
 stdio MCP server for LM Studio, Claude Desktop and other MCP clients; it only calls the backend's HTTP API
@@ -105,7 +115,7 @@ Streamed over `ws://<host>/ws/progress` (optionally `?job_id=`).
 - `stage`: `"queued" \| "audio" \| "captions" \| "3d" \| "sim" \| "visual" \| "thumbnail" \| "export" \| "done"`
 - `status`: `"pending" \| "running" \| "completed" \| "failed"`
 - `progress`: 0.0–1.0 (job-level)
-- `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
+- `result`: optional object. A `completed` audio/visual task event carries `{"clip": {"id", "source_path", "source_in_sec", "duration_sec", "source_original_path"}}` so the clip plays before the job ends. On the final `done` event it carries `{"timeline": <Timeline>}` (render/regenerate) or `{"output_url": "<relative url>"}` (export).
 - Timings (scheduler task events, optional): `elapsed_sec` (how long the task took, on `completed`/`failed`), `eta_sec` (estimated seconds left for the whole job), `eta_source` (`"history"` = this machine's past renders, stored in `backend/render_timings.json`; `"default"` = built-in guess), `stage_timings` (seconds per stage so far). A finished render's `result` also has `stage_timings`.
 
 ## Settings (`settings.example.json`)
@@ -134,6 +144,13 @@ or local folder; `null` = `facebook/musicgen-small` / `facebook/audiogen-medium`
 checkpoint (~6 GB with its text encoder), so there is no smaller default.
 
 
+**Updates (B13).** `check_updates` (default `true`; opt-out) lets `GET /api/updates` ask GitHub Releases
+(`labjankiness/OpenAuteur`, `releases/latest`, 4 s timeout, cached ~6 h, quiet when offline) whether a newer version
+than `backend/version.py` `APP_VERSION` (the single version source; `desktop/package.json` and the installer build
+follow it) exists. Response: `{current, latest, update_available, checked, enabled, release_url,
+installer_asset_url|null, notes|null, error|null}` (`?force=true` skips the cache). With `false` no request is made.
+It never downloads or installs: the UI only links to the release page or offers the installer as a click-only download.
+
 **Models & VRAM groups (B10).** `model_choices` (task → catalog or `custom:` model id; any model can be picked,
 the visual GPU's VRAM only sets the recommended default), `custom_models` (Hugging Face files the user added) and
 `comfyui_dir` (where model downloads go) are described in `MODEL_CATALOG.md`, with
@@ -157,3 +174,15 @@ the user downloads from Hugging Face (only after clicking Download), as `<owner>
 untested) and `llama_server_port` (default 8081, bound to 127.0.0.1) are used to start llama.cpp `llama-server`
 with an argument list; starting a model sets `openai_compat_url` and `llm_models.openai_compat` so the
 `openai_compat` provider drafts plans with it. OpenAuteur never installs llama.cpp.
+
+## Setup check: starter pack and package install (Prompt B13)
+
+No timeline, settings or plan fields changed. New click-only endpoints (each needs `"confirm": true`; nothing starts by itself):
+`GET /api/setup/starter-pack` (plan for the detected VRAM group: one commercially licensed small chat model, Wan 2.1 1.3B
+model + text encoder + VAE, Kokoro, Whisper small, with sizes, licences and installed state; the non-commercial CausVid
+LoRA is listed under `optional`), `POST /api/setup/starter-pack/download` (`{confirm, include_causvid, set_quality_preset}`
+→ ComfyUI file downloads via `models_api.downloads`; the chat model is pulled by the UI through `POST /api/ai/ollama/pull`),
+`GET /api/setup/packages`, `POST /api/setup/packages/install` (`{confirm, torch_index?}`, runs `sys.executable -m pip` as an
+argument list), `GET /api/setup/packages/install?after=<seq>` (status + log lines) and `POST /api/setup/packages/install/cancel`.
+Types: `StarterPack`, `PackagesStatus`, `PackageInstallJob` in `frontend/src/types/api.ts`.
+Catalog files may carry an optional `sha256` (verified before the `.part` is renamed) and a per-file `license` (the CausVid LoRA).
