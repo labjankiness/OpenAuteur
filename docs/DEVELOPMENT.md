@@ -54,3 +54,16 @@ Contract-first hub and spoke around `shared/`:
 * `desktop/`: the Electron desktop app.
 * `landing/`: the static landing page (`index.html`, no build step; open it in a browser or host the folder, e.g. GitHub Pages).
 * `installer/`: the first-start engine (`bootstrap.py`), the build script and the Inno Setup scripts.
+
+---
+
+## Releases (built in the cloud)
+
+The Windows installer is built by GitHub Actions (`.github/workflows/release.yml`), so no machine has to carry the exe around.
+
+1. Bump `APP_VERSION` in `backend/version.py` and `"version"` in `desktop/package.json` (and its lock), then merge to `master`.
+2. Tag and push (`git tag v0.3.0 && git push origin v0.3.0`), or on GitHub: **Releases -> Draft a new release -> new tag `v0.3.0` -> Publish**. The workflow refuses a tag that does not match `APP_VERSION`.
+3. Actions builds `OpenAuteur-Setup-<version>.exe` on a Windows runner and attaches it, with a SHA-256 file, to the Release. You can also run it by hand: **Actions -> Release -> Run workflow** with an existing tag.
+
+`.github/workflows/ci.yml` runs the backend, frontend and desktop tests on every push to `master` and every pull request. The installer is unsigned (see `installer/signing.py` to add signing secrets later). The in-app update check reads the latest non-prerelease Release, so do not mark releases as pre-release.
+
