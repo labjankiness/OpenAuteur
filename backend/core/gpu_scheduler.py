@@ -255,6 +255,8 @@ class TaskContext:
     pass_dirs: dict[str, Path]
     # Set by a worker when the variant that ran differs from the planned one (e.g. fast -> quality fallback)
     timing_key: Optional[str] = None
+    # Set by a worker: the sampler seed a visual clip was generated with (recorded on gen_overrides.seed)
+    used_seed: Optional[int] = None
 
 
 class Workers(Protocol):
@@ -352,6 +354,7 @@ class LocalWorkers:
             media = await visual_worker.generate_image(
                 clip.prompt, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_image_workflow, self.settings.cloud_provider, model=self.model("image"),
+                overrides=clip.gen_overrides,
             )
         else:
             condition = blender_3d_worker.middle_frame(condition_dir) if condition_dir else None
@@ -359,9 +362,11 @@ class LocalWorkers:
                 clip.prompt, clip.duration_sec, ctx.timeline.aspect_ratio, stem, self.settings.comfyui_url,
                 self.settings.comfy_video_workflow, condition, self.settings.cloud_provider,
                 options=visual_worker.video_options_from_settings(self.settings, self.profile),
+                overrides=clip.gen_overrides,
             )
             if media.variant:
                 ctx.timing_key = f"visual:{media.variant}"
+        ctx.used_seed = media.seed
         return media.path
 
     async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
@@ -802,6 +807,10 @@ class GPUScheduler:
             if path:
                 clip.source_path = paths.relative_media_path(path)
                 clip.source_in_sec = 0.0
+            if ctx.used_seed is not None and clip.gen_overrides is not None:
+                # Pro mode: keep the seed that produced this result so it can be reproduced (clear it in the
+                # Inspector for a new random one). Clips without overrides stay random on every regenerate.
+                clip.gen_overrides = clip.gen_overrides.model_copy(update={"seed": ctx.used_seed})
             clip.status = "ready"
 
 

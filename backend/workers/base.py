@@ -26,6 +26,8 @@ class GeneratedMedia:
     duration_sec: Optional[float] = None
     # Which variant actually ran (e.g. video preset "fast"/"quality"/"custom"/"cloud"), for render timings
     variant: Optional[str] = None
+    # The sampler seed the clip was generated with (None when the engine does not expose one, e.g. cloud)
+    seed: Optional[int] = None
 
 
 def media_duration(path: Path, ffprobe_path: Optional[str] = None) -> Optional[float]:

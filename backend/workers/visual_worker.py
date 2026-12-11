@@ -26,6 +26,8 @@ workflow. ``None`` keeps the Wan 2.1 1.3B behaviour described above.
 from __future__ import annotations
 
 import asyncio
+import copy
+import dataclasses
 import json
 import logging
 import threading
@@ -281,6 +283,106 @@ def output_files(outputs: dict[str, Any]) -> list[dict[str, Any]]:
     return files
 
 
+# --------------------------------------------------------------------------- per-clip overrides (Prompt B8)
+# Loader input -> ComfyUI model folders that list its files (``GET /models/<folder>``).
+MODEL_LOADER_FOLDERS: dict[str, tuple[str, ...]] = {
+    "unet_name": ("diffusion_models", "unet"),
+    "ckpt_name": ("checkpoints",),
+}
+SAMPLER_CLASSES = ("KSampler", "KSamplerAdvanced")
+
+
+class ModelNotInstalled(WorkerUnavailable):
+    """A clip's ``gen_overrides.model`` is not among the files ComfyUI lists for the loader's folder."""
+
+
+def override_value(overrides: Any, name: str) -> Any:
+    """Field of a ``GenOverrides`` model / dict / None; ``None`` means "keep the workflow's value"."""
+    if overrides is None:
+        return None
+    if isinstance(overrides, dict):
+        return overrides.get(name)
+    return getattr(overrides, name, None)
+
+
+def video_options_with_overrides(options: VideoOptions, overrides: Any) -> VideoOptions:
+    """Steps / CFG overrides go through :func:`sampler_values`, so ``{{STEPS}}``, ``{{CFG}}`` and the Wan 2.2
+    ``{{SPLIT_STEP}}`` (steps // 2) stay consistent."""
+    steps, cfg = override_value(overrides, "steps"), override_value(overrides, "cfg")
+    if steps is None and cfg is None:
+        return options
+    return dataclasses.replace(
+        options,
+        steps=int(steps) if steps is not None else options.steps,
+        cfg=float(cfg) if cfg is not None else options.cfg,
+    )
+
+
+def apply_sampler_overrides(workflow: dict[str, Any], overrides: Any) -> dict[str, Any]:
+    """Write ``steps`` / ``cfg`` into every ``KSampler`` / ``KSamplerAdvanced`` node (``SamplerCustom`` takes ``cfg``,
+    its ``LTXVScheduler`` / ``BasicScheduler`` the steps). ``None`` leaves the graph's value, placeholders included.
+    Returns a copy."""
+    steps, cfg = override_value(overrides, "steps"), override_value(overrides, "cfg")
+    if steps is None and cfg is None:
+        return workflow
+    out = copy.deepcopy(workflow)
+    for node in out.values():
+        inputs = node.get("inputs", {})
+        cls = node.get("class_type")
+        if cls in SAMPLER_CLASSES or cls == "SamplerCustom":
+            if cfg is not None and "cfg" in inputs:
+                inputs["cfg"] = float(cfg)
+        if steps is not None and (cls in SAMPLER_CLASSES or cls in ("LTXVScheduler", "BasicScheduler")) and "steps" in inputs:
+            inputs["steps"] = int(steps)
+    return out
+
+
+async def apply_model_override(comfy: "ComfyUIClient", workflow: dict[str, Any], model: Optional[str]) -> dict[str, Any]:
+    """Point the workflow's single model loader (``unet_name`` or ``ckpt_name``) at ``model``.
+
+    The file must be listed by ComfyUI (``GET /models/<folder>``); otherwise the clip fails with
+    "model not installed" instead of letting ComfyUI reject the whole graph. A graph with several model loaders
+    (Wan 2.2 high/low-noise experts) cannot take one file, so it is refused rather than guessed.
+    """
+    name = (model or "").strip()
+    if not name:
+        return workflow
+    loaders = [(nid, node, key) for nid, node in workflow.items()
+               for key in MODEL_LOADER_FOLDERS if key in node.get("inputs", {})]
+    if not loaders:
+        raise WorkerUnavailable(f"Model override '{name}': the workflow has no checkpoint / UNet loader to point at it.")
+    if len(loaders) > 1:
+        raise WorkerUnavailable(
+            f"Model override '{name}': this workflow loads {len(loaders)} models (e.g. high/low-noise experts); "
+            "clear the model field or pick a single-model workflow.")
+    _nid, node, key = loaders[0]
+    wanted = name.replace("\\", "/")
+    listed: list[str] = []
+    for folder in MODEL_LOADER_FOLDERS[key]:
+        files = await comfy.list_models(folder)
+        listed += [f.replace("\\", "/") for f in files or []]
+    if wanted not in listed:
+        raise ModelNotInstalled(f"model not installed: {name} (not in ComfyUI models/{MODEL_LOADER_FOLDERS[key][0]})")
+    out = copy.deepcopy(workflow)
+    node = out[_nid]
+    node["inputs"][key] = name
+    if name.lower().endswith(".gguf") and node.get("class_type") == "UNETLoader":
+        node["class_type"] = "UnetLoaderGGUF"
+        node["inputs"].pop("weight_dtype", None)
+    elif not name.lower().endswith(".gguf") and node.get("class_type") == "UnetLoaderGGUF":
+        node["class_type"] = "UNETLoader"
+        node["inputs"].setdefault("weight_dtype", "default")
+    return out
+
+
+def resolve_seed(seed: Optional[int], overrides: Any) -> int:
+    """Seed of the override, else the explicit argument, else a random one (recorded back on the clip)."""
+    chosen = override_value(overrides, "seed")
+    if chosen is None:
+        chosen = seed
+    return int(chosen) if chosen is not None else random.randint(0, 2**31 - 1)
+
+
 # --------------------------------------------------------------------------- public API
 async def _run_workflow(
     base_url: str,
@@ -292,6 +394,7 @@ async def _run_workflow(
     client: Optional[httpx.AsyncClient] = None,
     video_options: Optional[VideoOptions] = None,
     used: Optional[dict[str, str]] = None,
+    overrides: Any = None,
 ) -> Path:
     async with ComfyUIClient(base_url, client=client) as comfy:
         if not await comfy.is_alive():
@@ -300,6 +403,8 @@ async def _run_workflow(
             workflow, values, variant = await _pick_video_workflow(comfy, workflow, values, video_options)
             if used is not None:
                 used["variant"] = variant
+        workflow = apply_sampler_overrides(workflow, overrides)
+        workflow = await apply_model_override(comfy, workflow, override_value(overrides, "model"))
         if condition_image is not None and "{{CONDITION_IMAGE}}" in json.dumps(workflow):
             values = {**values, "CONDITION_IMAGE": await comfy.upload_image(condition_image)}
         prompt_id = await comfy.queue(fill_workflow(workflow, values))
@@ -380,15 +485,18 @@ async def generate_video(
     seed: Optional[int] = None,
     client: Optional[httpx.AsyncClient] = None,
     options: Optional[VideoOptions] = None,
+    overrides: Any = None,
 ) -> GeneratedMedia:
-    options = options or VideoOptions()
+    """``overrides``: the clip's ``gen_overrides`` (model / seed / steps / cfg; ``None`` fields keep the workflow's)."""
+    options = video_options_with_overrides(options or VideoOptions(), overrides)
     model = options.model or {}
+    seed = resolve_seed(seed, overrides)
     fps = int(model.get("fps") or VIDEO_FPS)
     width, height = video_size(aspect_ratio, options.resolution, int(model.get("size_multiple") or 16))
     values = {
         "PROMPT": prompt,
         "NEGATIVE": NEGATIVE_PROMPT,
-        "SEED": seed if seed is not None else random.randint(0, 2**31 - 1),
+        "SEED": seed,
         "WIDTH": width,
         "HEIGHT": height,
         "LENGTH": wan_length(duration_sec, fps, int(model.get("frame_step") or 4)),
@@ -401,7 +509,7 @@ async def generate_video(
         # None = pick the bundled fast/quality graph once ComfyUI says which LoRAs it has.
         workflow = load_workflow(workflow_path, DEFAULT_VIDEO_WORKFLOW) if workflow_path else None
         path = await _run_workflow(comfyui_url, workflow, values, out_stem, True, condition_image, client,  # type: ignore[arg-type]
-                                   video_options=options, used=used)
+                                   video_options=options, used=used, overrides=overrides)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)
         if provider is None:
@@ -409,7 +517,7 @@ async def generate_video(
         log.info("ComfyUI unreachable; using cloud provider %s", provider.name)
         path = await provider.generate_video(prompt, duration_sec, width, height, out_stem, condition_image)
         used["variant"] = "cloud"
-    return GeneratedMedia(path, None, used.get("variant"))
+    return GeneratedMedia(path, None, used.get("variant"), None if used.get("variant") == "cloud" else seed)
 
 
 async def generate_image(
@@ -422,8 +530,11 @@ async def generate_image(
     seed: Optional[int] = None,
     client: Optional[httpx.AsyncClient] = None,
     model: Optional[dict[str, Any]] = None,
+    overrides: Any = None,
 ) -> GeneratedMedia:
-    """``model``: catalog image entry (its bundled graph and native sizes); ``workflow_path`` still wins."""
+    """``model``: catalog image entry (its bundled graph and native sizes); ``workflow_path`` still wins.
+    ``overrides``: the clip's ``gen_overrides`` (model file / seed / steps / cfg)."""
+    seed = resolve_seed(seed, overrides)
     sizes = {k: tuple(v) for k, v in (model or {}).get("image_sizes", {}).items()} or IMAGE_SIZES
     width, height = sizes.get(aspect_ratio, sizes.get("16:9", IMAGE_SIZES["16:9"]))
     default_workflow = DEFAULT_IMAGE_WORKFLOW
@@ -436,7 +547,7 @@ async def generate_image(
     values = {
         "PROMPT": prompt,
         "NEGATIVE": NEGATIVE_PROMPT,
-        "SEED": seed if seed is not None else random.randint(0, 2**31 - 1),
+        "SEED": seed,
         "WIDTH": width,
         "HEIGHT": height,
         "LENGTH": 1,
@@ -450,13 +561,14 @@ async def generate_image(
             from core.model_catalog import apply_replacements
 
             workflow = apply_replacements(workflow, model)
-        path = await _run_workflow(comfyui_url, workflow, values, out_stem, False, None, client)
+        path = await _run_workflow(comfyui_url, workflow, values, out_stem, False, None, client, overrides=overrides)
     except (ConnectionError, httpx.ConnectError) as exc:
         provider = get_provider(cloud_provider)
         if provider is None:
             raise WorkerUnavailable(f"{exc}. Start ComfyUI or configure a cloud provider.") from exc
         path = await provider.generate_image(prompt, width, height, out_stem)
-    return GeneratedMedia(path, None)
+        return GeneratedMedia(path, None)
+    return GeneratedMedia(path, None, None, seed)
 
 
 # --------------------------------------------------------------------------- frame thumbnails

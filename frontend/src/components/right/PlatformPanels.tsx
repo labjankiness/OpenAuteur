@@ -263,7 +263,7 @@ export function GenOverridesSection({ clip, locked }: { clip: Clip; locked: bool
             <OptionalNumber label="CFG" value={o.cfg} min={0} max={30} step={0.5} onChange={(n) => set({ cfg: n })} />
           </Field>
         </div>
-        <div className="text-[10px] text-zinc-500">Saved with the project. The renderer does not apply these yet (planned for a later update).</div>
+        <div className="text-[10px] text-zinc-500">Saved with the project and used on the next generation. The model file must be installed in ComfyUI, otherwise the clip fails. After a render the seed that was used is kept here so you can reproduce the result; clear it for a new random one.</div>
       </fieldset>
     </Section>
   );
