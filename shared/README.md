@@ -88,6 +88,15 @@ true the backend writes the new timeline into the plan's project before renderin
 copy and leaves it off; the MCP server (`backend/mcp_server.py`) sets it. `POST /api/projects` `{title,
 platform_preset, project_id?}` creates an empty project with the preset applied (409 if the id exists).
 
+**Licence check.** `POST /api/plan/licence-check` `{plan}` is read-only (no job, no settings change). It resolves the
+models the plan would use (video always, narration → `tts`, `audio.music_prompt` → `music`, scene `sfx` → `sfx`, Flux
+thumbnail → `image`, `upscale`) from `settings.model_choices` / the hardware tier and the `license.commercial` field
+(and `preset_licenses.fast` for the fast preset's LoRA) of `model_catalog.json`. Response: `platform_preset`,
+`monetisable` (YouTube, YouTube Shorts, TikTok, Instagram Reels), `video_preset`, `offending[]` (`task`, `model_id`,
+`name`, `part`, `licence`, `note`, `url`, `via_preset`, `alternatives[]`), `warn` (`offending` is non-empty and the
+platform is monetisable) and `actions[]` (`kind`: `video_preset` | `model_choice` | `clear_music`, `value`, `label`).
+The approval card shows the warning and applies an action only when the user clicks it.
+
 ## MCP server (`backend/mcp_server.py`, A11)
 
 stdio MCP server for LM Studio, Claude Desktop and other MCP clients; it only calls the backend's HTTP API

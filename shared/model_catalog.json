@@ -322,8 +322,17 @@
       "license": {
         "name": "Apache-2.0 (model); CC BY-NC-SA 4.0 (CausVid LoRA)",
         "commercial": "limited",
-        "note": "The Wan model is Apache-2.0. The CausVid step-distillation LoRA used by the fast preset comes from CausVid, which is CC BY-NC-SA 4.0 (non-commercial). Use the quality preset for commercial videos.",
+        "note": "The Wan model is Apache-2.0. The CausVid step-distillation LoRA used by the fast preset comes from CausVid, which is CC BY-NC-SA 4.0 (non-commercial). Use the quality preset for commercial videos, or LTX-Video 2B distilled (fast; free below US$10M annual revenue) / Wan 2.2 5B (Apache-2.0, slower) as a commercially licensed alternative.",
         "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"
+      },
+      "preset_licenses": {
+        "fast": {
+          "part": "CausVid LoRA",
+          "name": "CC BY-NC-SA 4.0 (CausVid LoRA)",
+          "commercial": "no",
+          "note": "The fast preset's step-distillation LoRA is non-commercial; the quality preset uses only the Apache-2.0 Wan weights.",
+          "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"
+        }
       },
       "source": "https://huggingface.co/Comfy-Org/Wan-2.1",
       "workflows": {
