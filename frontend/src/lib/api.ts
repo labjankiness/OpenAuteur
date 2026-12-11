@@ -26,6 +26,7 @@ import type {
   ProjectSummary,
   ProgressEvent,
   PullProgress,
+  AudioModelsState,
   ComfyUiStatus,
   UpdateInfo,
   StarterDownloadResult,
@@ -147,6 +148,9 @@ export const api = {
   updateComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/update', { confirm: true, start_after: true }),
   repairComfyui: () => post<PackageInstallJob>('/api/setup/comfyui/repair', { confirm: true, start_after: true }),
   startComfyui: () => post<{ message: string; folder: string }>('/api/setup/comfyui/start', {}),
+  /** B13: Kokoro / Whisper weights downloaded now instead of at the first render. */
+  audioModelsStatus: () => request<AudioModelsState>('/api/setup/audio-models'),
+  prefetchAudioModels: () => post<AudioModelsState>('/api/setup/audio-models', { confirm: true }),
   getSettings: () => request<AppSettings>('/api/settings'),
   saveSettings: (s: AppSettings) => request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(s) }),
   aiProviders: () => request<AiProvidersResponse>('/api/ai/providers'),

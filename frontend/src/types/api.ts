@@ -462,6 +462,12 @@ export interface ComfyUiHealth {
   running: boolean;
   problems: string[];
 }
+export interface AudioModelsState {
+  state: 'idle' | 'running' | 'done' | 'failed';
+  loaded: string[];
+  errors: Record<string, string>;
+  packages_present: boolean;
+}
 export interface ComfyUiStatus {
   /** A ComfyUI folder with its own venv found on this machine (settings, env, default or common folders). */
   installed_folder: string | null;

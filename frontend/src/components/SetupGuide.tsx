@@ -5,6 +5,7 @@ import { useShowrunnerStore } from '../store/showrunnerStore';
 import { useUiStore } from '../store/uiStore';
 import type { EngineStatus } from '../types/api';
 import { ComfyUiInstall } from './ComfyUiInstall';
+import { SetupAll } from './SetupAll';
 import { PackagesInstall } from './PackagesInstall';
 import { StarterPackCard } from './StarterPackCard';
 import { Button } from './ui';
@@ -82,6 +83,8 @@ export function SetupGuide() {
 
         {error && <div className="mb-2 rounded bg-rose-950 p-2 text-[11px] text-rose-200">Backend not reachable: {error}. Start it with OpenAuteur.bat (or launch.py).</div>}
         {!status && !error && <div className="text-[11px] text-zinc-500">Checking…</div>}
+
+        {status && <SetupAll onChanged={() => void check()} />}
 
         <ul className="space-y-2" data-testid="setup-items">
           {items.map((item) => (
