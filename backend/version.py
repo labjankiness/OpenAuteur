@@ -4,7 +4,7 @@
 (``backend/tests/test_updates.py`` checks it). Bump it for every release you tag on GitHub.
 """
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 
 COMFYUI_PINNED_VERSION = "v0.47.5"
 """The ComfyUI release the bundled workflows were verified against (``docs/PROGRESS.md``: ComfyUI 0.47). The app installs
