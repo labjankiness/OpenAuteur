@@ -23,6 +23,7 @@ AppName=OpenAuteur
 AppVersion={#AppVersion}
 AppPublisher=OpenAuteur contributors
 AppPublisherURL=https://github.com/labjankiness/OpenAuteur
+LicenseFile=..\LICENSE
 DefaultDirName={localappdata}\Programs\OpenAuteur
 DefaultGroupName=OpenAuteur
 DisableProgramGroupPage=yes
