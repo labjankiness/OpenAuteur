@@ -68,6 +68,7 @@
 - [ ] A11: llama-server start was tested with a mocked Popen and with a stand-in executable that exits (crash path); a real llama-server run with a downloaded GGUF is still to do. Downloaded GGUFs can't be deleted from the UI yet
 
 ### Latest Update Log (Claude)
+- 2026-12-12 — Installer shows the Apache 2.0 licence page (`LicenseFile=..\LICENSE` in `installer/OpenAuteur-desktop.iss`; untested until the next release build). Not done: stray tag deletion (proxy blocks it; owner does it on the Tags page), GitHub Actions Node-24 bumps (could not verify versions), real-GPU tests, diffusers engine.
 - 2026-12-11 — One-click download: release workflow also uploads `OpenAuteur-Setup.exe` (fixed name); README + landing Download buttons link to `releases/latest/download/OpenAuteur-Setup.exe`. Old versions stay on Releases. v0.3.1 needs a re-run of the Release workflow (tag v0.3.1) to gain the fixed-name file.
 - 2026-12-11 — Code signing deferred by the owner (cost). README and landing page now warn users to click "More info" then "Run anyway" on the Windows SmartScreen screen.
 - 2026-12-11 — Version bump 0.3.0 -> 0.3.1 (carries the "Set up everything" first-run setup). Next: owner merges, publishes tag v0.3.1.
