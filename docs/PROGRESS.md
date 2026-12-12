@@ -68,6 +68,7 @@
 - [ ] A11: llama-server start was tested with a mocked Popen and with a stand-in executable that exits (crash path); a real llama-server run with a downloaded GGUF is still to do. Downloaded GGUFs can't be deleted from the UI yet
 
 ### Latest Update Log (Claude)
+- 2026-12-12 — Added `SECURITY.md` (private reporting via the Security tab). Owner step: Settings -> Code security -> enable "Private vulnerability reporting".
 - 2026-12-12 — Feedback form connected to the Cloudflare relay (`FEEDBACK_ENDPOINT` in `landing/index.html`). Not testable from the cloud session (host blocked); owner sends one test message from the live page.
 - 2026-12-12 — Landing fixes: demo video never deployed because `.gitignore` excluded `*.mp4` (now un-ignored for `landing/assets`; added a WebM (VP9) source too); FAQ AMD/Intel answer rewritten (AMD partly, Intel not yet); feedback form now posts to a relay instead of opening GitHub: `landing/feedback-worker/` (Cloudflare Worker files a GitHub issue with a server-side token, requires a valid email that is never published, honeypot, too-fast check, origin check, optional rate limit; tests). Owner step: deploy the worker (README in that folder) and set `FEEDBACK_ENDPOINT`.
 - 2026-12-12 — Landing page: System requirements table, FAQ (Windows warning, AMD, where files live, privacy, licences, bug reports), Changelog link in the footer. Pending owner: create a form collector and give me its URL for `FEEDBACK_ENDPOINT`; real-render gallery/video once a GPU run exists.
