@@ -1,5 +1,7 @@
 # Releasing and updating OpenAuteur
 
+See also the step-by-step [owner checklist](OWNER_TODO.md).
+
 This is the checklist for Claude (any session, any machine) and for the owner. **Read it before changing a version, building an installer or publishing a release.** The owner works from many machines and mostly through the cloud chat, so everything below must work with only GitHub and a browser.
 
 ## Roles
