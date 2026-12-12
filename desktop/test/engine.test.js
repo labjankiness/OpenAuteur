@@ -60,3 +60,13 @@ test('port 8000 is preferred, else the next free one', async () => {
   assert.equal(await engine.choosePort(async (p) => p >= 8002), 8002);
   await assert.rejects(engine.choosePort(async () => false), /No free port/);
 });
+
+test('readEdition reads edition.txt next to the exe and defaults to the main build', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-edition-'));
+  const { readEdition } = require('../src/engine');
+  assert.equal(readEdition(dir), '');
+  fs.writeFileSync(path.join(dir, 'edition.txt'), 'AMD\n');
+  assert.equal(readEdition(dir), 'amd');
+});

@@ -211,7 +211,7 @@ def compile_installer(version: str, signer: Optional[signing.Signer] = None) -> 
     return out
 
 
-def build_desktop(version: str, signer: Optional[signing.Signer] = None) -> Path:
+def build_desktop(version: str, signer: Optional[signing.Signer] = None, edition: str = "") -> Path:
     """electron-builder makes the app folder (``--dir``: no NSIS, whose uninstaller step runs a freshly built
     exe that antivirus blocks); Inno Setup packs it into the installer."""
     npm = shutil.which("npm")
@@ -227,9 +227,13 @@ def build_desktop(version: str, signer: Optional[signing.Signer] = None) -> Path
     iscc = find_iscc()
     if iscc is None:
         raise SystemExit("Inno Setup 6 (ISCC.exe) was not found: install it from https://jrsoftware.org/isdl.php.")
-    run([str(iscc), f"/DAppVersion={version}", f"/DAppDir={app_dir}", f"/O{DIST}", *iscc_sign_args(signer),
+    edition_args: list[str] = []
+    if edition:
+        (app_dir / "edition.txt").write_text(edition + "\n", encoding="utf-8")  # the app reads this at start
+        edition_args = [f"/DEdition={edition}"]
+    run([str(iscc), f"/DAppVersion={version}", f"/DAppDir={app_dir}", f"/O{DIST}", *edition_args, *iscc_sign_args(signer),
          str(ROOT / "installer" / "OpenAuteur-desktop.iss")])
-    out = DIST / f"OpenAuteur-Setup-{version}.exe"
+    out = DIST / (f"OpenAuteur-{edition.upper()}-Setup-{version}.exe" if edition else f"OpenAuteur-Setup-{version}.exe")
     check_installer_signature(out, signer)
     return out
 
@@ -277,6 +281,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
     parser.add_argument("--target", choices=["desktop", "inno"], default="desktop")
     parser.add_argument("--version", default=app_version(), help="default: APP_VERSION in backend/version.py")
+    parser.add_argument("--edition", choices=["amd"], default="",
+                        help="build a variant installer: amd = AMD beta (DirectML, image-only starter pack), desktop target only")
     parser.add_argument("--skip-frontend", action="store_true", help="reuse the existing frontend/dist")
     parser.add_argument("--sign", choices=["auto", "require", "off"], default="auto",
                         help="code signing (see installer/signing.py): auto signs when configured")
@@ -286,7 +292,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         build_frontend()
     if args.target == "desktop":
         stage(freeze_bootstrap("OpenAuteur-engine", args.version, signer), engine_subdir=True)
-        out = build_desktop(args.version, signer)
+        out = build_desktop(args.version, signer, args.edition)
     else:
         stage(freeze_bootstrap("OpenAuteur", args.version, signer), engine_subdir=False)
         out = compile_installer(args.version, signer)

@@ -21,7 +21,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from core import model_catalog
+from core import edition, model_catalog
 from models.settings import AppSettings
 
 from . import models_api
@@ -31,6 +31,11 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/setup/starter-pack", tags=["setup"])
 
 VIDEO_MODEL = "wan21_1_3b"
+IMAGE_MODEL = "sdxl_lightning_4step"  # the AMD edition's pack: video models are not practical on old AMD cards
+
+
+def pack_model() -> str:
+    return IMAGE_MODEL if edition.is_amd() else VIDEO_MODEL
 FIXED_MODELS = ("kokoro", "whisper_small")
 MAX_CHAT_GB = 10.0  # "small": never default a starter chat model above this download size
 
@@ -95,14 +100,14 @@ async def build_plan(settings: AppSettings, compute: dict[str, Any], client: Opt
             "installed": installed, "missing_gb": 0.0 if installed else float(chat.get("size_gb") or 0),
             "note": "Pulled through Ollama." + ("" if ollama is not None else " Ollama is not running."),
         })
-    video = by_id.get(VIDEO_MODEL)
+    video = by_id.get(pack_model())
     optional: list[dict[str, Any]] = []
     if video:
         files = [_file_view(f, models_dir) for f in comfy_files(video, False)]
         missing = sum(float(f["size_gb"] or 0) for f in files if not f["present"])
         items.append({
-            "id": video["id"], "kind": "comfyui", "task": "video", "name": video["name"], "model_id": video["id"],
-            "size_gb": round(sum(float(f["size_gb"] or 0) for f in files), 2), "license": _license(video, {"license": {
+            "id": video["id"], "kind": "comfyui", "task": video.get("task", "video"), "name": video["name"], "model_id": video["id"],
+            "size_gb": round(sum(float(f["size_gb"] or 0) for f in files), 2), "license": _license(video, None if edition.is_amd() else {"license": {
                 "name": "Apache-2.0", "commercial": "yes", "url": "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B"}}),
             "files": files, "installed": all(f["present"] for f in files) if models_dir else None,
             "missing_gb": round(missing, 2),
@@ -132,7 +137,10 @@ async def build_plan(settings: AppSettings, compute: dict[str, Any], client: Opt
         "quality_preset_needed": bool(optional) and not lora_present,
         "total_missing_gb": round(sum(i["missing_gb"] for i in items), 2),
         "first_use_gb": round(sum(float(i["size_gb"] or 0) for i in items if i["kind"] == "first_use"), 2),
-        "notes": [
+        "notes": ([
+            "AMD edition (beta): image generation only. Video models are not practical on old AMD GPUs, so none is offered.",
+            "ComfyUI runs through DirectML here: expect minutes per image, not seconds.",
+        ] if edition.is_amd() else []) + [
             "Everything above is commercially licensed (Apache-2.0 / MIT) and only downloads after you confirm.",
             "Without the CausVid LoRA the video model needs the Quality preset (about 30 steps, slower).",
         ],
@@ -161,16 +169,16 @@ async def download_starter_pack(body: StarterDownloadRequest) -> dict[str, Any]:
     models_dir = models_api.comfyui_models_dir(settings)
     if models_dir is None:
         raise HTTPException(400, "Set the ComfyUI folder in Settings → Models first (the folder that contains models/).")
-    video = model_catalog.get_model(VIDEO_MODEL, model_catalog.catalog_for(settings))
+    video = model_catalog.get_model(pack_model(), model_catalog.catalog_for(settings))
     if video is None:
-        raise HTTPException(404, f"{VIDEO_MODEL} is not in the model catalog.")
+        raise HTTPException(404, f"{pack_model()} is not in the model catalog.")
     chosen = {**video, "files": comfy_files(video, body.include_causvid)}
     try:
         started = models_api.downloads.start(chosen, models_dir, models_api.client_factory)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     preset: Optional[str] = None
-    if body.set_quality_preset and not body.include_causvid and settings.video_preset == "fast":
+    if body.set_quality_preset and not body.include_causvid and settings.video_preset == "fast" and not edition.is_amd():
         lora_there = any((models_dir / f["folder"] / f["file"]).is_file() for f in video["files"] if f.get("preset"))
         if not lora_there:
             settings.video_preset = "quality"

@@ -278,6 +278,19 @@ def test_start_command_hides_comfyui_and_binds_loopback(tmp_path, monkeypatch):
     assert "--disable-auto-launch" in argv and argv[argv.index("--listen") + 1] == "127.0.0.1"
 
 
+def test_directml_install_starts_comfyui_in_directml_mode(tmp_path, monkeypatch):
+    folder = fake_comfy_folder(tmp_path)
+    ci.write_meta(folder, "v0.47.5", "directml")
+    captured = {}
+    monkeypatch.setattr(ci, "reachable", lambda url, timeout=2.0: False)
+    monkeypatch.setattr(ci, "gpu0_vram_gb", lambda: None)
+    monkeypatch.setattr(ci, "_started", None)
+    monkeypatch.setattr(ci, "_popen", lambda argv, **kw: captured.setdefault("argv", argv) and FakeProc(argv))
+    assert "Started ComfyUI" in ci.start_comfyui(folder, AppSettings(comfyui_url="http://127.0.0.1:8188"))
+    assert "--directml" in captured["argv"] and "--lowvram" in captured["argv"]
+    assert ci._torch_pip_args("directml")[0] == "torch-directml" and ci._torch_pip_args("cpu")[:3] == ["torch", "torchvision", "torchaudio"]
+
+
 def populated_install(tmp_path: Path, version: str = "0.46.0") -> Path:
     folder = fake_comfy_folder(tmp_path)
     (folder / "comfyui_version.py").write_text(f'__version__ = "{version}"\n')

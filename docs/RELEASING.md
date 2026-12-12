@@ -45,3 +45,12 @@ Also bump when relevant: `COMFYUI_PINNED_VERSION` in `backend/version.py` (only 
 ## Style for talking to the owner
 
 Brief and plain. Give numbered, click-by-click steps with the exact link, say what they should see when it worked, and ask for the red error text if something fails.
+
+
+## AMD beta (pre-release, optional)
+
+Separate installer for AMD / older GPUs (see [AMD.md](AMD.md)). It never touches the main release: its tag starts with `amd-v`, it is marked as a **pre-release** (so `releases/latest`, the README Download button and the in-app update check ignore it) and its file is `OpenAuteur-AMD-Setup-X.Y.Z.exe`.
+
+1. The version must already be merged (same `APP_VERSION` as the main build).
+2. **Owner:** Releases -> Draft a new release -> **new tag `amd-vX.Y.Z-beta.N`** (lowercase, e.g. `amd-v0.3.1-beta.1`) on `master` -> title e.g. `OpenAuteur AMD beta` -> **tick "Set as a pre-release"** -> Publish. (Or Actions -> *Release AMD beta* -> Run workflow with an existing tag.)
+3. `.github/workflows/release-amd.yml` builds it (`installer/build.py --edition amd`) and attaches the exe plus its `.sha256`.
