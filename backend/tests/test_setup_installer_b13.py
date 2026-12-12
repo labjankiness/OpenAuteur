@@ -255,3 +255,22 @@ def test_failed_pip_reports_the_step_and_a_running_install_blocks_another(monkey
         assert any("no matching distribution" in line["text"] for line in out["lines"])
         status = c.get("/api/setup/packages").json()
         assert status["torch_version"] == "2.7.0+cu128" and status["torch_index"] in setup_check.TORCH_INDEXES
+
+
+def test_amd_edition_uses_directml_on_windows(monkeypatch):
+    amd = {"devices": [{"id": "dml:0", "vendor": "amd"}]}
+    assert setup_check.torch_index_for(amd, "Windows") == "cpu"  # main build: unchanged
+    monkeypatch.setenv("OPENAUTEUR_EDITION", "amd")
+    assert setup_check.torch_index_for(amd, "Windows") == "directml"
+    assert setup_check.torch_index_for(amd, "Linux") == "cpu"
+    assert setup_check.torch_index_for(gpu(8.0), "Windows") == "cu128"  # NVIDIA still wins
+    assert setup_check.torch_install_args("directml")[0] == "torch-directml"
+    assert "directml" in setup_check.TORCH_INDEXES
+
+
+def test_amd_edition_starter_pack_is_image_only(monkeypatch):
+    from api import starter_pack
+
+    assert starter_pack.pack_model() == "wan21_1_3b"
+    monkeypatch.setenv("OPENAUTEUR_EDITION", "amd")
+    assert starter_pack.pack_model() == "sdxl_lightning_4step"

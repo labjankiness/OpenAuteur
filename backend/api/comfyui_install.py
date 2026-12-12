@@ -67,6 +67,12 @@ PRESERVED = frozenset({"models", "custom_nodes", "user", "output", "input", "tem
                        "extra_model_paths.yaml", "comfyui.log", META_FILE})
 TORCH_PACKAGES = ("torch", "torchvision", "torchaudio")
 
+
+def _torch_pip_args(index: str) -> list[str]:
+    """pip arguments that install PyTorch + torchvision + torchaudio from ``index`` (torch-directml has its own set)."""
+    args = setup_check.torch_install_args(index)
+    return args if index == "directml" else [*TORCH_PACKAGES] + args[2:]
+
 _popen = subprocess.Popen  # tests replace this with a fake
 
 
@@ -450,7 +456,7 @@ class ComfyInstallJob:
         if py is None:
             raise RuntimeError("The virtual environment was not created.")
         self._begin(3, f"PyTorch ({index})")
-        self._pip(py, [*TORCH_PACKAGES] + setup_check.torch_install_args(index)[2:])
+        self._pip(py, _torch_pip_args(index))
         self._begin(4, "ComfyUI requirements")
         self._pip(py, ["-r", str(folder / "requirements.txt")])
         self._begin(5, "Saving the folder in Settings")
@@ -508,7 +514,7 @@ class ComfyInstallJob:
         else:
             index = index or read_meta(folder).get("torch_index") or _detected_index()
             self.log(f"PyTorch is missing or broken; reinstalling the {index} build.")
-            self._pip(py, ["--force-reinstall", *TORCH_PACKAGES] + setup_check.torch_install_args(index)[2:])
+            self._pip(py, ["--force-reinstall", *_torch_pip_args(index)])
         self._begin(4, "ComfyUI requirements")
         self._requirements(py, folder)
         self._begin(5, "Recording the repair")
@@ -691,6 +697,8 @@ def start_comfyui(folder: Path, settings: AppSettings) -> Optional[str]:
     if _started is not None and _started.poll() is None:
         return "ComfyUI is starting."
     command = comfyui_command(py, urlparse(settings.comfyui_url).port or PORT) + tier_flags(gpu0_vram_gb())
+    if read_meta(folder).get("torch_index") == "directml" and "--directml" not in command:
+        command += ["--directml"] + ([] if os.environ.get("OPENAUTEUR_COMFYUI_FLAGS") is not None else ["--lowvram"])
     kwargs: dict[str, Any] = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)

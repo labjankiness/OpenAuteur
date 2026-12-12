@@ -28,6 +28,15 @@ function userDataEnv(userData) {
   };
 }
 
+/** "amd" when the AMD-beta installer wrote edition.txt next to the exe, otherwise "" (the main build). */
+function readEdition(installDir) {
+  try {
+    return fs.readFileSync(path.join(installDir, 'edition.txt'), 'utf8').trim().toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * The command that starts the engine.
  * @returns {{command: string, args: string[], cwd: string, env: Record<string, string>}}
@@ -49,6 +58,7 @@ function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, plat
         OPENAUTEUR_APP_ROOT: appRoot,
         // ComfyUI installs side by side with the exe (<install folder>/ComfyUI); resources/ sits next to the exe.
         OPENAUTEUR_COMFYUI_DEFAULT_DIR: path.join(path.dirname(resourcesPath), 'ComfyUI'),
+        OPENAUTEUR_EDITION: readEdition(path.dirname(resourcesPath)),
       },
     };
   }
@@ -114,4 +124,4 @@ function repoRootFrom(desktopDir) {
   return fs.existsSync(path.join(root, 'launch.py')) ? root : desktopDir;
 }
 
-module.exports = { HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
+module.exports = { readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
