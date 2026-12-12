@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, issuePayload } from './worker.js';
+import { readFileSync } from 'node:fs';
+// worker.js has only a default export (so it can be pasted into the Cloudflare dashboard); load its helpers here.
+const src = readFileSync(new URL('./worker.js', import.meta.url), 'utf8').replace('export default', 'const worker =');
+const { validate, issuePayload } = new Function(src + '\nreturn { validate, issuePayload };')();
 
 const ok = { kind: 'Bug report', message: 'The export button does nothing on my laptop.', email: 'a@b.co', t: 1000, website: '' };
 test('accepts a normal message', () => assert.equal(validate(ok, 9000).ok, true));

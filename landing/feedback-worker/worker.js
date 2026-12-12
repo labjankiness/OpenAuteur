@@ -9,7 +9,7 @@ const LABELS = { 'Bug report': 'bug', 'Feature idea': 'enhancement', 'Something 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_PER_HOUR = 3;
 
-export function validate(body, now = Date.now()) {
+function validate(body, now = Date.now()) {
   const kind = String(body.kind || '');
   const message = String(body.message || '').trim();
   const email = String(body.email || '').trim();
@@ -23,7 +23,7 @@ export function validate(body, now = Date.now()) {
   return { ok: true, kind, message };
 }
 
-export function issuePayload(kind, message) {
+function issuePayload(kind, message) {
   // The email is used only to deter spam. It is never put in the public issue.
   return {
     title: `[${kind}] ${message.replace(/\s+/g, ' ').slice(0, 70)}`,
