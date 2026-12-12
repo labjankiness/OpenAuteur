@@ -179,7 +179,9 @@
     <p class="sub">From an idea to clips on the timeline, with a plan you approve before anything renders.</p>
     <figure class="demo" style="margin:0">
       <video controls preload="metadata" playsinline poster="assets/demo-poster.jpg" aria-label="Screen recording of OpenAuteur: describe an idea, review the plan, approve it, and get clips on the timeline">
+        <source src="assets/demo.webm" type="video/webm">
         <source src="assets/demo.mp4" type="video/mp4">
+        Your browser can't play this video. <a href="assets/demo.mp4">Download it</a>.
       </video>
       <figcaption>Recorded in mock mode, so the clips are placeholders. Real runs generate the video with your local AI models.</figcaption>
     </figure>
@@ -287,7 +289,7 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
   <div class="wrap">
     <h2>Questions</h2>
     <details><summary>Windows says "Windows protected your PC". Is it safe?</summary><p>The installer is not code-signed yet (certificates cost money), so Windows shows this for any new unsigned app. Click <b>More info</b>, then <b>Run anyway</b>. The source is open, the installer is built from it by GitHub Actions, and every release lists a SHA-256 checksum you can compare.</p></details>
-    <details><summary>Does it work on AMD or Intel graphics cards?</summary><p>Partly. The editor, voice, captions, chat and export work. AI video and image generation are built around NVIDIA CUDA. An experimental AMD build (DirectML, image generation only) is in the repository but not released yet, because it has not been tested on real hardware.</p></details>
+    <details><summary>Does it work on AMD or Intel graphics cards?</summary><p><b>AMD: partly.</b> The editor, voice, captions, chat and export all work. AI video and image generation are built around NVIDIA CUDA, so on an AMD card they would be very slow or unavailable. An experimental AMD build (DirectML, image generation only, no video) is written but has not been released, because it has not been tested on real hardware yet.</p><p style="margin-top:8px"><b>Intel: not yet.</b> There is no Intel graphics build so far. The editor itself runs, but local AI generation is not supported on Intel GPUs yet.</p></details>
     <details><summary>Where are my projects and files stored?</summary><p>Projects, settings and the Python environment live in <code>%APPDATA%\OpenAuteur</code>, so updating or uninstalling keeps them. ComfyUI and its models install in an <code>OpenAuteur\ComfyUI</code> folder next to the app, and you can change that in the Setup check.</p></details>
     <details><summary>Does anything leave my computer?</summary><p>No, unless you choose it. Models run locally. Cloud chat providers are optional, and their keys are kept in your operating system's keychain, never in a settings file. Model downloads and the update check are the only network use, and downloads happen only after you click.</p></details>
     <details><summary>Can I use the videos commercially?</summary><p>OpenAuteur itself is Apache 2.0. Each AI model has its own licence, and a few are non-commercial. The plan card warns you when a plan for a monetised platform uses one, and the model catalog lists every licence. The starter pack only uses commercially licensed models.</p></details>
@@ -298,7 +300,7 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
 <section id="feedback">
   <div class="wrap">
     <h2>Tell us what you think</h2>
-    <p class="sub">Found a bug, want a feature, or think something should go? Write it here. No account needed.</p>
+    <p class="sub">Found a bug, want a feature, or think something should go? Write it here. No account needed, and you stay on this page.</p>
     <form class="fb" id="fb" novalidate>
       <label>What is this about?
         <select name="kind">
@@ -311,8 +313,8 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
       <label>Your message
         <textarea name="message" required maxlength="4000" placeholder="What happened, or what would you like? For a bug, please add your GPU and what you clicked."></textarea>
       </label>
-      <label>Your email or name (optional, only if you want a reply)
-        <input type="text" name="contact" maxlength="200" autocomplete="off">
+      <label>Your email (required, so we can keep spam out. It is never published.)
+        <input type="email" name="email" required maxlength="200" autocomplete="email" placeholder="you@example.com">
       </label>
       <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button class="btn primary" type="submit">Send feedback</button>
@@ -327,6 +329,7 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
     <span>OpenAuteur · AI-native video editor and 3D studio</span>
     <span>
       <a href="https://github.com/labjankiness/OpenAuteur">GitHub</a> ·
+      <a href="https://github.com/labjankiness/OpenAuteur/issues">Issues</a> ·
       <a href="https://github.com/labjankiness/OpenAuteur/blob/master/README.md">README</a> ·
       <a href="https://github.com/labjankiness/OpenAuteur/blob/master/shared/MODEL_CATALOG.md">Model catalog</a> ·
       <a href="https://github.com/labjankiness/OpenAuteur/releases">Changelog</a> ·
@@ -344,28 +347,26 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
       try { localStorage.setItem('oa-theme', next); } catch (e) {}
     });
 
-    // Set FEEDBACK_ENDPOINT to a form-collector URL (for example a Formspree form). Until then the
-    // message opens as a pre-filled GitHub issue instead.
+    // Set FEEDBACK_ENDPOINT to the feedback relay's URL (landing/feedback-worker/README.md). It files the message
+    // as a GitHub issue behind the scenes, so the visitor never leaves this page.
     var FEEDBACK_ENDPOINT = '';
-    var ISSUES = 'https://github.com/labjankiness/OpenAuteur/issues/new';
+    var opened = Date.now();
     var form = document.getElementById('fb'), out = document.getElementById('fb-msg');
+    function say(text, bad) { out.style.color = bad ? 'var(--warn)' : ''; out.textContent = text; }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var d = new FormData(form);
-      if (d.get('website')) return; // honeypot
-      var msg = String(d.get('message') || '').trim();
-      if (!msg) { out.style.color = 'var(--warn)'; out.textContent = 'Please write a message first.'; return; }
-      var kind = String(d.get('kind')), contact = String(d.get('contact') || '').trim();
-      if (FEEDBACK_ENDPOINT) {
-        fetch(FEEDBACK_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ kind: kind, message: msg, contact: contact, page: location.href }) })
-          .then(function (r) { if (!r.ok) throw new Error(); out.style.color = ''; out.textContent = 'Thank you! Your feedback was sent.'; form.reset(); })
-          .catch(function () { out.style.color = 'var(--warn)'; out.textContent = 'Could not send. Please try again later.'; });
-      } else {
-        var body = msg + (contact ? '\n\nContact: ' + contact : '') + '\n\n(sent from the website)';
-        window.open(ISSUES + '?title=' + encodeURIComponent('[' + kind + '] ' + msg.slice(0, 60)) + '&body=' + encodeURIComponent(body), '_blank', 'noopener');
-        out.style.color = ''; out.textContent = 'Opened on GitHub: press "Submit new issue" there to send it.';
-      }
+      var msg = String(d.get('message') || '').trim(), email = String(d.get('email') || '').trim();
+      if (msg.length < 20) return say('Please write a little more (at least 20 characters).', true);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return say('Please enter a valid email address.', true);
+      if (!FEEDBACK_ENDPOINT) return say('Feedback is not connected yet. For now, please use GitHub issues (link in the footer).', true);
+      var btn = form.querySelector('button'); btn.disabled = true; say('Sending...');
+      fetch(FEEDBACK_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: String(d.get('kind')), message: msg, email: email, website: String(d.get('website') || ''), t: opened }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'failed'); }); })
+        .then(function () { say('Thank you! Your feedback was sent.'); form.reset(); opened = Date.now(); })
+        .catch(function (err) { say(err.message && err.message !== 'failed' ? err.message : 'Could not send. Please try again later.', true); })
+        .then(function () { btn.disabled = false; });
     });
   })();
 </script>
