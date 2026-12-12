@@ -531,6 +531,14 @@ def audio_prewarm_groups(timeline: Timeline, settings: AppSettings,
 
 
 MOCK_SIZES = {"16:9": (640, 360), "9:16": (360, 640), "1:1": (480, 480)}
+# Calm colour pairs for the placeholder clips (one per clip, picked from its id), so a mock render looks like
+# a rough storyboard instead of a test pattern.
+MOCK_PALETTES = (("0x1f3a8a", "0x0e7490"), ("0x5b21b6", "0x9d174d"), ("0x065f46", "0x1e40af"), ("0x92400e", "0x7c2d12"),
+                 ("0x1e3a5f", "0x3b0764"))
+
+
+def mock_palette(clip_id: str) -> tuple[str, str]:
+    return MOCK_PALETTES[sum(ord(c) for c in clip_id) % len(MOCK_PALETTES)]
 
 
 class MockWorkers:
@@ -582,11 +590,16 @@ class MockWorkers:
         if clip.type == "ai_image":
             return await self._ffmpeg(["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}", "-frames:v", "1"],
                                       ctx.out_dir / f"{clip.id}_mock.png")
+        out = ctx.out_dir / f"{clip.id}_mock.mp4"
+        c0, c1 = mock_palette(clip.id)
+        encode = ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast"]
+        # A slowly moving gradient. The `gradients` filter needs FFmpeg 5.1+; older builds get the test pattern.
+        made = await self._ffmpeg(
+            ["-f", "lavfi", "-i", f"gradients=s={w}x{h}:r={self.fps}:d={clip.duration_sec:.3f}:c0={c0}:c1={c1}:speed=0.03", *encode], out)
+        if made is not None:
+            return made
         return await self._ffmpeg(
-            ["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}:r={self.fps}:d={clip.duration_sec:.3f}",
-             "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast"],
-            ctx.out_dir / f"{clip.id}_mock.mp4",
-        )
+            ["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}:r={self.fps}:d={clip.duration_sec:.3f}", *encode], out)
 
     async def thumbnail(self, ctx: TaskContext) -> Optional[Path]:
         await asyncio.sleep(self.delay)
