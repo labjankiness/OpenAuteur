@@ -349,7 +349,7 @@ cd .. &amp;&amp; python launch.py --comfyui &lt;ComfyUI folder&gt;</pre>
 
     // Set FEEDBACK_ENDPOINT to the feedback relay's URL (landing/feedback-worker/README.md). It files the message
     // as a GitHub issue behind the scenes, so the visitor never leaves this page.
-    var FEEDBACK_ENDPOINT = '';
+    var FEEDBACK_ENDPOINT = 'https://openauteur-feedback.25047830.workers.dev/';
     var opened = Date.now();
     var form = document.getElementById('fb'), out = document.getElementById('fb-msg');
     function say(text, bad) { out.style.color = bad ? 'var(--warn)' : ''; out.textContent = text; }
