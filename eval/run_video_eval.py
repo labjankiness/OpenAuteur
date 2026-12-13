@@ -19,6 +19,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
 
+async def missing_files(model: dict, comfyui: str) -> list[dict]:
+    """Catalog files ComfyUI does not list (skips a folder ComfyUI cannot list)."""
+    from workers.visual_worker import ComfyUIClient
+
+    missing = []
+    async with ComfyUIClient(comfyui) as comfy:
+        for f in model.get("files") or []:
+            listed = await comfy.list_models(f["folder"])
+            if listed is not None and f["file"] not in [x.replace("\\", "/") for x in listed]:
+                missing.append(f)
+    return missing
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", default="baseline")
@@ -48,6 +61,13 @@ async def main() -> int:
     if model is None:
         print(f"Unknown catalog model id: {args.model}", file=sys.stderr)
         return 2
+    missing = await missing_files(model, args.comfyui)
+    if missing:
+        print(f"Model {args.model} is not fully installed in ComfyUI. Missing (ComfyUI models/<folder>/<file>, size):", file=sys.stderr)
+        for f in missing:
+            print(f'  {f["folder"]}/{f["file"]}  {f.get("size_gb", "?")} GB  {f.get("url", "")}', file=sys.stderr)
+        print("Install them from OpenAuteur (Models page) or download them into those folders, then rerun.", file=sys.stderr)
+        return 3
     options = VideoOptions(preset=args.preset, resolution=args.resolution, model=model)
     out_dir = ROOT / "output" / "eval" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
