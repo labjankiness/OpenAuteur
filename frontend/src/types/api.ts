@@ -109,7 +109,18 @@ export interface UpdateInfo {
   release_url: string;
   /** Click-only download link of the Windows installer, when the release has one. */
   installer_asset_url: string | null;
+  /** The installer asset (name, link, checksum link) the in-app update downloads. */
+  installer?: { name: string; url: string; sha256_url: string } | null;
   notes: string | null;
+  error: string | null;
+}
+
+export interface UpdateDownloadState {
+  state: 'idle' | 'running' | 'ready' | 'failed';
+  version: string | null;
+  name: string | null;
+  bytes_done: number;
+  bytes_total: number;
   error: string | null;
 }
 

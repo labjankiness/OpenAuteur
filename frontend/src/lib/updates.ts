@@ -4,8 +4,33 @@ import type { UpdateInfo } from '../types/api';
 export const DISMISSED_UPDATE_KEY = 'openauteur.dismissedUpdate';
 
 /** Show the small notice only for an update that is available, enabled and not dismissed (a newer one shows again). */
-export function shouldShowUpdateNotice(info: UpdateInfo | null, dismissedVersion: string | null): boolean {
-  return !!info && info.enabled && info.update_available && !!info.latest && info.latest !== dismissedVersion;
+export function shouldShowUpdateNotice(info: UpdateInfo | null, dismissedVersion: string | null, snoozed = false): boolean {
+  return !!info && info.enabled && info.update_available && !!info.latest && info.latest !== dismissedVersion && !snoozed;
+}
+
+/** "Later": hide the notice for a day (it comes back after that, or for a newer version). */
+export const SNOOZE_KEY = 'openauteur.updateSnooze';
+export const SNOOZE_MS = 24 * 3600 * 1000;
+
+export function isSnoozed(version: string | null, now = Date.now()): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SNOOZE_KEY) ?? 'null') as { version?: string; until?: number } | null;
+    return !!raw && raw.version === version && typeof raw.until === 'number' && raw.until > now;
+  } catch {
+    return false;
+  }
+}
+
+export function snoozeUpdate(version: string, now = Date.now()): void {
+  try {
+    localStorage.setItem(SNOOZE_KEY, JSON.stringify({ version, until: now + SNOOZE_MS }));
+  } catch {
+    /* private mode: the notice just comes back next start */
+  }
+}
+
+export function formatMb(bytes: number): string {
+  return `${(bytes / 1048576).toFixed(0)} MB`;
 }
 
 export function readDismissedUpdate(): string | null {
