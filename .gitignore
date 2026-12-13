@@ -42,3 +42,4 @@ nsecure-result.json
 # Website demo video (the rest of *.mp4 stays ignored)
 !landing/assets/*.mp4
 !landing/assets/*.webm
+output/
