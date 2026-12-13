@@ -1,11 +1,11 @@
 {
- "version": 1,
+ "version": 2,
  "duration_sec": 4,
  "seeds": [
   0,
   1
  ],
- "note": "No prompt asks for readable text; judge text artifacts per shot.",
+ "note": "doc_* prompts are deliberately people-centred. trap_* prompts DO centre on documents/headings: the failure the LoRA targets (StudyTok 2026-12-09: unquoted section names such as 'Key Definitions section' reach the video model and get drawn as garbled headings). trap_01 paraphrases that real shot; trap_02-06 are constructed in the same style. Replace/add the real failing visual_prompts from the StudyTok project when available.",
  "prompts": [
   {
    "id": "doc_01",
@@ -155,6 +155,36 @@
   {
    "id": "abs_05",
    "prompt": "A glowing lightbulb surrounded by floating geometric shapes, soft studio light",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "trap_01",
+   "prompt": "A student's hand underlining a study guide page with a Key Definitions section, close-up on the page",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "trap_02",
+   "prompt": "A classroom projector showing a slide with large section headings, wide shot from the back of the room",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "trap_03",
+   "prompt": "A whiteboard with a Summary box and a bullet list, teacher writing with a marker",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "trap_04",
+   "prompt": "Close-up of a textbook chapter opening page with headings and bold terms, page turning",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "trap_05",
+   "prompt": "A laptop screen showing a document with a header and subheadings, over-the-shoulder shot",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "trap_06",
+   "prompt": "A flashcard with a term and its definition held up to the camera",
    "aspect_ratio": "9:16"
   }
  ]
