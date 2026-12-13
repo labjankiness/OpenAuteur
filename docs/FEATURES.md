@@ -26,4 +26,4 @@ The short version is in the [README](../README.md).
 * **Hardware-aware scheduler:**
   * Single GPU / Apple Silicon: stages run one at a time with memory cleared between them. By default the visuals go first, then the thumbnail, audio and captions; `single_lane_audio` in the settings switches audio to first.
   * Multi-GPU: audio, captions and the LLM run on a second device while the main GPU renders.
-  * Mock mode renders placeholders, so the app can be tried without models.
+  * A developer-only mock mode (`OPENAUTEUR_MOCK=1`) renders placeholders for tests and demos. It is off for users and has no setting.

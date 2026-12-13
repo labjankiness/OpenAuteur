@@ -52,7 +52,7 @@ cd ../frontend && npm ci
 cd .. && python launch.py --comfyui <ComfyUI folder>   # backend :8000, editor :5173
 ```
 
-On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. Turn **Mock mode** off in the app once the Setup check is green. More: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. The Setup check shows what is missing. More: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 <p align="center">
   <img src="docs/images/setup.png" alt="Setup check: one-click ComfyUI, audio packages and starter pack" width="49%">

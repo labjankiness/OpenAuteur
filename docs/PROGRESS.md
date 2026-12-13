@@ -68,6 +68,7 @@
 - [ ] A11: llama-server start was tested with a mocked Popen and with a stand-in executable that exits (crash path); a real llama-server run with a downloaded GGUF is still to do. Downloaded GGUFs can't be deleted from the UI yet
 
 ### Latest Update Log (Claude)
+- 2026-12-12 — Mock mode hidden from users: `mock_mode` default false; backend honours it only when `OPENAUTEUR_MOCK=1` (tests set it in conftest; an old settings.json value is ignored); Settings checkbox, Setup-check toggle and the always-on "mock off" row removed; badge/warnings only show when a developer enables it. Docs updated. Backend 327 / frontend 128 pass.
 - 2026-12-12 — Mock-mode placeholder clips are now calm moving gradients (one palette per clip; falls back to the test pattern on FFmpeg < 5.1) instead of colour bars; website demo video re-recorded with them.
 - 2026-12-12 — Added `docs/OWNER_TODO.md`: collapsible step-by-step owner checklist (merge PRs, enable private security reports, delete stray tags, GPU test, renders for the site, releases, AMD beta, relay token, optional signing/NOTICE name).
 - 2026-12-12 — Added `SECURITY.md` (private reporting via the Security tab). Owner step: Settings -> Code security -> enable "Private vulnerability reporting".

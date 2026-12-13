@@ -55,13 +55,6 @@ export function SetupGuide() {
   const items = status ? setupItems(status, hardware?.platform.system) : [];
   const ready = status ? readyForRealRenders(items) : false;
 
-  const setMock = async (mock_mode: boolean) => {
-    const settings = hardware?.settings ?? (await api.getSettings());
-    await api.saveSettings({ ...settings, mock_mode });
-    await loadHardware(true);
-    await check();
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={close}>
       <div
@@ -100,17 +93,6 @@ export function SetupGuide() {
                 )}
                 {item.id === 'comfyui' && <ComfyUiInstall onDone={() => void check()} />}
                 {item.id === 'audio' && item.state === 'missing' && <PackagesInstall onDone={() => void check()} />}
-                {item.id === 'mock' && status && (
-                  <Button
-                    className="mt-1"
-                    variant={status.mock_mode ? 'primary' : 'subtle'}
-                    disabled={status.mock_mode && !ready}
-                    title={status.mock_mode && !ready ? 'Fix the red items first' : undefined}
-                    onClick={() => void setMock(!status.mock_mode)}
-                  >
-                    {status.mock_mode ? 'Turn mock mode off' : 'Turn mock mode back on'}
-                  </Button>
-                )}
               </div>
             </li>
           ))}

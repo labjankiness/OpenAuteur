@@ -11,7 +11,7 @@
    * **Any OS:** `python launch.py --comfyui <path to ComfyUI>`.
 
    The launcher starts Ollama and ComfyUI when needed (with memory flags for your GPU, and SageAttention when installed), then the backend on `:8000` and the editor on `:5173`, and opens the browser.
-4. In the app, run **Setup check**. Turn **Mock mode** off once Ollama, ComfyUI and FFmpeg show green.
+4. In the app, run **Setup check**. Ollama, ComfyUI and FFmpeg should show green. For tests or demos without models, start the backend with `OPENAUTEUR_MOCK=1` (placeholder clips).
 
 Manual start, without the launcher:
 * Backend: `cd backend`, then `uvicorn main:app --reload --port 8000`.

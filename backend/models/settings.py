@@ -18,7 +18,7 @@ class AppSettings(BaseModel):
     gpu_mode: GpuMode = "auto"
     primary_visual_device: str = "cuda:0"
     secondary_audio_llm_device: str = "cuda:1"
-    mock_mode: bool = True
+    mock_mode: bool = False
     ffmpeg_path: Optional[str] = None
     blender_path: Optional[str] = None
     ollama_url: str = "http://127.0.0.1:11434"
