@@ -86,15 +86,29 @@ def _trusted_url(url: Any) -> Optional[str]:
     return None
 
 
+_VERSIONED_SETUP = re.compile(r"^OpenAuteur-Setup-\d+\.\d+\.\d+\.exe$")
+
+
+def pick_installer(assets: Any) -> Optional[dict[str, str]]:
+    """The Windows installer among a release's assets: its name, download link and (when published) the link of
+    its ``.sha256`` file. The versioned ``OpenAuteur-Setup-<v>.exe`` wins: its checksum file names that exact file."""
+    if not isinstance(assets, list):
+        return None
+    named = {str(a.get("name", "")): a for a in assets if isinstance(a, dict)}
+    exes = [n for n in named if n.lower().endswith(".exe")]
+    exes.sort(key=lambda n: 0 if _VERSIONED_SETUP.match(n) else 1 if "setup" in n.lower() else 2)
+    for name in exes:
+        url = _trusted_url(named[name].get("browser_download_url"))
+        if url:
+            sha = named.get(name + ".sha256")
+            return {"name": name, "url": url, "sha256_url": (_trusted_url(sha.get("browser_download_url")) if sha else None) or ""}
+    return None
+
+
 def pick_installer_asset(assets: Any) -> Optional[str]:
     """Download link of the Windows installer among a release's assets (``OpenAuteur-Setup-<v>.exe``)."""
-    exes = [a for a in assets if isinstance(a, dict) and str(a.get("name", "")).lower().endswith(".exe")] if isinstance(assets, list) else []
-    exes.sort(key=lambda a: 0 if "setup" in str(a.get("name", "")).lower() else 1)
-    for asset in exes:
-        url = _trusted_url(asset.get("browser_download_url"))
-        if url:
-            return url
-    return None
+    found = pick_installer(assets)
+    return found["url"] if found else None
 
 
 def _result(latest: Optional[str], release: Optional[dict[str, Any]], error: Optional[str]) -> dict[str, Any]:
@@ -104,6 +118,7 @@ def _result(latest: Optional[str], release: Optional[dict[str, Any]], error: Opt
         "latest": latest,
         "release_url": _trusted_url(release.get("html_url")) or RELEASES_PAGE,
         "installer_asset_url": pick_installer_asset(release.get("assets")),
+        "installer": pick_installer(release.get("assets")),
         "notes": notes[:MAX_NOTES_CHARS] if isinstance(notes, str) and notes.strip() else None,
         "error": error,
     }

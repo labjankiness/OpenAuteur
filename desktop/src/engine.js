@@ -25,6 +25,7 @@ function userDataEnv(userData) {
     OPENAUTEUR_SETTINGS: path.join(userData, 'settings.json'),
     OPENAUTEUR_MEDIA_ROOT: path.join(userData, 'projects'),
     OPENAUTEUR_GGUF_DIR: path.join(userData, 'gguf_models'),
+    OPENAUTEUR_UPDATES_DIR: path.join(userData, 'updates'),
   };
 }
 

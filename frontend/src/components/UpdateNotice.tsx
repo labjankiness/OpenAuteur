@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { dismissUpdate, readDismissedUpdate, shouldShowUpdateNotice } from '../lib/updates';
+import { dismissUpdate, isSnoozed, readDismissedUpdate, shouldShowUpdateNotice, snoozeUpdate } from '../lib/updates';
 import type { UpdateInfo } from '../types/api';
 import { Button } from './ui';
+import { UpdateInstall } from './UpdateInstall';
 
 /** Release-page and installer links: plain click-only anchors, nothing is downloaded or installed by the app itself. */
 export function UpdateLinks({ info }: { info: UpdateInfo }) {
@@ -24,6 +25,7 @@ export function UpdateLinks({ info }: { info: UpdateInfo }) {
 export function UpdateNotice() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(readDismissedUpdate);
+  const [later, setLater] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -36,7 +38,7 @@ export function UpdateNotice() {
     };
   }, []);
 
-  if (!shouldShowUpdateNotice(info, dismissed) || !info?.latest) return null;
+  if (!shouldShowUpdateNotice(info, dismissed, later || isSnoozed(info?.latest ?? null)) || !info?.latest) return null;
   const latest = info.latest;
   return (
     <div
@@ -59,7 +61,13 @@ export function UpdateNotice() {
         </Button>
       </div>
       <div className="mb-1 text-zinc-400">You have {info.current}. Nothing is downloaded until you click.</div>
-      <UpdateLinks info={info} />
+      <UpdateInstall
+        info={info}
+        onLater={() => {
+          snoozeUpdate(latest);
+          setLater(true);
+        }}
+      />
     </div>
   );
 }

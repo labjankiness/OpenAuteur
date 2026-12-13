@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import { updateSummary } from '../lib/updates';
 import type { AppSettings, UpdateInfo } from '../types/api';
 import { Button, Section } from './ui';
-import { UpdateLinks } from './UpdateNotice';
+import { UpdateInstall } from './UpdateInstall';
 
 /** Settings → Updates: opt-out toggle, "Check now", and links to the release (never downloads by itself). */
 export function UpdatesSection({ draft, set }: { draft: AppSettings; set: (patch: Partial<AppSettings>) => void }) {
@@ -39,8 +39,8 @@ export function UpdatesSection({ draft, set }: { draft: AppSettings; set: (patch
           {info.update_available && (
             <>
               {info.notes && <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400">{info.notes}</pre>}
-              <UpdateLinks info={info} />
-              <div className="text-zinc-500">OpenAuteur never downloads or installs updates by itself.</div>
+              <UpdateInstall info={info} />
+              <div className="text-zinc-500">Nothing downloads or installs until you click, and the app only restarts when you choose.</div>
             </>
           )}
         </div>

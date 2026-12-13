@@ -69,8 +69,15 @@ Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\OpenAuteur.exe"; WorkingDir:
 
 [Run]
 Filename: "{app}\OpenAuteur.exe"; Description: "Start OpenAuteur"; Flags: postinstall nowait skipifsilent
+; In-app update: the app starts this setup with /RELAUNCH=1 and /SILENT, so reopen OpenAuteur when it is done.
+Filename: "{app}\OpenAuteur.exe"; Flags: nowait; Check: RelaunchRequested
 
 [Code]
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 // Earlier test builds installed into the same folder: the 0.1.0 browser preview (Inno Setup) and the
 // 0.2.0 desktop build (electron-builder NSIS, registry key = its appId-derived GUID). Remove them first;
 // both uninstallers leave the user's projects alone.
