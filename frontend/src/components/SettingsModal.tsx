@@ -158,10 +158,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   )}
                 </Field>
               </div>
-              <label className="flex items-center gap-1 text-[11px]">
-                <input type="checkbox" checked={draft.mock_mode} onChange={(e) => set({ mock_mode: e.target.checked })} />
-                Scheduler mock mode (no real model inference)
-              </label>
             </Section>
 
             <Section title="Binaries">
