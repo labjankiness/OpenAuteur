@@ -249,7 +249,9 @@ def test_setup_check_reports_whats_missing():
 
     async def run() -> dict:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await setup_check.setup_check(AppSettings(ollama_model="qwen2.5:7b"), True, client)
+            return await setup_check.setup_check(
+                # Pin the image model: the default depends on the detected GPU (a box without one picks SDXL-Lightning).
+                AppSettings(ollama_model="qwen2.5:7b", model_choices={"image": "flux_schnell_fp8"}), True, client)
 
     result = asyncio.run(run())
     assert result["ollama"]["reachable"] and not result["ollama"]["model_installed"]

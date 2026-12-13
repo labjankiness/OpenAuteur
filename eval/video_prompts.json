@@ -1,0 +1,161 @@
+{
+ "version": 1,
+ "duration_sec": 4,
+ "seeds": [
+  0,
+  1
+ ],
+ "note": "No prompt asks for readable text; judge text artifacts per shot.",
+ "prompts": [
+  {
+   "id": "doc_01",
+   "prompt": "A student highlighting notes at a desk, over-the-shoulder shot, warm lamp light",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "doc_02",
+   "prompt": "A teacher pointing at a whiteboard covered in diagrams, classroom, camera pans slowly",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "doc_03",
+   "prompt": "Hands turning pages of a thick textbook, close-up, shallow depth of field",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "doc_04",
+   "prompt": "A student typing on a laptop in a library, soft daylight",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "doc_05",
+   "prompt": "A lecture hall full of students taking notes, wide shot",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "doc_06",
+   "prompt": "A person reading a poster on a street wall, seen from behind",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "doc_07",
+   "prompt": "A cluttered desk with sticky notes and a coffee cup, camera slides left",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "doc_08",
+   "prompt": "A phone screen showing a scrolling app feed, held in one hand",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "ppl_01",
+   "prompt": "A woman laughing while talking with a friend at a cafe, medium shot",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "ppl_02",
+   "prompt": "A man in a kitchen chopping vegetables, close on hands",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "ppl_03",
+   "prompt": "A child blowing bubbles in a park, golden hour",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "ppl_04",
+   "prompt": "Two coworkers shaking hands in a bright office",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "ppl_05",
+   "prompt": "A dancer spinning in an empty studio, wide shot",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "ppl_06",
+   "prompt": "A cyclist riding along a coastal road, tracking shot",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "ppl_07",
+   "prompt": "A person playing guitar on a porch at sunset, close on fingers",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "ppl_08",
+   "prompt": "A runner tying shoes on a track at dawn, low angle",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "obj_01",
+   "prompt": "A steaming cup of coffee on a wooden table, slow push-in",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "obj_02",
+   "prompt": "A pair of sneakers rotating on a clean white pedestal",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "obj_03",
+   "prompt": "A smartwatch on a wrist catching sunlight, macro",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "obj_04",
+   "prompt": "A perfume bottle on a mirror surface with soft reflections",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "env_01",
+   "prompt": "A foggy mountain valley at sunrise, drone shot moving forward",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "env_02",
+   "prompt": "Rain on a city street at night, neon reflections, slow dolly",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "env_03",
+   "prompt": "Ocean waves breaking on a rocky shore, wide shot",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "env_04",
+   "prompt": "A busy market square from above, time-lapse feel",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "env_05",
+   "prompt": "Time-lapse clouds over a modern city skyline",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "abs_01",
+   "prompt": "Glowing particles forming a spiral in dark space, slow rotation",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "abs_02",
+   "prompt": "Ink swirling in water, macro, high contrast",
+   "aspect_ratio": "9:16"
+  },
+  {
+   "id": "abs_03",
+   "prompt": "A paper airplane flying through a bright sky, follow shot",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "abs_04",
+   "prompt": "A tidy desk transforming into a stack of colorful building blocks, stop-motion style",
+   "aspect_ratio": "16:9"
+  },
+  {
+   "id": "abs_05",
+   "prompt": "A glowing lightbulb surrounded by floating geometric shapes, soft studio light",
+   "aspect_ratio": "9:16"
+  }
+ ]
+}

@@ -48,6 +48,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: 'Markers',
     items: [
       { keys: ['M'], action: 'Add a marker at the playhead' },
+      { keys: ['Click'], action: 'Select a marker and jump to it (Delete removes it)' },
       { keys: ['Drag'], action: 'Move a marker on the ruler (snaps)' },
       { keys: ['Double-click', 'Right-click'], action: 'Rename, recolour or delete a marker' },
     ],

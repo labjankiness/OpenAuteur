@@ -83,6 +83,8 @@ def strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
                     kind = prop.get("type")
                     if isinstance(kind, str) and kind != "null":
                         prop["type"] = [kind, "null"]
+                        if isinstance(prop.get("enum"), list) and None not in prop["enum"]:
+                            prop["enum"] = [*prop["enum"], None]  # a nullable enum must allow null itself
             node["required"] = list(node["properties"])
             node["additionalProperties"] = False
         if "items" in node:

@@ -24,6 +24,8 @@ test('packaged app runs the engine exe with all user data outside the install fo
   }
   assert.equal(cmd.env.PATH, 'x');
   assert.equal(cmd.env.PYTHONUNBUFFERED, '1');
+  // ComfyUI installs side by side with the exe: <install folder>/ComfyUI, next to resources/
+  assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('C:', 'Apps', 'OpenAuteur', 'ComfyUI'));
 });
 
 test('development runs launch.py from the repository with the developer settings', () => {
@@ -57,4 +59,32 @@ test('port 8000 is preferred, else the next free one', async () => {
   assert.equal(await engine.choosePort(async () => true), 8000);
   assert.equal(await engine.choosePort(async (p) => p >= 8002), 8002);
   await assert.rejects(engine.choosePort(async () => false), /No free port/);
+});
+
+test('readEdition reads edition.txt next to the exe and defaults to the main build', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-edition-'));
+  const { readEdition } = require('../src/engine');
+  assert.equal(readEdition(dir), '');
+  fs.writeFileSync(path.join(dir, 'edition.txt'), 'AMD\n');
+  assert.equal(readEdition(dir), 'amd');
+});
+
+test('in-app update: only a verified installer in the updates folder can be run', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const crypto = require('node:crypto');
+  const update = require('../src/update');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-upd-'));
+  assert.equal(update.installerPath(dir, '../evil'), null);
+  assert.equal(update.installerPath(dir, '1.2.3'), path.join(dir, 'updates', 'OpenAuteur-Setup-1.2.3.exe'));
+  assert.equal(update.checkInstaller(dir, '1.2.3').ok, false);
+  fs.mkdirSync(path.join(dir, 'updates'));
+  const file = update.installerPath(dir, '1.2.3');
+  fs.writeFileSync(file, 'installer');
+  fs.writeFileSync(`${file}.sha256`, `${crypto.createHash('sha256').update('installer').digest('hex')}\n`);
+  assert.equal(update.checkInstaller(dir, '1.2.3').ok, true);
+  fs.writeFileSync(file, 'tampered');
+  assert.match(update.checkInstaller(dir, '1.2.3').error, /checksum/);
 });

@@ -9,10 +9,11 @@ from typing import Any, Optional
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from core import model_catalog
 from models.plan import ProductionPlan
 from models.timeline import CaptionStyle, ExportSettings, Timeline
 
-from . import scheduler_bridge
+from . import licence_check, scheduler_bridge
 from .jobs import jobs, hub
 from .paths import MEDIA_ROOT, project_dir, safe_name, to_media_url, to_relative_media_path
 from .plan_builder import plan_to_timeline
@@ -55,6 +56,10 @@ class ApproveRequest(BaseModel):
     save_project: bool = False
 
 
+class LicenceCheckRequest(BaseModel):
+    plan: ProductionPlan
+
+
 @router.post("/api/plan/approve")
 async def approve_plan(req: ApproveRequest) -> dict[str, Any]:
     """The ONLY entry point that starts plan-driven rendering (CLAUDE.md rule 2)."""
@@ -72,6 +77,14 @@ async def approve_plan(req: ApproveRequest) -> dict[str, Any]:
     job = jobs.start("render", body)
     return {**_job_started(job.job_id, "render"), "plan": plan.model_dump(mode="json"),
             "timeline": timeline.model_dump(mode="json")}
+
+
+@router.post("/api/plan/licence-check")
+async def plan_licence_check(req: LicenceCheckRequest) -> dict[str, Any]:
+    """Read-only: names any non-commercial model the plan would use for a monetised platform preset, with commercial
+    alternatives to offer. It never changes settings and never starts a job; the approval gate is unchanged."""
+    settings = load_settings()
+    return licence_check.check_plan(req.plan, settings, model_catalog.profile_for_settings(settings))
 
 
 # --------------------------------------------------------------------------- per-clip regenerate

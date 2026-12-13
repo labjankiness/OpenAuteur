@@ -36,6 +36,7 @@ def test_comfyui_uses_sage_attention_only_when_installed(tmp_path):
     _fake_venv(tmp_path / "venv")
     (tmp_path / "main.py").touch()
     assert "--use-sage-attention" not in launch.comfyui_command(tmp_path)
+    assert "--disable-auto-launch" in launch.comfyui_command(tmp_path)  # the app never opens ComfyUI's own UI
     (tmp_path / "venv" / "Lib" / "site-packages" / "sageattention").mkdir(parents=True)
     assert launch.comfyui_command(tmp_path)[-1] == "--use-sage-attention"
 
@@ -43,6 +44,8 @@ def test_comfyui_uses_sage_attention_only_when_installed(tmp_path):
 def test_busy_port_stops_the_launch(monkeypatch, capsys):
     monkeypatch.setattr(launch, "responds", lambda url: True)  # Ollama and ComfyUI count as running
     monkeypatch.setattr(launch.shutil, "which", lambda name: name)
+    monkeypatch.setattr(launch, "has_built_editor", lambda root: True)  # no frontend/dist needed (CI)
+    monkeypatch.setattr(launch, "frontend_command", lambda root, node, port: [node])  # no frontend/node_modules needed (CI)
     monkeypatch.setattr(launch.subprocess, "Popen", lambda *a, **k: pytest.fail("nothing should start"))
     with socket.socket() as busy:
         busy.bind((launch.HOST, 0))

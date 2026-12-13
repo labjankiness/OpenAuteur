@@ -3,19 +3,30 @@
 from __future__ import annotations
 
 import os
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from api import api_router
+from api import api_router, comfyui_install
 from api.paths import BACKEND_ROOT, MEDIA_ROOT, MEDIA_URL_PREFIX, ensure_dirs
 from api.security import LocalOnlyMiddleware
+from version import APP_VERSION
 
 ensure_dirs()
 
-app = FastAPI(title="OpenAuteur API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Bring up the configured ComfyUI so the installed app needs no console (skipped in mock mode / when unset).
+    threading.Thread(target=comfyui_install.ensure_running, name="comfyui-autostart", daemon=True).start()
+    yield
+    comfyui_install.stop_started()
+
+
+app = FastAPI(title="OpenAuteur API", version=APP_VERSION, lifespan=lifespan)
 
 _origins = os.environ.get("OPENAUTEUR_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 app.add_middleware(

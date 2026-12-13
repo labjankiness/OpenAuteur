@@ -76,6 +76,8 @@ export interface Clip {
   duration_sec: number;
   /** Forward-slash path relative to the backend media root (served at `/media/<source_path>`). */
   source_path: string | null;
+  /** AI clips upscaled to the export size: the generated file `source_path` was made from (re-upscaling); null/absent = not upscaled. */
+  source_original_path?: string | null;
   source_in_sec: number;
   prompt: string;
   text: string | null;

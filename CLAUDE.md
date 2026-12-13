@@ -36,6 +36,9 @@ Claude owns the whole repository, organised into two lanes:
 - **Lane A (Claude):** `shared/`, `frontend/` (React + TypeScript + Tailwind + Zustand NLE UI), `backend/api/` (FastAPI routes & WebSocket state sync), `backend/providers/` (LLM providers) and `backend/mcp_server.py`.
 - **Lane B (Claude):** `backend/core/` (`gpu_scheduler.py`, devices, binaries, model catalog), `backend/workers/` (ComfyUI, Blender `bpy`, Simulation, Kokoro TTS, Whisper, AudioCraft), `backend/renderer/ffmpeg_compiler.py` and `launch.py`.
 
+## Releases & Updates (read `docs/RELEASING.md` first)
+10. **Before bumping a version, building an installer or publishing a release, read `docs/RELEASING.md`.** It lists every file that holds the version number, the branch -> PR -> owner merges -> owner publishes tag `vX.Y.Z` -> GitHub Actions builds the installer flow, and what Claude can and cannot do. The owner works from many machines through the cloud chat: never ask them to move files between machines; the repo and GitHub Actions are the source of truth.
+
 ## Run Commands
 - Everything (Windows): double-click `OpenAuteur.bat`; any OS: `python launch.py --comfyui <ComfyUI folder>` (starts Ollama/ComfyUI if needed, backend :8000, frontend :5173)
 - Backend only: `cd backend && uvicorn main:app --reload --port 8000`

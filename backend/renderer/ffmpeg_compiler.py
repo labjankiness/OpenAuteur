@@ -39,7 +39,7 @@ from core.binaries import filter_script_flag, resolve_ffmpeg, resolve_ffprobe, s
 from core.proc import kill_process
 from models.settings import AppSettings
 from models.timeline import Clip, ExportSettings, Keyframe, Timeline
-from workers.base import has_audio_stream
+from workers.base import has_audio_stream, probe_video_size
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,9 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 RESOLUTIONS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 SHORT_SIDE = {"720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}
+# GPU-free fallback upscale for AI clips smaller than the export (Wan renders 832x480): Lanczos plus a mild
+# luma-only sharpen. Clips already large enough (e.g. upscaled by a ComfyUI model, Prompt B9) get no sharpen.
+UPSCALE_SHARPEN = "unsharp=lx=5:ly=5:la=0.5:cx=5:cy=5:ca=0.0"
 TRANSITION_SEC = 0.5  # default transition length (contract default of transition_duration_sec)
 
 
@@ -278,7 +281,13 @@ def build_ffmpeg_command(
             if clip.type in ("ai_video", "ai_image"):
                 # Generators output near-but-not-exact aspect ratios (Wan: 832x480 for 16:9), so
                 # AI clips fill the frame (scale up + centre crop) instead of showing thin bars.
-                sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=increase", f"crop={fit_w}:{fit_h}"]
+                sizing = [
+                    f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=increase:flags=lanczos",
+                    f"crop={fit_w}:{fit_h}",
+                ]
+                dims = probe_video_size(src, ffprobe)
+                if dims is not None and (dims[0] < fit_w or dims[1] < fit_h):
+                    sizing.append(UPSCALE_SHARPEN)
             else:  # imported media keeps its full picture
                 sizing = [f"scale=w={fit_w}:h={fit_h}:force_original_aspect_ratio=decrease"]
             chain = [f"[{i}:v]fps={fps}", *sizing]

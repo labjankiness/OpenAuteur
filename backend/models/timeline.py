@@ -83,6 +83,8 @@ class Clip(_Model):
     start_sec: float = Field(default=0.0, ge=0)
     duration_sec: float = Field(default=4.0, gt=0)
     source_path: Optional[str] = None
+    # Upscaled AI clips: the generated file source_path was made from, kept for re-upscaling (null = not upscaled)
+    source_original_path: Optional[str] = None
     source_in_sec: float = Field(default=0.0, ge=0)
     prompt: str = ""
     text: Optional[str] = None

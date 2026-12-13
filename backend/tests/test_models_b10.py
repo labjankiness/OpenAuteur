@@ -308,7 +308,7 @@ def test_download_writes_every_missing_file_and_reports_progress(tmp_path):
     assert not list(tmp_path.rglob("*.part"))
 
 
-def test_truncated_download_fails_and_leaves_no_partial_file(tmp_path):
+def test_truncated_download_fails_and_keeps_the_part_file_for_resuming(tmp_path):
     manager = models_api.DownloadManager()
     model = MODELS["realesrgan_x4plus"]
 
@@ -319,7 +319,8 @@ def test_truncated_download_fails_and_leaves_no_partial_file(tmp_path):
 
     item = asyncio.run(run())
     assert item["status"] == "failed" and item["error"]
-    assert not list(tmp_path.rglob("*.safetensors*"))
+    assert not (tmp_path / "upscale_models" / "RealESRGAN_x4plus.safetensors").exists()
+    assert (tmp_path / "upscale_models" / "RealESRGAN_x4plus.safetensors.part").read_bytes() == b"xx"  # B13: resumable
 
 
 def test_download_endpoint_needs_a_click_a_comfy_model_and_the_comfyui_folder(monkeypatch, tmp_path):

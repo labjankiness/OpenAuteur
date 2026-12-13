@@ -2,7 +2,7 @@
   "gpu_mode": "auto",
   "primary_visual_device": "cuda:0",
   "secondary_audio_llm_device": "cuda:1",
-  "mock_mode": true,
+  "mock_mode": false,
   "ffmpeg_path": null,
   "blender_path": null,
   "ollama_url": "http://127.0.0.1:11434",
@@ -35,5 +35,6 @@
   "llama_server_port": 8081,
   "model_choices": {},
   "comfyui_dir": null,
-  "custom_models": []
+  "custom_models": [],
+  "check_updates": true
 }

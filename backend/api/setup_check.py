@@ -10,12 +10,14 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import platform
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
 import httpx
 
+from core import edition
 from models.settings import AppSettings
 
 log = logging.getLogger(__name__)
@@ -39,14 +41,52 @@ AUDIO_PACKAGES = ("torch", "kokoro", "faster_whisper")
 REQUIREMENTS_AI = Path(__file__).resolve().parent.parent / "requirements-ai.txt"
 
 
-def packages_install_command() -> str:
+# PyTorch wheel indexes the in-app installer may use. ``cu128`` runs every NVIDIA card (RTX 50-series needs at least
+# CUDA 12.8); ``cu130`` needs a driver that supports CUDA 13 and suits RTX 50-series best; ``default`` = plain PyPI (macOS);
+# ``directml`` = torch-directml (any DirectX 12 GPU on Windows, e.g. old AMD cards; experimental, pins torch 2.4.1).
+TORCH_INDEXES = ("cu128", "cu130", "cpu", "default", "directml")
+TORCH_INDEX_BASE = "https://download.pytorch.org/whl/"
+DIRECTML_PACKAGES = ("torch-directml", "torchvision==0.19.1", "torchaudio==2.4.1")
+
+
+def torch_index_for(compute: Optional[dict[str, Any]], system: Optional[str] = None) -> str:
+    """Which PyTorch wheel index matches this machine. Needs no torch: the devices come from ``nvidia-smi``."""
+    system = system or platform.system()
+    if system == "Darwin":
+        return "default"
+    devices = (compute or {}).get("devices", [])
+    if any(d.get("vendor") == "nvidia" or str(d.get("id", "")).startswith("cuda") for d in devices):
+        return "cu128"
+    if system == "Windows" and edition.is_amd() and any(d.get("vendor") == "amd" for d in devices):
+        return "directml"
+    return "cpu"
+
+
+def torch_install_args(index: str) -> list[str]:
+    """pip arguments (after ``install``) that fetch PyTorch from ``index``."""
+    if index not in TORCH_INDEXES:
+        raise ValueError(f"Unknown PyTorch index {index!r}")
+    if index == "directml":
+        # torch-directml pulls torch 2.4.1 itself; torchvision/torchaudio must match that release.
+        return list(DIRECTML_PACKAGES)
+    args = ["torch", "torchaudio"]
+    return args if index == "default" else args + ["--index-url", f"{TORCH_INDEX_BASE}{index}"]
+
+
+def packages_install_command(index: Optional[str] = None) -> str:
     """The exact command that installs the audio packages into the environment this backend runs in (the
     desktop app keeps its own one under %APPDATA%, so a generic ``backend/.venv`` hint would be wrong).
-    PyTorch comes first, CUDA build, as requirements-ai.txt explains."""
+    PyTorch comes first, with the build that matches the GPU, as requirements-ai.txt explains. The in-app
+    "Install voice packages" button runs the same two commands."""
+    if index is None:
+        try:
+            from .hardware import detect_compute
+
+            index = torch_index_for(detect_compute().model_dump())
+        except Exception:  # noqa: BLE001 - a hint must never break the status call
+            index = "cu128" if sys.platform != "darwin" else "default"
     py = f'"{sys.executable}"'
-    torch = f"{py} -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128"
-    if sys.platform == "darwin":
-        torch = f"{py} -m pip install torch torchaudio"
+    torch = " ".join([py, "-m", "pip", "install", *torch_install_args(index)])
     return "\n".join([torch, f'{py} -m pip install -r "{REQUIREMENTS_AI}"'])
 
 
@@ -67,7 +107,7 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
     """``(task, workflow file, catalog model entry)`` the renderer would load for video and image: a custom workflow
     from Settings, else the bundled graph of the chosen model (B10) for the active video preset."""
     from core.model_catalog import find_model, profile_for_settings, workflow_for
-    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR
+    from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR, upscale_model_file
 
     profile = profile or profile_for_settings(settings)
     preset = getattr(settings, "video_preset", "fast") or "fast"
@@ -85,6 +125,10 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
         if model and (model.get("base") or model["id"]) == "wan21_1_3b":
             name = model["workflows"]["quality"]
         out.append((task, WORKFLOW_DIR / name if name else default, model))
+    # B9: the ComfyUI upscale model (Real-ESRGAN) is only needed when the user chose it; the FFmpeg scaler needs nothing.
+    upscale = find_model(profile["models"]["upscale"]["id"], settings)
+    if upscale_model_file(upscale) and workflow_for(upscale, "video")[0]:
+        out.append(("upscale", WORKFLOW_DIR / workflow_for(upscale, "video")[0], upscale))  # type: ignore[operator]
     return out
 
 

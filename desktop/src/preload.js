@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('openauteurDesktop', {
   onError: (cb) => ipcRenderer.on('oa:error', (_e, text) => cb(text)),
   history: () => ipcRenderer.invoke('oa:log-history'),
   quit: () => ipcRenderer.invoke('oa:quit'),
+  installUpdate: (version) => ipcRenderer.invoke('oa:install-update', version),
 });

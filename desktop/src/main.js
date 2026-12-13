@@ -9,6 +9,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const http = require('node:http');
 const path = require('node:path');
 const engine = require('./engine');
+const update = require('./update');
 
 let mainWindow = null;
 let engineProc = null;
@@ -220,6 +221,19 @@ async function start() {
   setupMenu();
   createWindow();
   ipcMain.handle('oa:quit', () => app.quit());
+  ipcMain.handle('oa:install-update', (event, version) => {
+    // Only the editor page served by our own engine may ask, and only for a verified installer in <userData>/updates.
+    if (!isAppUrl(event.senderFrame && event.senderFrame.url)) return { ok: false, error: 'Not allowed.' };
+    const checked = update.checkInstaller(app.getPath('userData'), version);
+    if (!checked.ok) return checked;
+    try {
+      spawn(checked.file, update.INSTALLER_ARGS, { detached: true, stdio: 'ignore' }).unref();
+    } catch (e) {
+      return { ok: false, error: `Could not start the installer: ${e.message}` };
+    }
+    setTimeout(() => app.quit(), 500);
+    return { ok: true };
+  });
   ipcMain.handle('oa:log-history', () => logLines.slice());
   try {
     const port = await engine.choosePort();

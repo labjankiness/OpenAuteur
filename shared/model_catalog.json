@@ -322,8 +322,17 @@
       "license": {
         "name": "Apache-2.0 (model); CC BY-NC-SA 4.0 (CausVid LoRA)",
         "commercial": "limited",
-        "note": "The Wan model is Apache-2.0. The CausVid step-distillation LoRA used by the fast preset comes from CausVid, which is CC BY-NC-SA 4.0 (non-commercial). Use the quality preset for commercial videos.",
+        "note": "The Wan model is Apache-2.0. The CausVid step-distillation LoRA used by the fast preset comes from CausVid, which is CC BY-NC-SA 4.0 (non-commercial). Use the quality preset for commercial videos, or LTX-Video 2B distilled (fast; free below US$10M annual revenue) / Wan 2.2 5B (Apache-2.0, slower) as a commercially licensed alternative.",
         "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"
+      },
+      "preset_licenses": {
+        "fast": {
+          "part": "CausVid LoRA",
+          "name": "CC BY-NC-SA 4.0 (CausVid LoRA)",
+          "commercial": "no",
+          "note": "The fast preset's step-distillation LoRA is non-commercial; the quality preset uses only the Apache-2.0 Wan weights.",
+          "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"
+        }
       },
       "source": "https://huggingface.co/Comfy-Org/Wan-2.1",
       "workflows": {
@@ -368,6 +377,12 @@
           "file": "Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors",
           "size_gb": 0.09,
           "preset": "fast",
+          "license": {
+            "name": "CC BY-NC-SA 4.0",
+            "commercial": "no",
+            "note": "CausVid step-distillation LoRA: non-commercial. The base Wan 2.1 weights are Apache-2.0.",
+            "url": "https://github.com/tianweiy/CausVid/blob/main/LICENSE.md"
+          },
           "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors"
         }
       ],
@@ -1262,7 +1277,7 @@
       },
       "source": "https://ffmpeg.org",
       "download": "none",
-      "notes": "What the exporter does today: resize to the export size.",
+      "notes": "No model: the exporter resizes AI clips to the export size with Lanczos plus a mild sharpen (GPU-free).",
       "mac": "FFmpeg is cross-platform; the exporter uses h264_videotoolbox on Mac (untested here)."
     },
     {
@@ -1270,7 +1285,7 @@
       "task": "upscale",
       "name": "Real-ESRGAN x4plus",
       "engine": "comfyui",
-      "supported": false,
+      "supported": true,
       "min_vram_gb": 2,
       "quality": 4,
       "speed": 3,
@@ -1289,7 +1304,11 @@
           "url": "https://huggingface.co/Comfy-Org/Real-ESRGAN/resolve/main/RealESRGAN_x4plus.safetensors"
         }
       ],
-      "notes": "Upscale step comes with Prompt B9.",
+      "workflows": {
+        "video": "upscale_video_api.json",
+        "image": "upscale_image_api.json"
+      },
+      "notes": "Runs on the visual GPU after each AI clip is generated, when the clip is smaller than the export size; the original is kept on the clip. Bundled graphs are untested against a real ComfyUI (need the core LoadVideo / GetVideoComponents / CreateVideo nodes).",
       "mac": "Untested on Mac. ComfyUI runs on MPS; fp8 weights are upcast (more memory), GGUF needs ComfyUI-GGUF."
     }
   ]

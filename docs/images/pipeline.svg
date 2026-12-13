@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1162 190" role="img" aria-label="Describe, review the plan, approve, render locally, edit and export">
+  <rect width="1162" height="190" rx="16" fill="#0b0d12"/>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4a5578"/></marker></defs>
+  <g font-family="Segoe UI, system-ui, -apple-system, sans-serif" text-anchor="middle">
+    <g>
+      <rect x="30" y="40" width="190" height="110" rx="14" fill="#12151d" stroke="#232938"/>
+      <circle cx="125" cy="72" r="14" fill="#7c9cff" fill-opacity=".18"/><text x="125" y="78" font-size="16" font-weight="700" fill="#7c9cff">1</text>
+      <text x="125" y="108" font-size="20" font-weight="700" fill="#e8ebf3">Describe</text>
+      <text x="125" y="132" font-size="14" fill="#99a1b5">type or speak</text>
+    </g>
+    <g>
+      <rect x="258" y="40" width="190" height="110" rx="14" fill="#12151d" stroke="#232938"/>
+      <circle cx="353" cy="72" r="14" fill="#7c9cff" fill-opacity=".18"/><text x="353" y="78" font-size="16" font-weight="700" fill="#7c9cff">2</text>
+      <text x="353" y="108" font-size="20" font-weight="700" fill="#e8ebf3">Review the plan</text>
+      <text x="353" y="132" font-size="14" fill="#99a1b5">edit any scene</text>
+    </g>
+    <g>
+      <rect x="486" y="40" width="190" height="110" rx="14" fill="#12151d" stroke="#5ee0c1" stroke-opacity=".6"/>
+      <circle cx="581" cy="72" r="14" fill="#5ee0c1" fill-opacity=".18"/><text x="581" y="78" font-size="16" font-weight="700" fill="#5ee0c1">3</text>
+      <text x="581" y="108" font-size="20" font-weight="700" fill="#e8ebf3">You approve</text>
+      <text x="581" y="132" font-size="14" fill="#99a1b5">nothing renders before</text>
+    </g>
+    <g>
+      <rect x="714" y="40" width="190" height="110" rx="14" fill="#12151d" stroke="#232938"/>
+      <circle cx="809" cy="72" r="14" fill="#7c9cff" fill-opacity=".18"/><text x="809" y="78" font-size="16" font-weight="700" fill="#7c9cff">4</text>
+      <text x="809" y="108" font-size="20" font-weight="700" fill="#e8ebf3">Render locally</text>
+      <text x="809" y="132" font-size="14" fill="#99a1b5">models on your GPU</text>
+    </g>
+    <g>
+      <rect x="942" y="40" width="190" height="110" rx="14" fill="#12151d" stroke="#232938"/>
+      <circle cx="1037" cy="72" r="14" fill="#7c9cff" fill-opacity=".18"/><text x="1037" y="78" font-size="16" font-weight="700" fill="#7c9cff">5</text>
+      <text x="1037" y="108" font-size="20" font-weight="700" fill="#e8ebf3">Edit &amp; export</text>
+      <text x="1037" y="132" font-size="14" fill="#99a1b5">timeline, FFmpeg MP4</text>
+    </g>
+  </g>
+  <g stroke="#4a5578" stroke-width="2" marker-end="url(#a)">
+    <line x1="222" y1="95" x2="254" y2="95"/><line x1="450" y1="95" x2="482" y2="95"/>
+    <line x1="678" y1="95" x2="710" y2="95"/><line x1="906" y1="95" x2="938" y2="95"/>
+  </g>
+</svg>

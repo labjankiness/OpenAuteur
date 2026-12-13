@@ -17,14 +17,28 @@
 ; The browser-based 0.1.0 preview (installer/OpenAuteur.iss) used this AppId and the same folder.
 #define PreviewAppId "{6B2E8C1F-7A4D-4E5B-9C3A-0F1D2E3B4A5C}"
 
+#ifdef Edition
+; AMD beta: its own identity, name and folder, so it can sit next to the main build.
+#define AppIdGuid "{{3D7B91E4-6C2A-4F58-8E0B-5A1C9D2F7E46}"
+#define AppTitle "OpenAuteur (AMD beta)"
+#define InstallFolder "OpenAuteur-AMD"
+#define OutName "OpenAuteur-AMD-Setup-"
+#else
+#define AppIdGuid "{{9F3C2A71-5E84-4B6D-A1C9-7D2E8F4B0C63}"
+#define AppTitle "OpenAuteur"
+#define InstallFolder "OpenAuteur"
+#define OutName "OpenAuteur-Setup-"
+#endif
+
 [Setup]
-AppId={{9F3C2A71-5E84-4B6D-A1C9-7D2E8F4B0C63}
-AppName=OpenAuteur
+AppId={#AppIdGuid}
+AppName={#AppTitle}
 AppVersion={#AppVersion}
 AppPublisher=OpenAuteur contributors
 AppPublisherURL=https://github.com/labjankiness/OpenAuteur
-DefaultDirName={localappdata}\Programs\OpenAuteur
-DefaultGroupName=OpenAuteur
+LicenseFile=..\LICENSE
+DefaultDirName={localappdata}\Programs\{#InstallFolder}
+DefaultGroupName={#AppTitle}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 #ifdef Sign
@@ -32,13 +46,13 @@ PrivilegesRequired=lowest
 SignTool=oasign
 SignedUninstaller=yes
 #endif
-OutputBaseFilename=OpenAuteur-Setup-{#AppVersion}
+OutputBaseFilename={#OutName}{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayName=OpenAuteur {#AppVersion}
+UninstallDisplayName={#AppTitle} {#AppVersion}
 UninstallDisplayIcon={app}\OpenAuteur.exe
 CloseApplications=yes
 
@@ -49,14 +63,21 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\OpenAuteur"; Filename: "{app}\OpenAuteur.exe"; WorkingDir: "{app}"
-Name: "{group}\Uninstall OpenAuteur"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\OpenAuteur"; Filename: "{app}\OpenAuteur.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\{#AppTitle}"; Filename: "{app}\OpenAuteur.exe"; WorkingDir: "{app}"
+Name: "{group}\Uninstall {#AppTitle}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\OpenAuteur.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\OpenAuteur.exe"; Description: "Start OpenAuteur"; Flags: postinstall nowait skipifsilent
+; In-app update: the app starts this setup with /RELAUNCH=1 and /SILENT, so reopen OpenAuteur when it is done.
+Filename: "{app}\OpenAuteur.exe"; Flags: nowait; Check: RelaunchRequested
 
 [Code]
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 // Earlier test builds installed into the same folder: the 0.1.0 browser preview (Inno Setup) and the
 // 0.2.0 desktop build (electron-builder NSIS, registry key = its appId-derived GUID). Remove them first;
 // both uninstallers leave the user's projects alone.

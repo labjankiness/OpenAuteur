@@ -1,0 +1,10 @@
+OpenAuteur
+Copyright 2026 The OpenAuteur contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party software and models are NOT covered by this licence and keep their own terms:
+- ComfyUI (GPL-3.0) is installed and run as a separate program; it is not part of this repository.
+- Model weights (Wan, LTX-Video, Flux, Kokoro, Whisper, MusicGen/AudioGen and others) have their own licences, some
+  non-commercial. See shared/MODEL_CATALOG.md and the plan card's licence warning.
+- Python and npm dependencies keep their own licences (see their packages).

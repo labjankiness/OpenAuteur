@@ -4,6 +4,10 @@ import { readyForRealRenders, setupItems, type CheckState } from '../lib/setupCh
 import { useShowrunnerStore } from '../store/showrunnerStore';
 import { useUiStore } from '../store/uiStore';
 import type { EngineStatus } from '../types/api';
+import { ComfyUiInstall } from './ComfyUiInstall';
+import { SetupAll } from './SetupAll';
+import { PackagesInstall } from './PackagesInstall';
+import { StarterPackCard } from './StarterPackCard';
 import { Button } from './ui';
 
 const ICON: Record<CheckState, string> = { ok: '✓', missing: '✕', warn: '!' };
@@ -51,13 +55,6 @@ export function SetupGuide() {
   const items = status ? setupItems(status, hardware?.platform.system) : [];
   const ready = status ? readyForRealRenders(items) : false;
 
-  const setMock = async (mock_mode: boolean) => {
-    const settings = hardware?.settings ?? (await api.getSettings());
-    await api.saveSettings({ ...settings, mock_mode });
-    await loadHardware(true);
-    await check();
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={close}>
       <div
@@ -80,6 +77,8 @@ export function SetupGuide() {
         {error && <div className="mb-2 rounded bg-rose-950 p-2 text-[11px] text-rose-200">Backend not reachable: {error}. Start it with OpenAuteur.bat (or launch.py).</div>}
         {!status && !error && <div className="text-[11px] text-zinc-500">Checking…</div>}
 
+        {status && <SetupAll onChanged={() => void check()} />}
+
         <ul className="space-y-2" data-testid="setup-items">
           {items.map((item) => (
             <li key={item.id} className="flex gap-2 rounded border border-zinc-800 bg-zinc-950/60 p-2" data-state={item.state}>
@@ -92,21 +91,14 @@ export function SetupGuide() {
                 {item.fix && (
                   <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-zinc-800 px-1.5 py-1 font-mono text-[10px] text-zinc-200">{item.fix}</pre>
                 )}
-                {item.id === 'mock' && status && (
-                  <Button
-                    className="mt-1"
-                    variant={status.mock_mode ? 'primary' : 'subtle'}
-                    disabled={status.mock_mode && !ready}
-                    title={status.mock_mode && !ready ? 'Fix the red items first' : undefined}
-                    onClick={() => void setMock(!status.mock_mode)}
-                  >
-                    {status.mock_mode ? 'Turn mock mode off' : 'Turn mock mode back on'}
-                  </Button>
-                )}
+                {item.id === 'comfyui' && <ComfyUiInstall onDone={() => void check()} />}
+                {item.id === 'audio' && item.state === 'missing' && <PackagesInstall onDone={() => void check()} />}
               </div>
             </li>
           ))}
         </ul>
+
+        {status && <StarterPackCard onChanged={() => void check()} />}
 
         <div className="mt-3 flex items-center gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => void check()}>

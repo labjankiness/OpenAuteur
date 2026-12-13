@@ -1,0 +1,12 @@
+name = "openauteur-feedback"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+REPO = "labjankiness/OpenAuteur"
+ALLOW_ORIGIN = "https://labjankiness.github.io"
+
+# Optional per-IP rate limit: create a KV namespace and uncomment.
+# [[kv_namespaces]]
+# binding = "RL"
+# id = "<your KV namespace id>"

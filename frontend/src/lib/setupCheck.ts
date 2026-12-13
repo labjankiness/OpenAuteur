@@ -23,17 +23,15 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
   const items: SetupItem[] = [];
   const setup = status.setup;
 
-  items.push(
-    status.mock_mode
-      ? {
-          id: 'mock',
-          label: 'Mock mode',
-          state: 'warn',
-          detail: 'ON — renders are placeholder colour bars and noise, not real video or voices.',
-          fix: 'Turn mock mode off (button below, or Settings) once the checks below are green.',
-        }
-      : { id: 'mock', label: 'Mock mode', state: 'ok', detail: 'Off — renders use your real models.' },
-  );
+  // Mock mode exists only for tests and developer demos (OPENAUTEUR_MOCK=1); users never see it.
+  if (status.mock_mode) {
+    items.push({
+      id: 'mock',
+      label: 'Mock mode (developer)',
+      state: 'warn',
+      detail: 'ON (OPENAUTEUR_MOCK=1) — renders are placeholder clips, not real video or voices.',
+    });
+  }
 
   if (setup) {
     const o = setup.ollama;
@@ -65,7 +63,7 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
       label: 'ComfyUI (video and images)',
       state: 'missing',
       detail: `Not running at ${c.url}.`,
-      fix: 'Start ComfyUI (see docs/SETUP_CHECKLIST.md), or set its address in Settings.',
+      fix: undefined, // the Setup card offers Install / Start ComfyUI buttons here (docs/COMFYUI.md has the manual steps)
     });
   } else {
     items.push({ id: 'comfyui', label: 'ComfyUI (video and images)', state: 'ok', detail: `Running${c.version ? ` (v${c.version})` : ''}.` });

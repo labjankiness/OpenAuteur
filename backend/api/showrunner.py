@@ -24,6 +24,7 @@ from models.plan import PlanSource, ProductionPlan
 from models.presets import get_preset
 from models.timeline import AspectRatio, PlatformPreset
 from providers import llm as llm_providers
+from workers.audio_worker import KOKORO_VOICES, kokoro_voice
 
 from . import scheduler_bridge
 from .settings_store import load_settings
@@ -46,6 +47,7 @@ Rules:
 - Set requires_3d=true only when precise 3D camera tracking/geometry is essential.
 - Set requires_sim=true only for physics (falling objects, cloth, fluids, collisions) and explain in sim_notes.
 - sfx is a list of at most 2 sound effects for the scene (each one is slow to generate).
+- audio.voice is one of the Kokoro voice ids in the schema (af_heart is the default).
 - music_prompt describes background music; thumbnail.prompt describes a striking thumbnail."""
 
 # The LLM tends to over-produce effects, and each costs minutes on CPU. Users can still add more.
@@ -79,7 +81,8 @@ LLM_PLAN_SCHEMA: dict[str, Any] = {
         "audio": {
             "type": "object",
             "properties": {
-                "voice": {"type": "string"},
+                # Kokoro voice ids only: small models otherwise write "calm male narrator".
+                "voice": {"type": "string", "enum": list(KOKORO_VOICES)},
                 "music_prompt": {"type": "string"},
                 "generate_captions": {"type": "boolean"},
             },
@@ -198,6 +201,10 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
         # Small models ignore "exactly N scenes" (qwen2.5:7b made 2 for 1); keep the first N.
         scenes = scenes[: req.scene_count]
     _fit_to_target(scenes, req.target_duration_sec)
+    audio = raw.get("audio")
+    if isinstance(audio, dict) and "voice" in audio:
+        # Providers without structured output may still answer free text ("calm narrator"): fall back to the default.
+        raw = {**raw, "audio": {**audio, "voice": kokoro_voice(str(audio["voice"] or ""))}}
     return ProductionPlan.model_validate(
         {
             **raw,

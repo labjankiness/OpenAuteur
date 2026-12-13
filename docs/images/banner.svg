@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="OpenAuteur: describe a video, approve the plan, get the edit">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#7c9cff"/><stop offset="1" stop-color="#5ee0c1"/></linearGradient>
+    <radialGradient id="glow" cx="50%" cy="0%" r="80%"><stop offset="0" stop-color="#7c9cff" stop-opacity=".28"/><stop offset="1" stop-color="#7c9cff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1200" height="300" fill="#0b0d12"/>
+  <rect width="1200" height="300" fill="url(#glow)"/>
+  <g transform="translate(120 74)">
+    <rect width="96" height="96" rx="24" fill="#12151d" stroke="#232938" stroke-width="2"/>
+    <path d="M30 70V28l46 21z" fill="#7c9cff"/>
+    <rect x="30" y="78" width="46" height="6" rx="3" fill="#5ee0c1"/>
+  </g>
+  <text x="250" y="140" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="70" font-weight="700" fill="#e8ebf3" letter-spacing="-1.5">OpenAuteur</text>
+  <text x="252" y="190" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="30" font-weight="600" fill="url(#g)">Describe a video. Approve the plan. Get the edit.</text>
+  <text x="252" y="232" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="22" fill="#99a1b5">Open-source AI video studio that runs on your own GPU.</text>
+</svg>

@@ -18,7 +18,7 @@ class AppSettings(BaseModel):
     gpu_mode: GpuMode = "auto"
     primary_visual_device: str = "cuda:0"
     secondary_audio_llm_device: str = "cuda:1"
-    mock_mode: bool = True
+    mock_mode: bool = False
     ffmpeg_path: Optional[str] = None
     blender_path: Optional[str] = None
     ollama_url: str = "http://127.0.0.1:11434"
@@ -76,3 +76,6 @@ class AppSettings(BaseModel):
     # Models the user added from Hugging Face: {id, task, base, repo, file, name, size_gb}. ``base`` is the catalog
     # model whose bundled workflow loads the file (e.g. a Wan GGUF on the Wan 2.1 14B graph). Added via POST /api/models/custom.
     custom_models: list[dict[str, Any]] = Field(default_factory=list)
+    # Update check (B13): GET /api/updates asks GitHub Releases whether a newer OpenAuteur exists (cached ~6 h). It never
+    # downloads or installs anything; false = opt out, no request is made.
+    check_updates: bool = True

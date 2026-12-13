@@ -60,8 +60,10 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 | `verified` | `true` = run on real hardware in this project |
 | `min_vram_gb`, `quality`, `speed` | rough guide; quality/speed are 1 – 5 |
 | `license` | `name`, `commercial` (`yes` / `limited` / `no`), `note`, `url` |
+| `preset_licenses` | licence of a part a preset adds, judged on its own: `{fast: {part, name, commercial, note, url}}` (Wan 2.1 1.3B: the CausVid LoRA, `no`). `POST /api/plan/licence-check` uses it. |
 | `files` | ComfyUI files: `folder` under `models/`, `file`, `size_gb`, `url`; `preset: "fast"` = only the fast graph needs it; `check_folder` = the listing ComfyUI shows it in (GGUF files: `unet_gguf`) |
-| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`) in `backend/workers/comfy_workflows/` |
+| `files[].sha256`, `files[].license` | optional: a hash that the download verifies (a mismatch deletes the file), and a licence that overrides the model's for that one file (the CausVid LoRA is CC BY-NC-SA) |
+| `workflows` | bundled graph per preset (`fast` / `quality`, images: `default`; upscale models: `video` / `image`) in `backend/workers/comfy_workflows/` |
 | `sampler` | default `steps` / `cfg` per preset (the `video_steps` / `video_cfg` settings override) |
 | `fps`, `frame_step`, `size_multiple`, `native_resolution` | video geometry (Wan: 16 fps, 4k+1 frames, ×16; LTX: 24 fps, 8k+1, ×32; Wan 2.2 5B: 24 fps, ×32) |
 | `image_sizes` | native image sizes per aspect ratio |
@@ -72,7 +74,9 @@ more memory), faster-whisper has no MPS and runs on the CPU, AudioCraft on MPS i
 ## Licences to watch
 
 - **CausVid LoRA** (Wan 2.1 1.3B fast preset): CC BY-NC-SA 4.0, non-commercial. Use the quality preset, or a
-  commercially licensed distillation, for monetised videos.
+  commercially licensed model, for monetised videos: LTX-Video 2B distilled is fast and free below US$10M annual
+  revenue, Wan 2.2 5B is Apache-2.0 but slower. The plan approval card warns about this (`/api/plan/licence-check`)
+  and offers the switch; the defaults are never changed silently.
 - **MusicGen / AudioGen** weights: CC BY-NC 4.0, non-commercial.
 - **Flux.1 Dev**: non-commercial weights (outputs may be used commercially under its licence).
 - **F5-TTS** weights: CC BY-NC 4.0.
@@ -95,3 +99,12 @@ renamed, disk space checked first), `GET /api/models/downloads`, `POST /api/mode
 `DELETE /api/models/custom/{model_id}` (also clears any choice pointing at it).
 The first-run check (`GET /api/status?setup=true`) lists the files of the *chosen* video/image models, with the
 `model_id`, `url` and `size_gb` from this catalog.
+
+## Starter pack (Prompt B13)
+
+Setup check → "Starter pack for <VRAM group>" offers one confirmed click for a minimal commercial-safe set: the tier's
+chat model when it is Apache-2.0 and under 10 GB (else the largest such model that fits; 6 GB's Llama 3.2 is only
+"limited" so Qwen 2.5 is used), Wan 2.1 1.3B + umt5 text encoder + VAE, Kokoro and Whisper small. The CausVid LoRA
+(CC BY-NC-SA) is an unticked opt-in with its licence shown; without it the pack offers to switch the video preset to
+Quality. ComfyUI downloads resume from `<file>.part` with an HTTP Range request (a server that ignores Range restarts the
+file) and keep the `.part` after a failure or cancel; Kokoro and Whisper download from Hugging Face on first use.

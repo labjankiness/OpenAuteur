@@ -4,6 +4,8 @@ import type { Timeline } from '../types/timeline';
 import {
   addMarker,
   adjacentMarker,
+  closeMarkerGaps,
+  shiftMarkersRight,
   contentEnd,
   deleteMarker,
   fitZoom,
@@ -16,6 +18,7 @@ import {
   setTransitionDuration,
   transitionLength,
   copyClips,
+  deleteClip,
   createEmptyTimeline,
   crossfadeHeldClips,
   pasteClips,
@@ -132,6 +135,18 @@ describe('timelineOps', () => {
     server.tracks.video_main[0].source_path = 'proj_001/gen/a.mp4';
     const merged = findClip(mergeServerTimeline(local, server), 'a')!.clip;
     expect(merged).toMatchObject({ prompt: 'local edit', status: 'failed', source_path: 'proj_001/gen/a.mp4' });
+  });
+
+  it('keeps the upscale original and the seed a Pro clip was generated with', () => {
+    const local = updateClip(withClip(), 'a', { gen_overrides: { model: null, seed: null, steps: 12, cfg: null } });
+    const server = structuredClone(withClip());
+    server.tracks.video_main[0].source_path = 'p/gen/a_up.mp4';
+    server.tracks.video_main[0].source_original_path = 'p/gen/a.mp4';
+    server.tracks.video_main[0].gen_overrides = { model: null, seed: 99, steps: 8, cfg: null };
+    const merged = findClip(mergeServerTimeline(local, server), 'a')!.clip;
+    expect(merged).toMatchObject({ source_original_path: 'p/gen/a.mp4', gen_overrides: { seed: 99, steps: 12 } });
+    const plain = findClip(mergeServerTimeline(withClip(), server), 'a')!.clip;
+    expect(plain.gen_overrides ?? null).toBeNull(); // no overrides set: stays random on regenerate
   });
 
   it('new projects get distinct, API-safe ids', () => {
@@ -440,6 +455,24 @@ describe('insert edits', () => {
   });
 });
 
+describe('linked insert razors a straddling caption', () => {
+  it('splits a caption across the insert point and moves only its tail', () => {
+    const tl = createEmptyTimeline();
+    tl.tracks.voiceover = [makeClip({ id: 'vo1', type: 'tts', start_sec: 0, duration_sec: 2 })];
+    tl.tracks.overlay_text = [
+      makeClip({ id: 'cap1', type: 'caption', text: 'hello there', start_sec: 1, duration_sec: 2 }),
+      makeClip({ id: 'title', type: 'text', start_sec: 0.5, duration_sec: 2 }),
+    ];
+    const out = insertClips(tl, copyClips(tl, ['vo1']), 2, true).timeline;
+    const caps = out.tracks.overlay_text.filter((c) => c.type === 'caption').map((c) => [c.start_sec, c.duration_sec, c.text]);
+    expect(caps).toEqual([[1, 1, 'hello there'], [4, 1, 'hello there']]);
+    // titles are never razored or moved
+    expect(out.tracks.overlay_text.find((c) => c.id === 'title')).toEqual(tl.tracks.overlay_text[1]);
+    // unlinked: nothing happens to captions
+    expect(insertClips(tl, copyClips(tl, ['vo1']), 2, false).timeline.tracks.overlay_text).toBe(tl.tracks.overlay_text);
+  });
+});
+
 describe('markers (contract v1.3.0)', () => {
   it('adds, renames, moves (kept sorted, clamped) and deletes markers', () => {
     let tl = createEmptyTimeline();
@@ -482,6 +515,62 @@ describe('markers (contract v1.3.0)', () => {
     expect(adjacentMarker(tl, 7.5, -1)).toBeNull();
     expect(adjacentMarker(tl, 10, -1)?.id).toBe(m2.id);
     expect(contentEnd(tl)).toBe(9);
+  });
+});
+
+describe('markers follow edits', () => {
+  function edited(): Timeline {
+    let tl = createEmptyTimeline();
+    tl.tracks.video_main = [
+      makeClip({ id: 'v1', type: 'media_video', start_sec: 0, duration_sec: 2 }),
+      makeClip({ id: 'v2', type: 'media_video', start_sec: 2, duration_sec: 2 }),
+      makeClip({ id: 'v3', type: 'media_video', start_sec: 4, duration_sec: 2 }),
+    ];
+    for (const t of [1, 3, 5]) tl = addMarker(tl, t, { label: `m${t}` }).timeline;
+    return tl;
+  }
+  const times = (tl: Timeline) => tl.markers.map((m) => [m.label, m.time_sec]);
+
+  it('insert edits move markers at or after the insert point right by the inserted length', () => {
+    const tl = edited();
+    const { timeline } = insertClips(tl, copyClips(tl, ['v1']), 3); // 2 s inserted at 3 s
+    expect(times(timeline)).toEqual([['m1', 1], ['m3', 5], ['m5', 7]]);
+    expect(times(tl)).toEqual([['m1', 1], ['m3', 3], ['m5', 5]]); // input untouched
+  });
+
+  it('a no-op insert (locked track) leaves markers alone', () => {
+    const tl = edited();
+    tl.track_state.video_main.locked = true;
+    expect(insertClips(tl, copyClips(tl, ['v1']), 3).timeline).toBe(tl);
+  });
+
+  it('ripple delete closes the gap for later markers and pulls in ones inside the cut', () => {
+    const tl = edited();
+    const out = rippleDelete(tl, ['v2']); // removes 2-4 s
+    expect(times(out)).toEqual([['m1', 1], ['m3', 2], ['m5', 3]]);
+  });
+
+  it('ripple delete counts overlapping cuts on different tracks once and ignores locked tracks', () => {
+    const tl = edited();
+    tl.tracks.b_roll = [makeClip({ id: 'b', type: 'media_video', start_sec: 2, duration_sec: 2 })];
+    expect(times(rippleDelete(tl, ['v2', 'b']))).toEqual([['m1', 1], ['m3', 2], ['m5', 3]]);
+    tl.track_state.video_main.locked = true;
+    expect(rippleDelete(tl, ['v2'])).toBe(tl);
+  });
+
+  it('plain delete and markerless timelines are untouched', () => {
+    const tl = edited();
+    expect(times(deleteClip(tl, 'v2'))).toEqual(times(tl));
+    const bare = createEmptyTimeline();
+    bare.tracks.video_main = [makeClip({ id: 'a', type: 'media_video', start_sec: 0, duration_sec: 2 })];
+    expect(rippleDelete(bare, ['a']).markers).toEqual([]);
+  });
+
+  it('helpers return the same array when nothing moves', () => {
+    const tl = edited();
+    expect(shiftMarkersRight(tl.markers, 9, 2)).toBe(tl.markers);
+    expect(closeMarkerGaps(tl.markers, [[8, 9]])).toBe(tl.markers);
+    expect(closeMarkerGaps(tl.markers, [[0, 2], [1, 3]]).map((m) => m.time_sec)).toEqual([0, 0, 2]);
   });
 });
 
