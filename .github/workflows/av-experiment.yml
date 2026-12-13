@@ -1,0 +1,54 @@
+# Experiment: build the installer WITH a bundled Python runtime (installer/build.py --python-runtime), so the
+# unsigned exe never runs winget/installers on first start. Manual only; nothing is published or tagged.
+# Run: Actions -> "AV experiment build" -> Run workflow (branch claude/av-experiment). Download the artifact
+# from the run page and test it against Trend Micro next to the normal release installer.
+name: AV experiment build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build environment
+        shell: pwsh
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/Scripts/python -m pip install -r backend/requirements.txt pyinstaller
+      - name: Frontend packages
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Build the installer (bundled Python runtime)
+        shell: pwsh
+        run: |
+          $runtime = Split-Path -Parent "${{ steps.py.outputs.python-path }}"
+          Write-Host "Bundling Python from $runtime"
+          backend/.venv/Scripts/python installer/build.py --sign off --python-runtime $runtime
+      - name: Checksum and Defender scan
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path . -Filter "OpenAuteur-Setup-*.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "No installer was produced." }
+          Write-Host ("{0}  {1}" -f (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower(), $exe.Name)
+          Write-Host ("Size: {0:N1} MB" -f ($exe.Length / 1MB))
+          "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          try { Start-MpScan -ScanType CustomScan -ScanPath $exe.FullName; Get-MpThreatDetection | Format-List; Write-Host "Defender scan finished." }
+          catch { Write-Host "Defender scan unavailable: $_" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenAuteur-Setup-bundled-python
+          path: ${{ env.EXE_PATH }}
+          retention-days: 7
