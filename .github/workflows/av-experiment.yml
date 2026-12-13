@@ -1,10 +1,12 @@
 # Experiment: build the installer WITH a bundled Python runtime (installer/build.py --python-runtime), so the
 # unsigned exe never runs winget/installers on first start. Manual only; nothing is published or tagged.
-# Run: Actions -> "AV experiment build" -> Run workflow (branch claude/av-experiment). Download the artifact
+# Runs on every push to claude/av-experiment (the Run-workflow button only lists workflows on master). Download the artifact
 # from the run page and test it against Trend Micro next to the normal release installer.
 name: AV experiment build
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/av-experiment]   # remove before merging anything to master
 permissions:
   contents: read
 jobs:
