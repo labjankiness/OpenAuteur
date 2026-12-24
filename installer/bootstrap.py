@@ -78,6 +78,8 @@ def python_candidates() -> list[list[str]]:
         frameworks = Path("/Library/Frameworks/Python.framework/Versions")
         found += [[str(frameworks / f"3.{minor}" / "bin" / "python3")] for minor in (12, 11, 13, 10)
                   if (frameworks / f"3.{minor}" / "bin" / "python3").is_file()]
+    if sys.platform.startswith("linux"):
+        found += [[exe] for exe in (shutil.which(f"python3.{minor}") for minor in (12, 11, 13, 10)) if exe]
     for name in ("python3", "python"):
         exe = shutil.which(name)
         if exe and "WindowsApps" not in exe and exe != "/usr/bin/python3":  # Store alias / macOS stub
@@ -124,6 +126,11 @@ def install_python() -> None:
     install_python_with_winget()
 
 
+LINUX_PYTHON_HELP = ("Python 3.10-3.13 with venv is needed. Install it with your package manager, e.g. "
+                     "Ubuntu/Debian: sudo apt install python3 python3-venv; Fedora: sudo dnf install python3; "
+                     "then start OpenAuteur again.")
+
+
 def python_install_question() -> str:
     if sys.platform == "darwin":
         return "Python 3.10-3.13 was not found. Install Python 3.12 now with Homebrew (about 60 MB)?"
@@ -166,6 +173,8 @@ def ensure_environment(root: Path) -> Path:
         say("First start: setting up OpenAuteur's Python environment (a few minutes, needs internet).")
         base = find_python()
         if base is None:
+            if sys.platform.startswith("linux"):
+                raise SetupError(LINUX_PYTHON_HELP)
             if not ask(python_install_question()):
                 raise SetupError("Python is needed. Install Python 3.12 from https://www.python.org/downloads/ and start OpenAuteur again.")
             install_python()
@@ -173,7 +182,9 @@ def ensure_environment(root: Path) -> Path:
             if base is None:
                 raise SetupError("Python was installed but can't be found yet. Close this window and start OpenAuteur again.")
         say(f"Creating the environment with {' '.join(base)}...")
-        run_checked([*base, "-m", "venv", str(venv)], "Creating the Python environment")
+        if subprocess.run([*base, "-m", "venv", str(venv)], check=False).returncode != 0:
+            raise SetupError(LINUX_PYTHON_HELP if sys.platform.startswith("linux") else
+                             "Creating the Python environment failed; see the messages above.")
         python = venv_python(venv)
         if python is None:
             raise SetupError(f"The Python environment in {venv} was not created.")

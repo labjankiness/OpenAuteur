@@ -94,3 +94,8 @@ test('macOS keeps ComfyUI out of the app bundle', () => {
   assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('/Users/me', 'OpenAuteur', 'ComfyUI'));
   assert.ok(cmd.command.endsWith(path.join('engine', 'OpenAuteur-engine')));
 });
+
+test('Linux keeps ComfyUI out of the read-only AppImage', () => {
+  const cmd = engine.engineCommand({ packaged: true, resourcesPath: '/tmp/.mount_OpenAu/resources', userData: '/home/me/.config/OpenAuteur', port: 8000, platform: 'linux', env: {}, home: '/home/me' });
+  assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('/home/me', 'OpenAuteur', 'ComfyUI'));
+});

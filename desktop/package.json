@@ -12,7 +12,8 @@
     "start": "electron .",
     "test": "node --test test/",
     "pack": "electron-builder --win --dir --publish never",
-    "pack:mac": "electron-builder --mac dmg --arm64 --publish never"
+    "pack:mac": "electron-builder --mac dmg --arm64 --publish never",
+    "pack:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^45.6.2",
@@ -85,6 +86,19 @@
     },
     "dmg": {
       "title": "OpenAuteur ${version}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "AudioVideo",
+      "artifactName": "OpenAuteur-${version}-x86_64.${ext}",
+      "publish": null
     }
   }
 }
