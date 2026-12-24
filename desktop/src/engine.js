@@ -59,9 +59,9 @@ function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, plat
         ...userDataEnv(userData),
         OPENAUTEUR_APP_ROOT: appRoot,
         // Windows: ComfyUI installs side by side with the exe (<install folder>/ComfyUI; resources/ sits next to the
-        // exe). macOS: never inside OpenAuteur.app (updates replace the bundle), so ~/OpenAuteur/ComfyUI.
+        // exe). macOS/Linux: never inside OpenAuteur.app or the read-only AppImage, so ~/OpenAuteur/ComfyUI.
         OPENAUTEUR_COMFYUI_DEFAULT_DIR:
-          platform === 'darwin' ? path.join(home, 'OpenAuteur', 'ComfyUI') : path.join(path.dirname(resourcesPath), 'ComfyUI'),
+          platform === 'win32' ? path.join(path.dirname(resourcesPath), 'ComfyUI') : path.join(home, 'OpenAuteur', 'ComfyUI'),
         OPENAUTEUR_EDITION: readEdition(path.dirname(resourcesPath)),
       },
     };

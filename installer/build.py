@@ -295,9 +295,24 @@ def build_mac(version: str) -> Path:
     return out
 
 
+def build_linux(version: str) -> Path:
+    """Linux (x86_64): electron-builder AppImage. Experimental, built only by hand (linux-build.yml)."""
+    npm = shutil.which("npm")
+    if not npm:
+        raise SystemExit("npm is needed to build the desktop app (https://nodejs.org).")
+    desktop = ROOT / "desktop"
+    if not (desktop / "node_modules" / "electron-builder").is_dir():
+        run([npm, "ci" if (desktop / "package-lock.json").is_file() else "install", "--no-audit", "--no-fund"], desktop)
+    run([npm, "run", "pack:linux", "--", f"-c.extraMetadata.version={version}"], desktop)
+    out = DIST / "desktop" / f"OpenAuteur-{version}-x86_64.AppImage"
+    if not out.is_file():
+        raise SystemExit(f"{out.name} was not produced.")
+    return out
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
-    parser.add_argument("--target", choices=["desktop", "inno", "mac"], default="desktop")
+    parser.add_argument("--target", choices=["desktop", "inno", "mac", "linux"], default="desktop")
     parser.add_argument("--version", default=app_version(), help="default: APP_VERSION in backend/version.py")
     parser.add_argument("--edition", choices=["amd"], default="",
                         help="build a variant installer: amd = AMD beta (DirectML, image-only starter pack), desktop target only")
@@ -308,6 +323,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     signer = resolve_signer(args.sign)
     if not args.skip_frontend:
         build_frontend()
+    if args.target == "linux":
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version, None), engine_subdir=True)
+        print(f"[build] linux app: {build_linux(args.version)}")
+        return 0
     if args.target == "mac":
         stage(freeze_bootstrap("OpenAuteur-engine", args.version, None), engine_subdir=True)
         out = build_mac(args.version)

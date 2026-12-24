@@ -1,0 +1,44 @@
+# Linux (x86_64) AppImage of the desktop app. EXPERIMENTAL and separate from releases: run it by hand
+# (Actions -> Linux build -> Run workflow); the AppImage is attached to the run as the "OpenAuteur-linux"
+# artifact. See docs/LINUX.md.
+name: Linux build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Version
+        run: |
+          VERSION=$(python3 -c "import re;print(re.search(r'APP_VERSION\s*=\s*\"([^\"]+)\"', open('backend/version.py').read()).group(1))")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build tools
+        run: python -m pip install pyinstaller
+      - name: Frontend packages
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Build the app
+        run: python installer/build.py --target linux --sign off
+      - name: Checksum
+        run: |
+          APP="dist/desktop/OpenAuteur-$VERSION-x86_64.AppImage"
+          test -f "$APP"
+          sha256sum "$APP" | sed 's#dist/desktop/##' > "$APP.sha256"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: OpenAuteur-linux
+          path: |
+            ${{ env.APP }}
+            ${{ env.APP }}.sha256
+          retention-days: 14
