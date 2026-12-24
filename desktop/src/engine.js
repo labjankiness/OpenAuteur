@@ -13,6 +13,7 @@
 
 const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 
 const HOST = '127.0.0.1';
@@ -42,7 +43,7 @@ function readEdition(installDir) {
  * The command that starts the engine.
  * @returns {{command: string, args: string[], cwd: string, env: Record<string, string>}}
  */
-function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, platform = process.platform, env = process.env }) {
+function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, platform = process.platform, env = process.env, home = os.homedir() }) {
   const common = ['--no-browser', '--backend-port', String(port)];
   const baseEnv = { ...env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' };
   if (packaged) {
@@ -57,8 +58,10 @@ function engineCommand({ packaged, resourcesPath, repoRoot, userData, port, plat
         ...baseEnv,
         ...userDataEnv(userData),
         OPENAUTEUR_APP_ROOT: appRoot,
-        // ComfyUI installs side by side with the exe (<install folder>/ComfyUI); resources/ sits next to the exe.
-        OPENAUTEUR_COMFYUI_DEFAULT_DIR: path.join(path.dirname(resourcesPath), 'ComfyUI'),
+        // Windows: ComfyUI installs side by side with the exe (<install folder>/ComfyUI; resources/ sits next to the
+        // exe). macOS: never inside OpenAuteur.app (updates replace the bundle), so ~/OpenAuteur/ComfyUI.
+        OPENAUTEUR_COMFYUI_DEFAULT_DIR:
+          platform === 'darwin' ? path.join(home, 'OpenAuteur', 'ComfyUI') : path.join(path.dirname(resourcesPath), 'ComfyUI'),
         OPENAUTEUR_EDITION: readEdition(path.dirname(resourcesPath)),
       },
     };

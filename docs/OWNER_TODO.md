@@ -50,6 +50,16 @@ Everything only the owner can do, step by step. Click a line to open it. Claude 
 2. Send the file (or a few exported frames) to Claude in this chat. Claude swaps it into the website demo and README and adds a gallery.
 </details>
 
+<details>
+<summary><b>Test the Mac build (M1 Max)</b></summary>
+
+1. GitHub -> **Actions** -> **Mac build** (left list) -> **Run workflow** -> branch `master` -> **Run workflow**. About 15 minutes.
+2. Open the finished run -> **Artifacts** -> download **OpenAuteur-mac** (a zip) -> unzip -> open the `.dmg`.
+3. Follow [MAC.md](MAC.md): drag to Applications, then System Settings -> Privacy & Security -> **Open Anyway**.
+4. Install first: `brew install ffmpeg python@3.12`, and Ollama.
+5. In the app: Setup check -> **Set up everything** -> make a short video. Tell Claude what failed (screenshot, or **Help -> Show engine log**).
+</details>
+
 ## When a new version is needed
 
 <details>

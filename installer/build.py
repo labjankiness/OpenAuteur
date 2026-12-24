@@ -126,9 +126,11 @@ def version_resource(version: str, description: str = "OpenAuteur engine") -> st
     )
 
 
-def freeze_command(name: str, version_file: Path) -> list[str]:
+def freeze_command(name: str, version_file: Path, platform: str = sys.platform) -> list[str]:
+    # --version-file (the exe's Details tab) exists only on Windows.
+    version = ["--version-file", str(version_file)] if platform == "win32" else []
     return [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--noupx", "--console",
-            "--name", name, "--version-file", str(version_file), "--distpath", str(BUILD / "exe"),
+            "--name", name, *version, "--distpath", str(BUILD / "exe"),
             "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD), str(ROOT / "installer" / "bootstrap.py")]
 
 
@@ -277,9 +279,25 @@ def resolve_signer(mode: str, env=os.environ) -> Optional[signing.Signer]:
     return signer
 
 
+def build_mac(version: str) -> Path:
+    """macOS (Apple Silicon): electron-builder makes OpenAuteur.app and packs it into a DMG. Ad-hoc signed only
+    (no Apple Developer ID), so the first start needs System Settings -> Privacy & Security -> Open Anyway."""
+    npm = shutil.which("npm")
+    if not npm:
+        raise SystemExit("npm is needed to build the desktop app (https://nodejs.org).")
+    desktop = ROOT / "desktop"
+    if not (desktop / "node_modules" / "electron-builder").is_dir():
+        run([npm, "ci" if (desktop / "package-lock.json").is_file() else "install", "--no-audit", "--no-fund"], desktop)
+    run([npm, "run", "pack:mac", "--", f"-c.extraMetadata.version={version}"], desktop)
+    out = DIST / "desktop" / f"OpenAuteur-{version}-arm64.dmg"
+    if not out.is_file():
+        raise SystemExit(f"{out.name} was not produced.")
+    return out
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OpenAuteur Windows installer.")
-    parser.add_argument("--target", choices=["desktop", "inno"], default="desktop")
+    parser.add_argument("--target", choices=["desktop", "inno", "mac"], default="desktop")
     parser.add_argument("--version", default=app_version(), help="default: APP_VERSION in backend/version.py")
     parser.add_argument("--edition", choices=["amd"], default="",
                         help="build a variant installer: amd = AMD beta (DirectML, image-only starter pack), desktop target only")
@@ -290,6 +308,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     signer = resolve_signer(args.sign)
     if not args.skip_frontend:
         build_frontend()
+    if args.target == "mac":
+        stage(freeze_bootstrap("OpenAuteur-engine", args.version, None), engine_subdir=True)
+        out = build_mac(args.version)
+        print(f"[build] mac app: {out}")
+        return 0
     if args.target == "desktop":
         stage(freeze_bootstrap("OpenAuteur-engine", args.version, signer), engine_subdir=True)
         out = build_desktop(args.version, signer, args.edition)

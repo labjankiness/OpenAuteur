@@ -56,3 +56,7 @@ Separate installer for AMD / older GPUs (see [AMD.md](AMD.md)). It never touches
 1. The version must already be merged (same `APP_VERSION` as the main build).
 2. **Owner:** Releases -> Draft a new release -> **new tag `amd-vX.Y.Z-beta.N`** (lowercase, e.g. `amd-v0.3.1-beta.1`) on `master` -> title e.g. `OpenAuteur AMD beta` -> **tick "Set as a pre-release"** -> Publish. (Or Actions -> *Release AMD beta* -> Run workflow with an existing tag.)
 3. `.github/workflows/release-amd.yml` builds it (`installer/build.py --edition amd`) and attaches the exe plus its `.sha256`.
+
+## macOS build
+
+`.github/workflows/mac-build.yml` builds `OpenAuteur-<v>-arm64.dmg` on a GitHub Apple Silicon runner (`installer/build.py --target mac`). On a `v*` release, `release.yml` runs it after the Windows job and attaches the DMG, its `.sha256` and the fixed-name `OpenAuteur-mac.dmg` to the same release. Run it by hand (Actions -> Mac build -> Run workflow) for a test build: the DMG is then a run artifact, not a release file. Ad-hoc signed only; see [MAC.md](MAC.md).

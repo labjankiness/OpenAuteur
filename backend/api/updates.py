@@ -9,6 +9,7 @@ click-only download link. Opt out with the ``check_updates`` setting (then no re
 from __future__ import annotations
 
 import re
+import sys
 import threading
 import time
 from typing import Any, Optional
@@ -31,6 +32,7 @@ CACHE_TTL_SEC = 6 * 3600.0
 FAILURE_TTL_SEC = 15 * 60.0  # offline: don't retry on every Settings open, but sooner than a good answer expires
 MAX_NOTES_CHARS = 4000
 _TRUSTED_HOSTS = ("github.com", "githubusercontent.com")
+IN_APP_INSTALL = sys.platform == "win32"  # the in-app updater runs the Windows installer; other systems get links
 
 _SEMVER = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
 
@@ -105,8 +107,23 @@ def pick_installer(assets: Any) -> Optional[dict[str, str]]:
     return None
 
 
-def pick_installer_asset(assets: Any) -> Optional[str]:
-    """Download link of the Windows installer among a release's assets (``OpenAuteur-Setup-<v>.exe``)."""
+def pick_mac_asset(assets: Any) -> Optional[str]:
+    """Download link of the macOS disk image (``OpenAuteur-<v>-arm64.dmg``, else the fixed-name copy)."""
+    if not isinstance(assets, list):
+        return None
+    dmgs = [a for a in assets if isinstance(a, dict) and str(a.get("name", "")).lower().endswith(".dmg")]
+    dmgs.sort(key=lambda a: 0 if re.search(r"\d+\.\d+\.\d+", str(a.get("name", ""))) else 1)
+    for asset in dmgs:
+        url = _trusted_url(asset.get("browser_download_url"))
+        if url:
+            return url
+    return None
+
+
+def pick_installer_asset(assets: Any, platform: str = sys.platform) -> Optional[str]:
+    """Download link of this platform's installer (Windows ``OpenAuteur-Setup-<v>.exe``, macOS the ``.dmg``)."""
+    if platform == "darwin":
+        return pick_mac_asset(assets)
     found = pick_installer(assets)
     return found["url"] if found else None
 
@@ -118,7 +135,8 @@ def _result(latest: Optional[str], release: Optional[dict[str, Any]], error: Opt
         "latest": latest,
         "release_url": _trusted_url(release.get("html_url")) or RELEASES_PAGE,
         "installer_asset_url": pick_installer_asset(release.get("assets")),
-        "installer": pick_installer(release.get("assets")),
+        # In-app install is Windows-only for now; macOS gets the .dmg link instead.
+        "installer": pick_installer(release.get("assets")) if IN_APP_INSTALL else None,
         "notes": notes[:MAX_NOTES_CHARS] if isinstance(notes, str) and notes.strip() else None,
         "error": error,
     }
