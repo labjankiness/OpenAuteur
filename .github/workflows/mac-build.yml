@@ -22,13 +22,13 @@ jobs:
     runs-on: macos-latest  # Apple Silicon (arm64); macos-14 images are retired
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Version
@@ -53,7 +53,7 @@ jobs:
           echo "DMG=$DMG" >> "$GITHUB_ENV"
       - name: Upload test artifact
         if: ${{ !inputs.tag }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: OpenAuteur-mac
           path: |

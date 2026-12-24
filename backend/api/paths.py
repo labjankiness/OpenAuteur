@@ -17,9 +17,17 @@ def ensure_dirs() -> None:
 def project_dir(project_id: str, *parts: str) -> Path:
     """Return ``MEDIA_ROOT/<project_id>/<parts...>``, created on demand."""
     safe_id = safe_name(project_id) or "default"
-    target = MEDIA_ROOT.joinpath(safe_id, *parts)
+    target = inside(MEDIA_ROOT, MEDIA_ROOT.joinpath(safe_id, *parts))
     target.mkdir(parents=True, exist_ok=True)
     return target
+
+
+def inside(root: Path, path: Path) -> Path:
+    """``path`` resolved, refusing anything that escapes ``root`` (via ``..``, an absolute part or a symlink)."""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        raise ValueError(f"{path.name or path} is outside {root.name or root}")
+    return resolved
 
 
 def safe_name(name: str) -> str:

@@ -90,7 +90,11 @@ def gguf_dir(settings: Any) -> Path:
 
 def local_path(settings: Any, repo: str, file: str) -> Path:
     check_names(repo, file)
-    return gguf_dir(settings) / repo.replace("/", "__") / file
+    root = gguf_dir(settings)
+    target = (root / repo.replace("/", "__") / file).resolve()
+    if not target.is_relative_to(root.resolve()):  # check_names already blocks this; defence in depth
+        raise GgufError("That file name points outside the models folder.")
+    return target
 
 
 def list_downloaded(settings: Any) -> list[dict[str, Any]]:

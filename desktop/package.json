@@ -78,7 +78,10 @@
       "artifactName": "OpenAuteur-${version}-${arch}.${ext}",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "OpenAuteur uses the microphone only when you click the mic button to speak your video idea."
-      }
+      },
+      "signIgnore": [
+        "Contents/Resources/app/engine/"
+      ]
     },
     "dmg": {
       "title": "OpenAuteur ${version}"
