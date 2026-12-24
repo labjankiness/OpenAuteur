@@ -152,12 +152,16 @@ _WRITING_WORDS = re.compile(
     r"|formulas?|equations?|sections?|checklist)\b",
     re.I,
 )
+MAX_VISUAL_PROMPT_CHARS = 4000
 NO_TEXT_HINT = "blank pages and screens with abstract scribbles, no readable writing"
 
 
 def strip_drawn_text(visual_prompt: str) -> tuple[str, list[str]]:
     """Remove words meant to be read from a visual prompt. Returns the cleaned prompt and the removed phrases."""
     removed: list[str] = []
+    # Cap the length so the text regexes stay fast on any input (CodeQL py/polynomial-redos). Image models read
+    # far fewer tokens than this anyway.
+    visual_prompt = visual_prompt[:MAX_VISUAL_PROMPT_CHARS]
     for m in _TEXT_SENTENCE.finditer(visual_prompt):
         quoted = [g for q in _QUOTED.finditer(m.group(0)) for g in q.groups() if g]
         removed.extend(quoted or [m.group(0).split(":", 1)[-1].strip(" .")])
