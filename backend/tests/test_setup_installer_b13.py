@@ -176,8 +176,8 @@ def test_torch_index_matches_the_gpu_without_torch():
     assert setup_check.torch_index_for({"devices": [{"id": "cpu", "vendor": "cpu"}]}, "Linux") == "cpu"
     assert setup_check.torch_index_for({"devices": [{"id": "dml:0", "vendor": "amd"}]}, "Windows") == "cpu"
     assert setup_check.torch_index_for(gpu(16.0), "Darwin") == "default"
-    assert setup_check.torch_install_args("cu130") == ["torch", "torchaudio", "--index-url", "https://download.pytorch.org/whl/cu130"]
-    assert setup_check.torch_install_args("default") == ["torch", "torchaudio"]
+    assert setup_check.torch_install_args("cu130") == ["torch<2.16", "torchaudio<2.16", "--index-url", "https://download.pytorch.org/whl/cu130"]
+    assert setup_check.torch_install_args("default") == ["torch<2.16", "torchaudio<2.16"]
     with pytest.raises(ValueError):
         setup_check.torch_install_args("https://evil.example/simple")
     assert "whl/cpu" in setup_check.packages_install_command("cpu") and sys.executable in setup_check.packages_install_command("cpu")

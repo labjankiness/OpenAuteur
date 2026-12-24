@@ -39,6 +39,24 @@ class Word(TypedDict):
     end: float
 
 
+def torch_compat() -> None:
+    """PyTorch 2.16 stopped exporting ``torch.jit.script`` (TorchScript is deprecated), but Kokoro's dependencies
+    still call it at import time ("module 'torch.jit' has no attribute 'script'"). Put the function back when
+    torch still ships it internally. New installs pin torch < 2.16 (``setup_check.TORCH_AUDIO_PACKAGES``)."""
+    try:
+        import torch  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    jit = getattr(torch, "jit", None)
+    if jit is not None and not hasattr(jit, "script"):
+        try:
+            from torch.jit._script import script  # type: ignore[import-not-found]
+        except ImportError:
+            return
+        jit.script = script
+        log.info("torch %s: restored torch.jit.script for Kokoro", getattr(torch, "__version__", "?"))
+
+
 def _write_wav(path: Path, samples: Any, sample_rate: int) -> None:
     try:
         import soundfile as sf  # type: ignore[import-not-found]
@@ -55,6 +73,7 @@ def _kokoro_pipeline(lang_code: str, device: str) -> Any:
         if key in _cache:
             return _cache[key]
         try:
+            torch_compat()
             from kokoro import KPipeline  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WorkerUnavailable("Narration needs Kokoro TTS: `pip install kokoro soundfile` (F5-TTS is not wired yet).") from exc
@@ -194,6 +213,7 @@ def _whisper(device: str, model_name: str | None = None) -> Any:
         if key in _cache:
             return _cache[key]
         try:
+            torch_compat()
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WorkerUnavailable("Captions need faster-whisper: `pip install faster-whisper`.") from exc

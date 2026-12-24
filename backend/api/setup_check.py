@@ -46,6 +46,8 @@ REQUIREMENTS_AI = Path(__file__).resolve().parent.parent / "requirements-ai.txt"
 # ``directml`` = torch-directml (any DirectX 12 GPU on Windows, e.g. old AMD cards; experimental, pins torch 2.4.1).
 TORCH_INDEXES = ("cu128", "cu130", "cpu", "default", "directml")
 TORCH_INDEX_BASE = "https://download.pytorch.org/whl/"
+# torch 2.16 removed torch.jit.script, which Kokoro's dependencies call at import; keep the voice stack below it.
+TORCH_AUDIO_PACKAGES = ("torch<2.16", "torchaudio<2.16")
 DIRECTML_PACKAGES = ("torch-directml", "torchvision==0.19.1", "torchaudio==2.4.1")
 
 
@@ -69,7 +71,7 @@ def torch_install_args(index: str) -> list[str]:
     if index == "directml":
         # torch-directml pulls torch 2.4.1 itself; torchvision/torchaudio must match that release.
         return list(DIRECTML_PACKAGES)
-    args = ["torch", "torchaudio"]
+    args = list(TORCH_AUDIO_PACKAGES)
     return args if index == "default" else args + ["--index-url", f"{TORCH_INDEX_BASE}{index}"]
 
 

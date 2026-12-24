@@ -49,11 +49,20 @@ def installed_torch_version() -> Optional[str]:
         return None
 
 
+def torch_too_new(version: str) -> bool:
+    """Whether an installed torch is 2.16+ (no ``torch.jit.script``; the voice packages need an older one)."""
+    try:
+        major, minor = (int(p) for p in version.split("+")[0].split(".")[:2])
+    except ValueError:
+        return False
+    return (major, minor) >= (2, 16)
+
+
 def build_steps(index: str, torch_version: Optional[str], requirements: Path) -> list[dict[str, Any]]:
     """The pip invocations to run, as ``{"label", "argv" | None, "note"}``; ``argv`` None = step skipped."""
     py = sys.executable
     steps: list[dict[str, Any]] = []
-    if torch_version:
+    if torch_version and not torch_too_new(torch_version):
         steps.append({"label": "PyTorch", "argv": None, "note": f"PyTorch {torch_version} is already installed; keeping it."})
     else:
         steps.append({"label": f"PyTorch ({index})", "argv": [py, "-m", "pip", "install", *PIP_FLAGS, *setup_check.torch_install_args(index)], "note": ""})
