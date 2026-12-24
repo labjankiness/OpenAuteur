@@ -64,6 +64,7 @@ On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. The Setup 
 | Topic | Where |
 |---|---|
 | Full feature list | [docs/FEATURES.md](docs/FEATURES.md) |
+| Model licences: what you may monetise | [docs/MODEL_LICENSES.md](docs/MODEL_LICENSES.md) |
 | macOS, Apple Silicon (beta, untested) | [docs/MAC.md](docs/MAC.md) |
 | Linux AppImage (experimental, untested) | [docs/LINUX.md](docs/LINUX.md) |
 | AMD / older GPUs (experimental beta) | [docs/AMD.md](docs/AMD.md) |
