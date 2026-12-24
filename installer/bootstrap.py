@@ -1,4 +1,4 @@
-"""``OpenAuteur.exe``: first-run setup, then the normal launcher. Frozen with PyInstaller (``installer/build.py``).
+"""``OpenAuteur.exe`` (``OpenAuteur-engine`` on macOS): first-run setup, then the normal launcher. Frozen with PyInstaller (``installer/build.py``).
 
 The installer copies the app (backend source, ``shared/``, the built editor, ``launch.py``) next to this exe.
 On every start this program:
@@ -70,9 +70,17 @@ def python_candidates() -> list[list[str]]:
     py = shutil.which("py")
     if py:
         found += [[py, f"-3.{minor}"] for minor in (12, 11, 13, 10)]
+    if sys.platform == "darwin":
+        # Homebrew (Apple Silicon, then Intel) and python.org installs. /usr/bin/python3 is skipped: it is an old
+        # 3.9 at best, and without the Xcode command line tools it pops up an install dialog instead of running.
+        for base in ("/opt/homebrew/bin", "/usr/local/bin"):
+            found += [[f"{base}/python3.{minor}"] for minor in (12, 11, 13, 10) if Path(f"{base}/python3.{minor}").is_file()]
+        frameworks = Path("/Library/Frameworks/Python.framework/Versions")
+        found += [[str(frameworks / f"3.{minor}" / "bin" / "python3")] for minor in (12, 11, 13, 10)
+                  if (frameworks / f"3.{minor}" / "bin" / "python3").is_file()]
     for name in ("python3", "python"):
         exe = shutil.which(name)
-        if exe and "WindowsApps" not in exe:  # the Microsoft Store alias only opens the Store
+        if exe and "WindowsApps" not in exe and exe != "/usr/bin/python3":  # Store alias / macOS stub
             found.append([exe])
     local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python"
     if local.is_dir():
@@ -102,6 +110,24 @@ def ask(question: str) -> bool:
         return input(f"[OpenAuteur] {question} [Y/n] ").strip().lower() in {"", "y", "yes"}
     except EOFError:
         return False
+
+
+def install_python() -> None:
+    """Install Python 3.12 for the user: winget on Windows, Homebrew on macOS."""
+    if sys.platform == "darwin":
+        brew = shutil.which("brew") or next((b for b in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew") if Path(b).is_file()), None)
+        if not brew:
+            raise SetupError("Python 3.12 is needed. Install it from https://www.python.org/downloads/macos/ and start OpenAuteur again.")
+        say("Installing Python 3.12 with Homebrew...")
+        subprocess.run([brew, "install", "python@3.12"], check=False)
+        return
+    install_python_with_winget()
+
+
+def python_install_question() -> str:
+    if sys.platform == "darwin":
+        return "Python 3.10-3.13 was not found. Install Python 3.12 now with Homebrew (about 60 MB)?"
+    return "Python 3.10-3.13 was not found. Install Python 3.12 now with winget (about 30 MB)?"
 
 
 def install_python_with_winget() -> None:
@@ -140,9 +166,9 @@ def ensure_environment(root: Path) -> Path:
         say("First start: setting up OpenAuteur's Python environment (a few minutes, needs internet).")
         base = find_python()
         if base is None:
-            if not ask("Python 3.10-3.13 was not found. Install Python 3.12 now with winget (about 30 MB)?"):
+            if not ask(python_install_question()):
                 raise SetupError("Python is needed. Install Python 3.12 from https://www.python.org/downloads/ and start OpenAuteur again.")
-            install_python_with_winget()
+            install_python()
             base = find_python()
             if base is None:
                 raise SetupError("Python was installed but can't be found yet. Close this window and start OpenAuteur again.")

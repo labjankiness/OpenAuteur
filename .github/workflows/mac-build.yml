@@ -1,0 +1,67 @@
+# macOS (Apple Silicon) build of the desktop app.
+#
+# Test build:  Actions -> Mac build -> Run workflow (branch master). The DMG is attached to the run as an
+#              artifact ("OpenAuteur-mac"); download it from the run page.
+# Releases:    release.yml calls this after the Windows installer is published, and the DMG is added to the
+#              same GitHub release.
+# The app is ad-hoc signed only (no Apple Developer ID): first start needs System Settings -> Privacy &
+# Security -> Open Anyway. See docs/MAC.md.
+name: Mac build
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to build and attach the DMG to"
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Version
+        run: |
+          VERSION=$(python3 -c "import re;print(re.search(r'APP_VERSION\s*=\s*\"([^\"]+)\"', open('backend/version.py').read()).group(1))")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build environment
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/python -m pip install -r backend/requirements.txt pyinstaller
+      - name: Frontend packages
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Build the app
+        run: backend/.venv/bin/python installer/build.py --target mac --sign off
+      - name: Checksum and fixed-name copy
+        run: |
+          DMG="dist/desktop/OpenAuteur-$VERSION-arm64.dmg"
+          test -f "$DMG"
+          shasum -a 256 "$DMG" | sed 's#dist/desktop/##' > "$DMG.sha256"
+          cp "$DMG" dist/desktop/OpenAuteur-mac.dmg
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+      - name: Upload test artifact
+        if: ${{ !inputs.tag }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenAuteur-mac
+          path: |
+            ${{ env.DMG }}
+            ${{ env.DMG }}.sha256
+          retention-days: 14
+      - name: Attach to the release
+        if: ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" "$DMG" "$DMG.sha256" dist/desktop/OpenAuteur-mac.dmg --clobber --repo "${{ github.repository }}"

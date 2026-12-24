@@ -64,6 +64,7 @@ On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. The Setup 
 | Topic | Where |
 |---|---|
 | Full feature list | [docs/FEATURES.md](docs/FEATURES.md) |
+| macOS, Apple Silicon (beta, untested) | [docs/MAC.md](docs/MAC.md) |
 | AMD / older GPUs (experimental beta) | [docs/AMD.md](docs/AMD.md) |
 | Desktop app, installer, code signing | [docs/DESKTOP.md](docs/DESKTOP.md) |
 | ComfyUI install, auto-start | [docs/COMFYUI.md](docs/COMFYUI.md) |

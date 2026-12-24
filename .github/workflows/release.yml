@@ -84,3 +84,12 @@ jobs:
 
             SHA-256: `${{ env.EXE_SHA256 }}`
           generate_release_notes: true
+
+  mac-app:
+    # Runs after the Windows installer is published, so a Mac problem never blocks the Windows release.
+    needs: windows-installer
+    uses: ./.github/workflows/mac-build.yml
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+    permissions:
+      contents: write

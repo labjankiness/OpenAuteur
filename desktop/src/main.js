@@ -87,6 +87,7 @@ function setupPermissions() {
 
 function setupMenu() {
   const template = [
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [{ role: 'quit', label: 'Quit OpenAuteur' }] },
     { role: 'editMenu' },
     {

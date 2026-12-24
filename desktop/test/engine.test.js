@@ -88,3 +88,9 @@ test('in-app update: only a verified installer in the updates folder can be run'
   fs.writeFileSync(file, 'tampered');
   assert.match(update.checkInstaller(dir, '1.2.3').error, /checksum/);
 });
+
+test('macOS keeps ComfyUI out of the app bundle', () => {
+  const cmd = engine.engineCommand({ packaged: true, resourcesPath: '/Applications/OpenAuteur.app/Contents/Resources', userData: '/Users/me/Library/Application Support/OpenAuteur', port: 8000, platform: 'darwin', env: {}, home: '/Users/me' });
+  assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('/Users/me', 'OpenAuteur', 'ComfyUI'));
+  assert.ok(cmd.command.endsWith(path.join('engine', 'OpenAuteur-engine')));
+});

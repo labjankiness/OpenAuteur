@@ -33,6 +33,7 @@ def fake_client(sha_text: str):
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAUTEUR_UPDATES_DIR", str(tmp_path / "updates"))
+    monkeypatch.setattr(updates, "IN_APP_INSTALL", True)
     updates.clear_cache()
     monkeypatch.setattr(updates, "fetch_latest", lambda: updates._result("9.9.9", RELEASE, None))
     update_install.job.reset()
@@ -91,3 +92,12 @@ def test_nothing_to_download_when_up_to_date(env, monkeypatch):
     monkeypatch.setattr(updates, "fetch_latest", lambda: updates._result("0.0.1", {**RELEASE, "tag_name": "v0.0.1"}, None))
     updates.clear_cache()
     assert TestClient(app).post("/api/updates/download", json={"confirm": True}).status_code == 409
+
+
+def test_mac_gets_the_dmg_link_and_no_in_app_install():
+    assets = RELEASE["assets"] + [
+        {"name": "OpenAuteur-mac.dmg", "browser_download_url": "https://github.com/x/OpenAuteur-mac.dmg"},
+        {"name": "OpenAuteur-9.9.9-arm64.dmg", "browser_download_url": "https://github.com/x/OpenAuteur-9.9.9-arm64.dmg"},
+    ]
+    assert updates.pick_installer_asset(assets, "darwin").endswith("OpenAuteur-9.9.9-arm64.dmg")
+    assert updates.pick_installer_asset(assets, "win32").endswith("OpenAuteur-Setup-9.9.9.exe")

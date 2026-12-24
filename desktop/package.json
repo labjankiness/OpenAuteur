@@ -11,7 +11,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/",
-    "pack": "electron-builder --win --dir --publish never"
+    "pack": "electron-builder --win --dir --publish never",
+    "pack:mac": "electron-builder --mac dmg --arm64 --publish never"
   },
   "devDependencies": {
     "electron": "^45.6.2",
@@ -46,11 +47,41 @@
       {
         "from": "../build/installer/stage",
         "to": "app",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
-      "target": [{ "target": "dir", "arch": ["x64"] }]
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "OpenAuteur-${version}-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "OpenAuteur uses the microphone only when you click the mic button to speak your video idea."
+      }
+    },
+    "dmg": {
+      "title": "OpenAuteur ${version}"
     }
   }
 }
