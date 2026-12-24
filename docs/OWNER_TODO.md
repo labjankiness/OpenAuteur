@@ -4,6 +4,18 @@ Everything only the owner can do, step by step. Click a line to open it. Claude 
 
 ## Do now
 
+<details open>
+<summary><b>▶ Resume here next time: Mac test + 0.3.3 release (paused 2026-12-24)</b></summary>
+
+Where we stopped: the Mac app installs and runs; ComfyUI and the starter models were set up; Kokoro/Whisper failed (fixed in the newest Mac build); Ollama is running via `brew services start ollama`, but Setup check still showed it as not running; the app needed a force-quit.
+
+1. Download the newest Mac build: Actions → **Mac build** → newest green run → Artifacts → **OpenAuteur-mac**. Replace the app, Open Anyway.
+2. Setup check: Ollama row. If it says the model is missing: `ollama pull qwen2.5:7b`. If "not running", tell Claude.
+3. **Set up everything** again → Kokoro/Whisper should pass.
+4. Make one short video. Note anything odd, and whether ⌘Q quits the app.
+5. Tell Claude the results. Then follow [release-notes/v0.3.3-draft.md](release-notes/v0.3.3-draft.md).
+</details>
+
 <details>
 <summary><b>1. Merge the open pull request(s)</b></summary>
 
