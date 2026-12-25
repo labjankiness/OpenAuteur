@@ -168,6 +168,18 @@ def visual_device(settings: Any, compute: dict[str, Any]) -> str:
     return resolve_render_lanes(cfg, compute)[1]
 
 
+def mac_tier(tier: dict[str, Any]) -> dict[str, Any]:
+    """The tier with its Apple Silicon overrides (``tier["mac"]``) applied: defaults, resolution, ComfyUI flags."""
+    mac = tier.get("mac") or {}
+    if not mac:
+        return tier
+    out = {**tier, "defaults": {**tier["defaults"], **(mac.get("defaults") or {})}, "platform": "mac"}
+    for key in ("video_resolution", "comfyui_flags"):
+        if key in mac:
+            out[key] = mac[key]
+    return out
+
+
 def choose_model(task: str, settings: Any, tier: dict[str, Any], catalog: Optional[dict[str, Any]] = None) -> tuple[Optional[dict[str, Any]], str]:
     """``(model, source)`` for one task: the user's choice when it is a supported catalog model of that task,
     else the tier default. ``source`` is ``"choice"`` or ``"tier"``."""
@@ -188,6 +200,8 @@ def build_profile(settings: Any, compute: dict[str, Any], catalog: Optional[dict
     device = visual_device(settings, compute)
     vram = device_vram(device, compute)
     tier = tier_for_vram(vram, catalog)
+    if compute.get("backend") == "mps" or device == "mps":
+        tier = mac_tier(tier)
     models: dict[str, Any] = {}
     for task in TASKS:
         model, source = choose_model(task, settings, tier, catalog)
@@ -206,6 +220,7 @@ def build_profile(settings: Any, compute: dict[str, Any], catalog: Optional[dict
         "visual_device": device,
         "vram_gb": vram,
         "tier": tier["id"],
+        "platform": tier.get("platform"),  # "mac" when the Apple Silicon overrides were applied
         "models": models,
         "video_resolution": tier.get("video_resolution"),
         "comfyui_flags": list(tier.get("comfyui_flags", [])),

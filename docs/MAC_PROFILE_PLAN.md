@@ -38,7 +38,7 @@ New tiers `mac_16`, `mac_32`, `mac_64` (picked by memory) with Mac-tested defaul
 - A "Draft preview" button: one very short low-resolution clip first, so the user sees results in minutes and approves the full render.
 
 ## Order of work
-1. Detection + Mac tiers (small; biggest effect on defaults).
+1. ✅ Detection + Mac tiers (done 2026-12-25: `gpu_detect.apple_silicon_info`, per-tier `mac` overrides in the catalog, `model_catalog.mac_tier`).
 2. Real progress display (needed on every platform).
 3. fp16 Wan files + ComfyUI flags for Mac, measured on the M1 Max (owner runs a timing test).
 4. Draft preview.

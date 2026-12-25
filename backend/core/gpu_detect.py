@@ -20,6 +20,31 @@ log = logging.getLogger(__name__)
 VENDORS = {0x10DE: "nvidia", 0x1002: "amd", 0x1022: "amd", 0x8086: "intel", 0x1414: "microsoft"}
 
 
+def _sysctl(name: str) -> str:
+    try:
+        out = subprocess.run(["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def apple_gpu_budget_gb(ram_gb: float) -> float:
+    """Memory macOS lets the GPU use by default: about two thirds of RAM up to 36 GB, three quarters above."""
+    return round(ram_gb * (0.67 if ram_gb <= 36 else 0.75), 1)
+
+
+def apple_silicon_info(sysctl: Any = None) -> dict[str, Any]:
+    """``{"chip": "Apple M1 Max", "ram_gb": 32.0, "gpu_budget_gb": 21.4}`` on a Mac (empty values elsewhere).
+    Unified memory is shared by CPU and GPU, so the budget, not the total, decides which models fit."""
+    read = sysctl or _sysctl
+    chip = read("machdep.cpu.brand_string") or "Apple Silicon"
+    try:
+        ram_gb = round(int(read("hw.memsize")) / 1024**3, 1)
+    except ValueError:
+        ram_gb = 0.0
+    return {"chip": chip, "ram_gb": ram_gb or None, "gpu_budget_gb": apple_gpu_budget_gb(ram_gb) if ram_gb else None}
+
+
 def nvidia_smi_devices() -> list[dict[str, Any]]:
     exe = shutil.which("nvidia-smi")
     if not exe:
