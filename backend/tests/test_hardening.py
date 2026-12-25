@@ -52,3 +52,34 @@ def test_torch_216_is_replaced_and_jit_script_restored(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "torch.jit._script", inner)
     audio_worker.torch_compat()
     assert jit.script is fake_script
+
+
+def test_mac_memory_is_measured_and_picks_the_mac_tier(monkeypatch):
+    from core import gpu_detect, gpu_scheduler, model_catalog
+
+    info = gpu_detect.apple_silicon_info(lambda k: {"hw.memsize": str(32 * 1024**3), "machdep.cpu.brand_string": "Apple M1 Max"}[k])
+    assert info == {"chip": "Apple M1 Max", "ram_gb": 32.0, "gpu_budget_gb": 21.4}
+    assert gpu_detect.apple_gpu_budget_gb(64) == 48.0
+    assert gpu_detect.apple_silicon_info(lambda k: "")["gpu_budget_gb"] is None
+
+    monkeypatch.setattr(gpu_scheduler.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(gpu_scheduler.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(gpu_scheduler.gpu_detect, "nvidia_smi_devices", lambda: [])
+    monkeypatch.setattr(gpu_scheduler.gpu_detect, "apple_silicon_info", lambda: info)
+    monkeypatch.setattr(gpu_scheduler.importlib.util, "find_spec", lambda n: object())
+    monkeypatch.delitem(gpu_scheduler.sys.modules, "torch", raising=False)
+    compute = gpu_scheduler.detect_compute_backend()
+    assert compute["backend"] == "mps" and compute["devices"][0]["memory_gb"] == 21.4
+    assert "M1 Max" in compute["devices"][0]["name"]
+
+    class S:
+        model_choices: dict = {}
+        primary_visual_device = None
+    profile = model_catalog.build_profile(S(), compute)
+    assert profile["tier"] == "16gb" and profile["platform"] == "mac"
+    assert profile["models"]["image"]["id"] == "sdxl_lightning_4step"  # no fp8 Flux on MPS
+    assert profile["comfyui_flags"] == []
+
+    big = {"backend": "mps", "devices": [{"id": "mps", "memory_gb": 36.0}]}
+    p48 = model_catalog.build_profile(S(), big)
+    assert p48["tier"] == "24gb" and p48["models"]["video"]["id"] == "wan21_1_3b"  # not the 14B fp8 on a Mac

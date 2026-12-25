@@ -62,7 +62,13 @@
       "unload_between_stages": true,
       "unload_llm_before_render": true,
       "notes": "Text encoder stays in fp8 and is offloaded to system RAM (16 GB RAM or more recommended). Audio runs after the video; every model is unloaded between stages. Measured 2026-12-09 on the RTX 5060 Ti 16 GB capped with --reserve-vram 10 --lowvram: 4 s Wan 2.1 1.3B fast clip at 360p in 18.6 s warm (330 s cold); sampling used about 5.2 GB, VAE decode peaked at 6.65 GB above idle, so a real 6 GB card relies on ComfyUI's tiled VAE fallback (not tested on one).",
-      "heading": "≤ 6 GB"
+      "heading": "≤ 6 GB",
+      "mac": {
+        "defaults": {},
+        "video_resolution": "360p",
+        "comfyui_flags": [],
+        "notes": "Apple Silicon (MPS): memory_gb is the GPU budget (about 2/3 of unified memory, 3/4 above 36 GB). Speed first: the small Wan 2.1 1.3B, fp16-friendly image model (MPS has no fp8, so fp8 files are upcast), Whisper sizes that are quick on the CPU (no MPS in CTranslate2), no --lowvram (unified memory). Untested timings; replace with M1 Max measurements."
+      }
     },
     {
       "id": "12gb",
@@ -88,7 +94,13 @@
       "unload_between_stages": true,
       "unload_llm_before_render": true,
       "notes": "Wan 2.1 1.3B at its native 480p. Wan 2.2 5B and the GGUF 14B models fit with offloading but are slow.",
-      "heading": "8–12 GB"
+      "heading": "8–12 GB",
+      "mac": {
+        "defaults": {},
+        "video_resolution": "360p",
+        "comfyui_flags": [],
+        "notes": "Apple Silicon (MPS): memory_gb is the GPU budget (about 2/3 of unified memory, 3/4 above 36 GB). Speed first: the small Wan 2.1 1.3B, fp16-friendly image model (MPS has no fp8, so fp8 files are upcast), Whisper sizes that are quick on the CPU (no MPS in CTranslate2), no --lowvram (unified memory). Untested timings; replace with M1 Max measurements."
+      }
     },
     {
       "id": "16gb",
@@ -111,7 +123,15 @@
       "unload_between_stages": true,
       "unload_llm_before_render": false,
       "notes": "Fast default (measured: about 7.6 min for a 4 s clip on an RTX 5060 Ti 16 GB, mostly model loading). Wan 2.2 5B (720p) is the step up.",
-      "heading": "16 GB"
+      "heading": "16 GB",
+      "mac": {
+        "defaults": {
+          "image": "sdxl_lightning_4step"
+        },
+        "video_resolution": "360p",
+        "comfyui_flags": [],
+        "notes": "Apple Silicon (MPS): memory_gb is the GPU budget (about 2/3 of unified memory, 3/4 above 36 GB). Speed first: the small Wan 2.1 1.3B, fp16-friendly image model (MPS has no fp8, so fp8 files are upcast), Whisper sizes that are quick on the CPU (no MPS in CTranslate2), no --lowvram (unified memory). Untested timings; replace with M1 Max measurements."
+      }
     },
     {
       "id": "24gb",
@@ -134,7 +154,18 @@
       "unload_between_stages": true,
       "unload_llm_before_render": false,
       "notes": "Wan 2.1 14B fp8 with the lightx2v 4-step LoRA: a large quality step over 1.3B.",
-      "heading": "24 GB"
+      "heading": "24 GB",
+      "mac": {
+        "defaults": {
+          "plan_llm": "qwen2.5:7b",
+          "video": "wan21_1_3b",
+          "image": "sdxl_lightning_4step",
+          "captions": "whisper_small"
+        },
+        "video_resolution": "480p",
+        "comfyui_flags": [],
+        "notes": "Apple Silicon (MPS): memory_gb is the GPU budget (about 2/3 of unified memory, 3/4 above 36 GB). Speed first: the small Wan 2.1 1.3B, fp16-friendly image model (MPS has no fp8, so fp8 files are upcast), Whisper sizes that are quick on the CPU (no MPS in CTranslate2), no --lowvram (unified memory). Untested timings; replace with M1 Max measurements."
+      }
     },
     {
       "id": "48gb",
@@ -159,7 +190,18 @@
       "unload_between_stages": false,
       "unload_llm_before_render": false,
       "notes": "Wan 2.2 A14B (both experts stay in VRAM) at 720p.",
-      "heading": "48 GB +"
+      "heading": "48 GB +",
+      "mac": {
+        "defaults": {
+          "plan_llm": "qwen2.5:14b",
+          "video": "wan21_1_3b",
+          "image": "sdxl_lightning_4step",
+          "captions": "whisper_small"
+        },
+        "video_resolution": "480p",
+        "comfyui_flags": [],
+        "notes": "Apple Silicon (MPS): memory_gb is the GPU budget (about 2/3 of unified memory, 3/4 above 36 GB). Speed first: the small Wan 2.1 1.3B, fp16-friendly image model (MPS has no fp8, so fp8 files are upcast), Whisper sizes that are quick on the CPU (no MPS in CTranslate2), no --lowvram (unified memory). Untested timings; replace with M1 Max measurements."
+      }
     }
   ],
   "models": [

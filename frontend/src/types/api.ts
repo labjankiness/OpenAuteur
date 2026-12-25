@@ -197,7 +197,10 @@ export interface OllamaModelsResponse {
 export interface ComputeDevice {
   id: string;
   name: string;
+  /** GPU memory; on Apple Silicon the GPU's share of unified memory (about 2/3 of RAM). */
   memory_gb: number | null;
+  /** Apple Silicon only: total unified memory (RAM). */
+  unified_memory_gb?: number | null;
   vendor?: string | null;
   /** "cuda" | "mps" | "directml" | "cpu" | "none" (GPU present, no usable PyTorch runtime) */
   runtime?: string | null;
@@ -336,6 +339,8 @@ export interface HardwareTier {
   video_resolution: string;
   comfyui_flags: string[];
   notes: string;
+  /** Apple Silicon overrides applied on top of this tier on a Mac. */
+  mac?: { defaults: Partial<Record<ModelTask, string>>; video_resolution?: string; comfyui_flags?: string[]; notes?: string };
 }
 
 export interface HardwareProfile {
@@ -343,6 +348,8 @@ export interface HardwareProfile {
   vram_gb: number | null;
   /** VRAM group recommended for this GPU (supplies the defaults; nothing is restricted). */
   tier: string;
+  /** "mac" when the tier's Apple Silicon overrides were applied. */
+  platform?: 'mac' | null;
   models: Record<ModelTask, { id: string | null; source: 'choice' | 'tier' }>;
   video_resolution: string | null;
   comfyui_flags: string[];

@@ -79,8 +79,13 @@ def detect_compute_backend() -> dict[str, Any]:
            "vendor": "cpu", "runtime": "cpu"}
     torch = sys.modules.get("torch")
     torch_available = torch is not None or importlib.util.find_spec("torch") is not None
-    mps = {"backend": "mps", "devices": [{"id": "mps", "name": "Apple Silicon (unified memory)", "memory_gb": None,
-                                         "vendor": "apple", "runtime": "mps"}], "torch_available": torch_available}
+    mac = gpu_detect.apple_silicon_info() if platform.system() == "Darwin" else {}
+    mps_name = (f"{mac['chip']} ({mac['ram_gb']:g} GB unified memory)" if mac.get("ram_gb")
+                else "Apple Silicon (unified memory)")
+    # memory_gb = what the GPU may use (about 2/3 of RAM), so the model tier matches the Mac, not a 6 GB fallback.
+    mps = {"backend": "mps", "devices": [{"id": "mps", "name": mps_name, "memory_gb": mac.get("gpu_budget_gb"),
+                                         "unified_memory_gb": mac.get("ram_gb"), "vendor": "apple", "runtime": "mps"}],
+           "torch_available": torch_available}
     cuda_devices: list[dict[str, Any]] = []
     try:
         if torch is not None:
