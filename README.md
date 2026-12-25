@@ -59,6 +59,19 @@ On Windows use `.venv\Scripts\pip`, or double-click `OpenAuteur.bat`. The Setup 
   <img src="docs/images/editor-pro.png" alt="Pro mode: clip inspector with prompt, transitions and generation overrides" width="49%">
 </p>
 
+## Where is my exported video?
+
+After **Export MP4** finishes, the bar under the preview shows **✓ Saved**, **Show in Finder / Explorer** (opens the folder with the file selected) and **Save a copy** (choose where to put a copy). The chat also says where it was saved. The file is kept here:
+
+| System | Folder |
+|---|---|
+| Windows (desktop app) | `%APPDATA%\OpenAuteur\projects\<project>\exports\` |
+| macOS (desktop app) | `~/Library/Application Support/OpenAuteur/projects/<project>/exports/` (in Finder: ⌘⇧G, paste the path) |
+| Linux (AppImage) | `~/.config/OpenAuteur/projects/<project>/exports/` |
+| From source | `backend/projects/<project>/exports/` |
+
+`<project>` is the project's id, such as `project_gbxjtv`. Generated clips are in the same project folder.
+
 ## Documentation
 
 | Topic | Where |

@@ -261,6 +261,14 @@ async function start() {
     return { ok: true };
   });
   ipcMain.handle('oa:log-history', () => logLines.slice());
+  // "Show in Finder / Explorer" for an exported file: only the editor may ask, only inside the projects folder.
+  ipcMain.handle('oa:show-export', (event, relativePath) => {
+    if (!isAppUrl(event.senderFrame && event.senderFrame.url)) return { ok: false, error: 'Not allowed.' };
+    const file = engine.mediaFile(engine.userDataEnv(app.getPath('userData')).OPENAUTEUR_MEDIA_ROOT, relativePath);
+    if (!file) return { ok: false, error: 'File not found.' };
+    shell.showItemInFolder(file);
+    return { ok: true };
+  });
   try {
     const port = await engine.choosePort();
     startEngine(port);

@@ -231,7 +231,9 @@ async def run_export(timeline: Timeline, settings: AppSettings, output_path: Pat
             compile_timeline, timeline.model_dump(mode="json"), output_path, _noop, ffmpeg_path=ffmpeg.path
         )
     final = Path(produced) if produced else output_path
-    return {"output_path": to_relative_media_path(final), "output_url": to_media_url(final)}
+    # saved_to: the file's full path on this computer, so the editor can say where the video is.
+    return {"output_path": to_relative_media_path(final), "output_url": to_media_url(final),
+            "saved_to": str(final.resolve())}
 
 
 # --------------------------------------------------------------------------- audio pre-warm + worker health

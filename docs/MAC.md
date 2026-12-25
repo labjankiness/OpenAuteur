@@ -27,6 +27,10 @@ A Mac build of the desktop app for M1-M4 Macs. **Status: built in the cloud, not
 - `brew install ffmpeg-full python@3.12` (plain `ffmpeg` from Homebrew has no `drawtext`, so captions fail to export)
 - Ollama for the chat model: https://ollama.com/download (open it once so it runs)
 
+## Where is my exported video?
+
+`~/Library/Application Support/OpenAuteur/projects/<project>/exports/`. In Finder press **⌘⇧G** and paste that path. From the next build, **Show in Finder** after an export opens it for you.
+
 ## Known limits
 
 - Video models were sized for NVIDIA VRAM. On a Mac the GPU shares system memory: with 32 GB, the 8-16 GB tier models are the realistic choice, and generation is slower than on a comparable NVIDIA card.

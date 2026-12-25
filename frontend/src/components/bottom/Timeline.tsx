@@ -116,9 +116,7 @@ function Toolbar() {
             <ProgressBar value={exportJob.progress} failed={exportJob.status === 'failed'} />
             <span className={`truncate ${exportJob.status === 'failed' ? 'text-rose-400' : ''}`} title={exportJob.lastMessage}>
               {exportJob.status === 'completed' && outputUrl ? (
-                <a href={outputUrl} target="_blank" rel="noreferrer" className="text-emerald-400 underline">
-                  Download MP4
-                </a>
+                <ExportDone url={outputUrl} relativePath={exportJob.outputPath} savedTo={exportJob.savedTo} />
               ) : pro ? (
                 exportJob.lastMessage
               ) : (
@@ -195,6 +193,36 @@ function TrackLane({ track, width }: { track: TrackName; width: number }) {
         <TimelineClip key={clip.id} clip={clip} track={track} locked={locked} />
       ))}
     </div>
+  );
+}
+
+interface ExportBridge {
+  showExport?: (relativePath: string) => Promise<{ ok: boolean; error?: string }>;
+}
+const exportBridge = (): ExportBridge | undefined => (window as unknown as { openauteurDesktop?: ExportBridge }).openauteurDesktop;
+const folderName = () => (/Mac/i.test(navigator.userAgent) ? 'Finder' : /Win/i.test(navigator.userAgent) ? 'Explorer' : 'folder');
+
+/** After an export: where the file is, "Show in Finder / Explorer" (desktop app) and "Save a copy". */
+function ExportDone({ url, relativePath, savedTo }: { url: string; relativePath?: string | null; savedTo?: string | null }) {
+  const bridge = exportBridge();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="flex items-center gap-2" title={savedTo ? `Saved to ${savedTo}` : undefined}>
+      <span className="text-emerald-400">✓ Saved</span>
+      {bridge?.showExport && relativePath && (
+        <button
+          type="button"
+          className="text-emerald-400 underline"
+          onClick={() => void bridge.showExport!(relativePath).then((r) => setError(r.ok ? null : r.error ?? 'Not found'))}
+        >
+          Show in {folderName()}
+        </button>
+      )}
+      <a href={url} target="_blank" rel="noreferrer" download className="text-emerald-400 underline">
+        Save a copy
+      </a>
+      {error && <span className="text-rose-400">{error}</span>}
+    </span>
   );
 }
 

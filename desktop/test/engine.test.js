@@ -122,3 +122,13 @@ test('media links of the engine are downloads, pages are not', () => {
   assert.equal(engine.isDownloadUrl('http://127.0.0.1:8000/'), false);
   assert.equal(engine.isDownloadUrl('not a url'), false);
 });
+
+test('Show in folder only reveals files inside the projects folder', () => {
+  const root = path.join(path.sep, 'data', 'projects');
+  const yes = () => true;
+  assert.equal(engine.mediaFile(root, 'p1/exports/a.mp4', yes), path.join(root, 'p1', 'exports', 'a.mp4'));
+  assert.equal(engine.mediaFile(root, '../settings.json', yes), null);
+  assert.equal(engine.mediaFile(root, path.join(path.sep, 'etc', 'passwd'), yes), null);
+  assert.equal(engine.mediaFile(root, 'p1/missing.mp4', () => false), null);
+  assert.equal(engine.mediaFile(root, 42, yes), null);
+});

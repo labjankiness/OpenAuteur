@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld('openauteurDesktop', {
   history: () => ipcRenderer.invoke('oa:log-history'),
   quit: () => ipcRenderer.invoke('oa:quit'),
   installUpdate: (version) => ipcRenderer.invoke('oa:install-update', version),
+  showExport: (relativePath) => ipcRenderer.invoke('oa:show-export', relativePath),
 });
