@@ -155,6 +155,10 @@ export function ComfyUiInstall({ onDone }: { onDone: () => void }) {
               aria-label="ComfyUI folder"
             />
           </label>
+          <div className="mt-0.5 text-[10px] text-amber-300" data-testid="comfyui-ssd-note">
+            * Models go here too (15 GB or more). Pick a folder on an SSD if you can: on a hard drive (HDD) models load
+            much more slowly and renders take longer.
+          </div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={running || !folder.trim()} onClick={() => void install()}>
               {running ? 'Installing…' : 'Install ComfyUI'}
