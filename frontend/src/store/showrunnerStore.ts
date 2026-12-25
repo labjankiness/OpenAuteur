@@ -20,6 +20,9 @@ export interface JobState {
   status: 'running' | 'completed' | 'failed';
   progress: number;
   lastMessage: string;
+  /** Seconds left for the whole job (scheduler estimate), and whether it is only a default guess. */
+  etaSec?: number | null;
+  etaGuess?: boolean;
   events: ProgressEvent[];
   outputUrl: string | null;
   /** Project the job was started from (undefined for jobs stored by an older version). */
@@ -224,6 +227,8 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
               ...prev,
               progress: event.progress,
               lastMessage: event.message || prev.lastMessage,
+              etaSec: event.eta_sec !== undefined ? event.eta_sec : prev.etaSec,
+              etaGuess: event.eta_source ? event.eta_source === 'default' : prev.etaGuess,
               events: [...prev.events, event].slice(-MAX_EVENTS),
               status: done ? (event.status === 'completed' ? 'completed' : 'failed') : 'running',
               outputUrl: event.result?.output_url ?? prev.outputUrl,

@@ -26,6 +26,7 @@ workflow. ``None`` keeps the Wan 2.1 1.3B behaviour described above.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import dataclasses
 import json
@@ -37,7 +38,7 @@ import random
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 
@@ -69,6 +70,11 @@ VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".gif", ".webp"}
 # Placeholders filled with the name ComfyUI gives an uploaded input file (video condition image / upscale source)
 INPUT_FILE_KEYS = ("CONDITION_IMAGE", "INPUT_FILE")
 
+
+# Set by the scheduler around a visual task: called with (step, total steps) while ComfyUI samples.
+ProgressCallback = Callable[[int, int], Awaitable[None]]
+progress_callback: contextvars.ContextVar[Optional[ProgressCallback]] = contextvars.ContextVar(
+    "comfyui_progress", default=None)
 
 # One ComfyUI prompt (one clip) may run this long before the render gives up.
 CLIP_TIMEOUT_SEC = float(os.environ.get("OPENAUTEUR_CLIP_TIMEOUT_SEC") or 6 * 3600)
@@ -236,6 +242,39 @@ class ComfyUIClient:
         if res.status_code >= 400:
             raise RuntimeError(f"ComfyUI rejected the workflow ({res.status_code}): {res.text[:500]}")
         return res.json()["prompt_id"]
+
+    async def watch_progress(self, callback: ProgressCallback, ready: Optional[asyncio.Event] = None) -> None:
+        """Forward ComfyUI's sampler steps (``{"type": "progress", "data": {"value", "max"}}`` on its websocket, sent
+        to this client id) to ``callback`` until cancelled. Best effort: without the websocket the render still
+        finishes, the bar just moves per task."""
+        try:
+            import websockets
+        except ImportError:
+            if ready:
+                ready.set()
+            return
+        url = self.base_url.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + f"/ws?clientId={self.client_id}"
+        try:
+            async with websockets.connect(url, open_timeout=5, max_size=None, proxy=None) as ws:
+                if ready:
+                    ready.set()
+                async for raw in ws:
+                    if not isinstance(raw, str):
+                        continue  # binary latent previews
+                    try:
+                        msg = json.loads(raw)
+                    except ValueError:
+                        continue
+                    data = msg.get("data") or {}
+                    if msg.get("type") == "progress" and data.get("max"):
+                        await callback(int(data.get("value", 0)), int(data["max"]))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - progress is optional
+            log.debug("ComfyUI progress websocket unavailable: %s", exc)
+        finally:
+            if ready:
+                ready.set()
 
     async def cancel(self, prompt_id: str) -> None:
         """Stop one prompt: drop it from the queue if pending, interrupt it if it is running.
@@ -421,13 +460,30 @@ async def _run_workflow(
         if condition_image is not None and any(f"{{{{{key}}}}}" in json.dumps(workflow) for key in INPUT_FILE_KEYS):
             uploaded = await comfy.upload_image(condition_image)
             values = {**values, **{key: uploaded for key in INPUT_FILE_KEYS}}
-        prompt_id = await comfy.queue(fill_workflow(workflow, values))
+        callback = progress_callback.get()
+        watcher: Optional[asyncio.Task[None]] = None
+        if callback is not None:
+            ready = asyncio.Event()  # connect before queueing, so the first steps are not missed
+            watcher = asyncio.create_task(comfy.watch_progress(callback, ready))
+            try:
+                await asyncio.wait_for(ready.wait(), 6)
+            except asyncio.TimeoutError:
+                pass
         try:
-            outputs = await comfy.wait(prompt_id)
-        except asyncio.CancelledError:
-            # The job was cancelled: stop the GPU work instead of letting ComfyUI finish it.
-            await comfy.cancel(prompt_id)
-            raise
+            prompt_id = await comfy.queue(fill_workflow(workflow, values))
+            try:
+                outputs = await comfy.wait(prompt_id)
+            except asyncio.CancelledError:
+                # The job was cancelled: stop the GPU work instead of letting ComfyUI finish it.
+                await comfy.cancel(prompt_id)
+                raise
+        finally:
+            if watcher is not None:
+                watcher.cancel()
+                try:
+                    await watcher
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
         files = output_files(outputs)
         if not files:
             raise RuntimeError("ComfyUI finished without saving any output (needs a Save* node).")

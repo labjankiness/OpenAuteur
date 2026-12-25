@@ -6,6 +6,7 @@ import { useIsPro } from '../../store/uiStore';
 import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
+import { etaText } from '../../lib/jobMessages';
 import { placeholder, sendLabel, splitBold } from '../../lib/showrunnerMode';
 import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -94,7 +95,12 @@ export function ShowrunnerChat() {
           <div className="rounded border border-zinc-800 p-2 text-[11px]">
             <div className="mb-1 flex justify-between text-zinc-400">
               <span>Render {renderJob.job_id}</span>
-              <span>{Math.round(renderJob.progress * 100)}%</span>
+              <span>
+                {Math.round(renderJob.progress * 100)}%
+                {renderJob.status === 'running' && etaText(renderJob.etaSec, renderJob.etaGuess)
+                  ? ` · ${etaText(renderJob.etaSec, renderJob.etaGuess)}`
+                  : ''}
+              </span>
             </div>
             <ProgressBar value={renderJob.progress} failed={renderJob.status === 'failed'} />
             <div className="mt-1 truncate text-zinc-500" title={renderJob.lastMessage}>

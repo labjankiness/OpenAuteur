@@ -83,3 +83,65 @@ def test_mac_memory_is_measured_and_picks_the_mac_tier(monkeypatch):
     big = {"backend": "mps", "devices": [{"id": "mps", "memory_gb": 36.0}]}
     p48 = model_catalog.build_profile(S(), big)
     assert p48["tier"] == "24gb" and p48["models"]["video"]["id"] == "wan21_1_3b"  # not the 14B fp8 on a Mac
+
+
+def test_comfyui_steps_move_the_bar_and_the_eta(monkeypatch):
+    from core import gpu_scheduler
+
+    clock = [100.0]
+    monkeypatch.setattr(gpu_scheduler, "_now", lambda: clock[0])
+    state = gpu_scheduler._RunState(timeline=None, emit=None, total=4, out_dir=None)  # type: ignore[arg-type]
+    state.planned["v1"] = ("visual:fast", 4.0, "visual", "visual")
+    state.started["v1"] = 0.0
+    state.set_partial("v1", 0.1)            # first step after a long model load
+    clock[0] = 200.0
+    state.set_partial("v1", 0.3)            # 20 % of the steps in 100 s
+    assert abs(state.progress() - 0.3 / 4) < 1e-9
+    state.set_partial("v1", 0.2)            # a second sampler restarting never moves the bar back
+    assert state.partial["v1"] == 0.3
+
+    class H:
+        def estimate(self, key, stage, clip):
+            return 30.0, False
+    state.history = H()  # type: ignore[assignment]
+    assert abs(state.eta() - 100 * 0.7 / 0.2 * 1.05) < 0.2  # ~367 s from the measured pace, not the 30 s guess
+
+
+def test_comfyui_progress_websocket_is_forwarded(monkeypatch):
+    import asyncio
+    import json
+    import sys
+    import types
+
+    from workers import visual_worker
+
+    messages = [json.dumps({"type": "status"}), b"\x00preview", json.dumps({"type": "progress", "data": {"value": 3, "max": 30}})]
+
+    class FakeWs:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def __aiter__(self):
+            async def gen():
+                for m in messages:
+                    yield m
+            return gen()
+
+    seen = {}
+    fake = types.ModuleType("websockets")
+    fake.connect = lambda url, **kw: (seen.update(url=url, kw=kw), FakeWs())[1]
+    monkeypatch.setitem(sys.modules, "websockets", fake)
+    got = []
+
+    async def cb(v, m):
+        got.append((v, m))
+
+    async def run():
+        async with visual_worker.ComfyUIClient("http://127.0.0.1:8188") as c:
+            await c.watch_progress(cb)
+            return c.client_id
+    cid = asyncio.run(run())
+    assert got == [(3, 30)] and seen["url"] == f"ws://127.0.0.1:8188/ws?clientId={cid}" and seen["kw"]["proxy"] is None
