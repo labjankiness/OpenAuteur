@@ -42,7 +42,7 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
             label: 'Ollama (writes the plan)',
             state: 'warn', // optional: plans fall back to a template
             detail: `Not running at ${o.url}. Without it plans come from a simple template.`,
-            fix: 'Install it from https://ollama.com, start it, then run: ollama pull ' + o.model,
+            fix: 'Click Install Ollama below (or install it from https://ollama.com and start it). Then Set up everything downloads the chat model (' + o.model + ').',
           }
         : !o.model_installed
           ? {

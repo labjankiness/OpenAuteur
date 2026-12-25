@@ -7,6 +7,7 @@ import type { EngineStatus } from '../types/api';
 import { ComfyUiInstall } from './ComfyUiInstall';
 import { SetupAll } from './SetupAll';
 import { FfmpegInstall } from './FfmpegInstall';
+import { OllamaInstall } from './OllamaInstall';
 import { PackagesInstall } from './PackagesInstall';
 import { StarterPackCard } from './StarterPackCard';
 import { Button } from './ui';
@@ -95,6 +96,7 @@ export function SetupGuide() {
                 {item.id === 'comfyui' && <ComfyUiInstall onDone={() => void check()} />}
                 {item.id === 'audio' && item.state === 'missing' && <PackagesInstall onDone={() => void check()} />}
                 {item.id === 'ffmpeg' && item.state === 'missing' && <FfmpegInstall onDone={() => void check()} />}
+                {item.id === 'ollama' && item.detail.startsWith('Not running') && <OllamaInstall onDone={() => void check()} />}
               </div>
             </li>
           ))}

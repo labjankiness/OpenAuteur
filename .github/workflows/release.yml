@@ -84,6 +84,8 @@ jobs:
 
             SHA-256: `${{ env.EXE_SHA256 }}`
           generate_release_notes: true
+          # Keep the notes the owner pasted when publishing; the installer text is added below them.
+          append_body: true
 
   mac-app:
     # Runs after the Windows installer is published, so a Mac problem never blocks the Windows release.
@@ -103,8 +105,17 @@ jobs:
     env:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
+      - name: Is it a pre-release?
+        id: rel
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pre = gh release view "${{ github.event.inputs.tag || github.ref_name }}" --repo "${{ github.repository }}" --json isPrerelease --jq .isPrerelease
+          "pre=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          if ($pre -eq "true") { "Pre-release: winget is not updated (only full releases go to winget)." }
       - name: Update the winget package
-        if: ${{ env.WINGET_TOKEN != '' }}
+        if: ${{ env.WINGET_TOKEN != '' && steps.rel.outputs.pre != 'true' }}
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: OpenAuteur.OpenAuteur
