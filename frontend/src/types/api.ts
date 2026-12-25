@@ -36,6 +36,8 @@ export interface ProgressEvent {
   eta_sec?: number | null;
   /** "history" = from this machine's past renders, "default" = built-in guess. */
   eta_source?: 'history' | 'default' | null;
+  /** Render: the same video error twice in a row stopped the remaining video clips (message says why). */
+  stopped?: boolean;
   /** Seconds spent per stage so far in this job. */
   stage_timings?: Record<string, number> | null;
   timestamp: string;
