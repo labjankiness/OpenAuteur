@@ -115,3 +115,10 @@ test('quitting ends the whole engine process group, then forces it', () => {
   assert.deepEqual(stubborn.at(-1), [-7, 'SIGKILL']);
   assert.equal(engine.killProcessGroup(9, { kill: () => { throw new Error('ESRCH'); } }), 'gone');
 });
+
+test('media links of the engine are downloads, pages are not', () => {
+  assert.equal(engine.isDownloadUrl('http://127.0.0.1:8000/media/p1/exports/final_ab12.mp4'), true);
+  assert.equal(engine.isDownloadUrl('http://127.0.0.1:8000/media/p1/thumb.PNG?x=1'), true);
+  assert.equal(engine.isDownloadUrl('http://127.0.0.1:8000/'), false);
+  assert.equal(engine.isDownloadUrl('not a url'), false);
+});

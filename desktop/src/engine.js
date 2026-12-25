@@ -164,4 +164,15 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-module.exports = { killProcessGroup, readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
+/** Engine URLs that are files to save (exported videos, images, audio), not pages to open. */
+function isDownloadUrl(url) {
+  try {
+    const { pathname } = new URL(url);
+    return /\.(mp4|mov|webm|mkv|png|jpe?g|wav|mp3|m4a|srt|vtt)$/i.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
+module.exports = {
+  isDownloadUrl, killProcessGroup, readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };

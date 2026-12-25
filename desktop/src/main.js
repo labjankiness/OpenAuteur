@@ -64,7 +64,16 @@ function createWindow() {
   // Links to other sites open in the user's browser; the window only ever shows OpenAuteur.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url) && !isAppUrl(url)) shell.openExternal(url);
+    // "Download MP4" and other media links of the engine: save the file instead of silently doing nothing.
+    else if (isAppUrl(url) && engine.isDownloadUrl(url)) mainWindow.webContents.downloadURL(url);
     return { action: 'deny' };
+  });
+  // Ask where to save (starting in Downloads), and show the file in Finder / Explorer when done.
+  mainWindow.webContents.session.on('will-download', (_event, item) => {
+    item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('downloads'), item.getFilename()) });
+    item.once('done', (_e, state) => {
+      if (state === 'completed' && item.getSavePath()) shell.showItemInFolder(item.getSavePath());
+    });
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isAppUrl(url) || url.startsWith('file:')) return;
