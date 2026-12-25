@@ -162,3 +162,14 @@ def test_mac_prefers_ffmpeg_full_and_explains_missing_drawtext(monkeypatch, tmp_
     hint = ffmpeg_compiler.missing_filter_hint("[AVFilterGraph @ 0x1] No such filter: 'drawtext'")
     assert "brew install ffmpeg-full" in hint
     assert ffmpeg_compiler.missing_filter_hint("other error") == ""
+
+
+def test_mac_always_unloads_the_chat_model_before_rendering():
+    from core import model_catalog
+
+    class S:
+        model_choices: dict = {}
+        primary_visual_device = None
+    for gb in (21.4, 36.0, 96.0):
+        p = model_catalog.build_profile(S(), {"backend": "mps", "devices": [{"id": "mps", "memory_gb": gb}]})
+        assert p["unload_llm_before_render"] is True and p["unload_between_stages"] is True

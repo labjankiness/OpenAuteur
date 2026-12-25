@@ -173,7 +173,10 @@ def mac_tier(tier: dict[str, Any]) -> dict[str, Any]:
     mac = tier.get("mac") or {}
     if not mac:
         return tier
-    out = {**tier, "defaults": {**tier["defaults"], **(mac.get("defaults") or {})}, "platform": "mac"}
+    # Unified memory: the chat model (Ollama) and ComfyUI share it, so always unload the chat model before a render
+    # and between stages, whatever the tier (a loaded 7B model made every clip fail on a 32 GB M1 Max).
+    out = {**tier, "defaults": {**tier["defaults"], **(mac.get("defaults") or {})}, "platform": "mac",
+           "unload_llm_before_render": True, "unload_between_stages": True}
     for key in ("video_resolution", "comfyui_flags"):
         if key in mac:
             out[key] = mac[key]
