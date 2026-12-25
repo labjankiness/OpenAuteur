@@ -32,6 +32,7 @@ import json
 import logging
 import threading
 import math
+import os
 import random
 import uuid
 from dataclasses import dataclass
@@ -67,6 +68,10 @@ IMAGE_SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".gif", ".webp"}
 # Placeholders filled with the name ComfyUI gives an uploaded input file (video condition image / upscale source)
 INPUT_FILE_KEYS = ("CONDITION_IMAGE", "INPUT_FILE")
+
+
+# One ComfyUI prompt (one clip) may run this long before the render gives up.
+CLIP_TIMEOUT_SEC = float(os.environ.get("OPENAUTEUR_CLIP_TIMEOUT_SEC") or 6 * 3600)
 
 
 # --------------------------------------------------------------------------- video presets
@@ -244,7 +249,9 @@ class ComfyUIClient:
             except httpx.HTTPError as exc:
                 log.warning("ComfyUI %s for %s failed: %s", path, prompt_id, exc)
 
-    async def wait(self, prompt_id: str, timeout_sec: float = 3600, poll_sec: float = 1.0) -> dict[str, Any]:
+    async def wait(self, prompt_id: str, timeout_sec: Optional[float] = None, poll_sec: float = 1.0) -> dict[str, Any]:
+        # One clip can take well over an hour on a Mac (MPS) or a small GPU; 1 h made those renders fail.
+        timeout_sec = timeout_sec or CLIP_TIMEOUT_SEC
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_sec
         while loop.time() < deadline:

@@ -71,6 +71,21 @@ function createWindow() {
     event.preventDefault();
     if (/^https?:/.test(url)) shell.openExternal(url);
   });
+  // The editor's beforeunload (unsaved changes) silently cancels Quit in Electron, which made ⌘Q do nothing.
+  // Ask instead, and quit when the user agrees.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'question',
+      buttons: ['Quit', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Unsaved changes',
+      message: 'This project has unsaved changes.',
+      detail: 'Quit OpenAuteur anyway? A render that is running stops too.',
+    });
+    if (choice === 0) event.preventDefault(); // preventDefault here lets the window close
+    else quitting = false;
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -159,7 +174,8 @@ function startEngine(port) {
     port,
   });
   log(`[desktop] starting the engine on port ${port}`);
-  engineProc = spawn(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env, windowsHide: true });
+  // detached on macOS/Linux: the engine leads its own process group, so quitting can end everything it started.
+  engineProc = spawn(cmd.command, cmd.args, { cwd: cmd.cwd, env: cmd.env, windowsHide: true, detached: process.platform !== 'win32' });
   const onLine = (line) => {
     log(line);
     if (engine.isQuestion(line)) answerQuestion(line);
@@ -212,7 +228,7 @@ function stopEngine() {
       /* already gone */
     }
   } else {
-    engineProc.kill('SIGTERM');
+    log(`[desktop] stopping the engine: ${engine.killProcessGroup(pid)}`);
   }
   engineProc = null;
 }
