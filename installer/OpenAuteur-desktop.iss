@@ -41,6 +41,9 @@ DefaultDirName={localappdata}\Programs\{#InstallFolder}
 DefaultGroupName={#AppTitle}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; Always ask where to install (e.g. a second NVMe SSD instead of C:). Updates reuse the folder chosen first.
+DisableDirPage=no
+UsePreviousAppDir=yes
 #ifdef Sign
 ; build.py --sign: Inno signs the setup and the uninstaller it generates (ISCC /Soasign=...)
 SignTool=oasign
@@ -55,6 +58,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#AppTitle} {#AppVersion}
 UninstallDisplayIcon={app}\OpenAuteur.exe
 CloseApplications=yes
+
+[Messages]
+SelectDirBrowseLabel=To continue, click Next. To install on another drive (for example a second NVMe SSD), click Browse.%n%nComfyUI and its video models (15 GB or more) are installed into this folder too, later, from the Setup check.%n%n* Pick an SSD if you can. On a hard drive (HDD) models load much more slowly and renders take longer.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
