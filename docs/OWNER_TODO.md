@@ -69,7 +69,7 @@ Done since the first test (all merged): Kokoro/Whisper fix, ⌘Q quit fix, 6 h c
 1. GitHub -> **Actions** -> **Mac build** (left list) -> **Run workflow** -> branch `master` -> **Run workflow**. About 15 minutes.
 2. Open the finished run -> **Artifacts** -> download **OpenAuteur-mac** (a zip) -> unzip -> open the `.dmg`.
 3. Follow [MAC.md](MAC.md): drag to Applications, then System Settings -> Privacy & Security -> **Open Anyway**.
-4. Install first: `brew install ffmpeg python@3.12`, and Ollama.
+4. Install first: `brew install ffmpeg-full python@3.12`, and Ollama.
 5. In the app: Setup check -> **Set up everything** -> make a short video. Tell Claude what failed (screenshot, or **Help -> Show engine log**).
 </details>
 

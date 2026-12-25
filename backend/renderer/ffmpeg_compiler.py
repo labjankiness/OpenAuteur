@@ -27,6 +27,7 @@ import logging
 import math
 import platform
 import re
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -586,7 +587,19 @@ async def _run_ffmpeg(args: list[str], duration: float, emit: Emit) -> None:
         kill_process(proc)
         raise
     if code != 0:
-        raise RuntimeError(f"ffmpeg exited with {code}:\n{tail}")
+        raise RuntimeError(f"{missing_filter_hint(tail)}ffmpeg exited with {code}:\n{tail}")
+
+
+def missing_filter_hint(stderr: str) -> str:
+    """A plain fix for an FFmpeg build without a filter we use (Homebrew's ffmpeg has no drawtext since 2025)."""
+    match = re.search(r"No such filter: '([^']+)'", stderr)
+    if not match:
+        return ""
+    name = match.group(1)
+    if sys.platform == "darwin":
+        return (f"This FFmpeg has no '{name}' filter (Homebrew's plain ffmpeg lacks it). In Terminal run: "
+                "brew install ffmpeg-full - then export again. ")
+    return f"This FFmpeg build has no '{name}' filter; install a full FFmpeg build (with freetype/libass). "
 
 
 # =========================================================================== thumbnail

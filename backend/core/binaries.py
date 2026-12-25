@@ -87,7 +87,16 @@ def resolve_binary(name: str, configured: Optional[str], standard: list[Path]) -
     return ResolvedBinary()
 
 
+# Homebrew's plain "ffmpeg" formula has no freetype/libass since 2025, so it lacks the ``drawtext`` filter the
+# captions need. "ffmpeg-full" has it but is keg-only (not on PATH), so look for it first on a Mac.
+MAC_FFMPEG_FULL_DIRS = (Path("/opt/homebrew/opt/ffmpeg-full/bin"), Path("/usr/local/opt/ffmpeg-full/bin"))
+
+
 def resolve_ffmpeg(configured: Optional[str] = None) -> ResolvedBinary:
+    if not configured and platform.system() == "Darwin":
+        for folder in MAC_FFMPEG_FULL_DIRS:
+            if (folder / "ffmpeg").is_file():
+                return ResolvedBinary((folder / "ffmpeg").as_posix(), "standard_location")
     return resolve_binary("ffmpeg", configured, standard_ffmpeg_paths("ffmpeg"))
 
 
