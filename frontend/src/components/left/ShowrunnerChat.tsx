@@ -7,6 +7,7 @@ import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
 import { etaText } from '../../lib/jobMessages';
+import { lengthFromText } from '../../lib/lengthFromText';
 import { placeholder, sendLabel, splitBold } from '../../lib/showrunnerMode';
 import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -47,6 +48,10 @@ export function ShowrunnerChat() {
 
   const [concept, setConcept] = useState('');
   const [duration, setDuration] = useState(target ?? 16);
+  // The box was changed by hand while this message was being written: it wins over a length in the text.
+  const [boxTouched, setBoxTouched] = useState(false);
+  const spoken = mode === 'chat' ? null : lengthFromText(concept);
+  const length = spoken != null && !boxTouched ? spoken : duration;
   const [scenes, setScenes] = useState<number | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -63,7 +68,9 @@ export function ShowrunnerChat() {
   const submit = () => {
     if (!concept.trim() || busy) return;
     if (mode === 'chat') void sendChat(concept);
-    else void sendConcept(concept, { targetDuration: duration, sceneCount: pro ? scenes : null });
+    else void sendConcept(concept, { targetDuration: length, sceneCount: pro ? scenes : null });
+    if (length !== duration) setDuration(length);
+    setBoxTouched(false);
     setConcept('');
   };
 
@@ -141,7 +148,16 @@ export function ShowrunnerChat() {
             <option value="custom">{PRESET_LABELS.custom}</option>
           </select>
           <div className="w-14 shrink-0">
-            <NumberInput value={duration} min={2} max={600} step={1} onChange={(n) => setDuration(Math.max(2, n))} />
+            <NumberInput
+              value={length}
+              min={2}
+              max={600}
+              step={1}
+              onChange={(n) => {
+                setDuration(Math.max(2, n));
+                setBoxTouched(true);
+              }}
+            />
           </div>
           <span>s</span>
           {pro && (
@@ -181,7 +197,20 @@ export function ShowrunnerChat() {
           </div>
         </div>
         {voiceError && <div className="mt-1 text-[11px] text-amber-400">{voiceError}</div>}
-        {maxDuration !== null && duration > maxDuration && (
+        {spoken != null && !boxTouched && spoken !== duration && (
+          <div className="mt-1 text-[11px] text-sky-300" data-testid="length-from-text">
+            {spoken} s, from your message.
+          </div>
+        )}
+        {spoken != null && boxTouched && spoken !== duration && (
+          <div className="mt-1 text-[11px] text-amber-400" data-testid="length-mismatch">
+            Your message says {spoken} s; the box ({duration} s) will be used.{' '}
+            <button type="button" className="underline" onClick={() => setBoxTouched(false)}>
+              Use {spoken} s
+            </button>
+          </div>
+        )}
+        {maxDuration !== null && length > maxDuration && (
           <div className="mt-1 text-[11px] text-amber-400">
             {PRESET_LABELS[preset]} allows at most {maxDuration} s.
           </div>
