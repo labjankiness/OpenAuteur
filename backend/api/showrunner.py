@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import uuid
 from typing import Any, Optional
@@ -98,12 +99,17 @@ LLM_PLAN_SCHEMA: dict[str, Any] = {
 }
 
 
+MAX_LENGTH_SEC = 36_000  # 10 hours: the user's own hardware decides how long is too long
+MAX_PLAN_SCENES = 40
+
+
 class GeneratePlanRequest(BaseModel):
     concept: str = Field(min_length=1, max_length=4000)
     project_id: str = "proj_001"
     aspect_ratio: AspectRatio = "16:9"
-    target_duration_sec: float = Field(default=16.0, gt=0, le=600)
-    scene_count: Optional[int] = Field(default=None, ge=1, le=40)
+    # Up to 10 hours: it is the user's own hardware. One plan holds at most MAX_PLAN_SCENES x 60 s (see scene_count_for).
+    target_duration_sec: float = Field(default=16.0, gt=0, le=MAX_LENGTH_SEC)
+    scene_count: Optional[int] = Field(default=None, ge=1, le=MAX_PLAN_SCENES)
     platform_preset: PlatformPreset = "custom"
     allow_mock: bool = True
     history: list[dict[str, str]] = Field(default_factory=list, description="Prior chat turns {role, content}")
@@ -123,6 +129,14 @@ def _new_plan_id() -> str:
 
 
 LENGTH_TOLERANCE = 0.15
+
+
+def scene_count_for(target_sec: float) -> int:
+    """Scenes for a length: ~4 s each up to 8 scenes (Shorts and ads), then about one per minute, at most
+    MAX_PLAN_SCENES (each scene is at most 60 s, so one plan reaches MAX_PLAN_SCENES minutes)."""
+    if target_sec <= 8 * 60:
+        return max(1, min(8, round(target_sec / 4)))
+    return min(MAX_PLAN_SCENES, math.ceil(target_sec / 60))
 
 
 def _fit_to_target(scenes: list[dict[str, Any]], target: float) -> None:
@@ -152,6 +166,7 @@ _WRITING_WORDS = re.compile(
     r"|formulas?|equations?|sections?|checklist)\b",
     re.I,
 )
+
 MAX_VISUAL_PROMPT_CHARS = 4000
 NO_TEXT_HINT = "blank pages and screens with abstract scribbles, no readable writing"
 
@@ -246,7 +261,7 @@ def concept_subject(concept: str, max_words: int = 12) -> str:
 
 
 def mock_plan(req: GeneratePlanRequest) -> ProductionPlan:
-    count = req.scene_count or max(1, min(8, round(req.target_duration_sec / 4)))
+    count = req.scene_count or scene_count_for(req.target_duration_sec)
     per_scene = round(req.target_duration_sec / count, 2)
     subject = concept_subject(req.concept) or "the idea"
     beats = ["Establishing shot", "Detail close-up", "Character moment", "Rising action", "Reveal", "Closing wide shot"]
@@ -285,7 +300,9 @@ def _platform_hint(preset_id: str) -> str:
 
 
 def _user_prompt(req: GeneratePlanRequest) -> str:
-    count = f"exactly {req.scene_count}" if req.scene_count else "an appropriate number of"
+    count = (f"exactly {req.scene_count}" if req.scene_count
+             else f"about {scene_count_for(req.target_duration_sec)}" if req.target_duration_sec > 8 * 60
+             else "an appropriate number of")
     return (
         f"Concept: {req.concept}\n"
         f"Aspect ratio: {req.aspect_ratio}. Target total duration: about {req.target_duration_sec:g} seconds "

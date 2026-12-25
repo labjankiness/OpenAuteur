@@ -26,7 +26,7 @@ function LengthCheck({ plan }: { plan: ProductionPlan }) {
     <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded border border-sky-800/60 bg-sky-950/30 px-2 py-1 text-[11px] text-sky-100" data-testid="length-check">
       <span>Length:</span>
       <div className="w-14">
-        <NumberInput value={Math.round(total)} min={1} max={600} step={1} onChange={(n) => setTotal(n)} />
+        <NumberInput value={Math.round(total)} min={1} max={36000} step={1} onChange={(n) => setTotal(n)} />
       </div>
       <span>s · Is that the length you want?</span>
     </div>

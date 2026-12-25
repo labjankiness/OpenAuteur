@@ -485,7 +485,7 @@ TOOLS: list[Tool] = [
                 "concept": {"type": "string", "description": "The user's idea, in their words"},
                 "project_id": {"type": "string", "description": "Project to draft for (uses its platform and length)"},
                 "platform_preset": _PRESET,
-                "target_duration_sec": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
+                "target_duration_sec": {"type": "number", "exclusiveMinimum": 0, "maximum": 36000},
                 "scene_count": {"type": "integer", "minimum": 1, "maximum": 40},
             },
             ["concept"],
