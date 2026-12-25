@@ -25,6 +25,7 @@ A Mac build of the desktop app for M1-M4 Macs. **Status: built in the cloud, not
 
 - Homebrew: see https://brew.sh
 - `brew install ffmpeg-full python@3.12` (plain `ffmpeg` from Homebrew has no `drawtext`, so captions fail to export)
+- Or let the app do it: the Setup check (and **Set up everything**) has **Install FFmpeg**, which runs `brew install ffmpeg-full`, checks that captions work and saves the path. On Windows the same button uses `winget install Gyan.FFmpeg`.
 - Ollama for the chat model: https://ollama.com/download (open it once so it runs)
 
 ## Where is my exported video?

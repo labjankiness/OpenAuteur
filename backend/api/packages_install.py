@@ -73,6 +73,9 @@ def build_steps(index: str, torch_version: Optional[str], requirements: Path) ->
 class InstallJob:
     """One install at a time; ``lines`` keeps the last log lines with a running sequence number."""
 
+    tool = "pip"
+    done_note = "Done. Restart OpenAuteur if a voice or caption task still reports a missing package."
+
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.reset()
@@ -142,9 +145,9 @@ class InstallJob:
                     self.status = "cancelled"
                     return
                 if code != 0:
-                    raise RuntimeError(f"pip exited with code {code} while installing: {step['label']}")
+                    raise RuntimeError(f"{self.tool} exited with code {code} while installing: {step['label']}")
             importlib.invalidate_caches()  # so "Check again" sees the new packages without a restart
-            self.log("Done. Restart OpenAuteur if a voice or caption task still reports a missing package.")
+            self.log(self.done_note)
             self.status = "done"
         except (OSError, RuntimeError) as exc:
             self.error = str(exc)[:300]

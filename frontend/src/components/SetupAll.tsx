@@ -17,14 +17,15 @@ export function SetupAll({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [packages, comfy, pack, audio] = await Promise.all([
+    const [packages, comfy, pack, audio, ffmpeg] = await Promise.all([
       api.packagesStatus().catch(() => null),
       api.comfyuiStatus().catch(() => null),
       api.starterPack().catch(() => null),
       api.audioModelsStatus().catch(() => null),
+      api.ffmpegStatus().catch(() => null),
     ]);
     setFolder(comfy?.configured_folder ?? comfy?.default_folder ?? null);
-    setSteps(neededSteps({ packages, comfy, pack, audioModelsDone: audio?.state === 'done' }));
+    setSteps(neededSteps({ packages, comfy, pack, audioModelsDone: audio?.state === 'done', ffmpeg }));
   }, []);
   useEffect(() => {
     void load();
@@ -46,7 +47,10 @@ export function SetupAll({ onChanged }: { onChanged: () => void }) {
   };
 
   const run = async (id: StepId) => {
-    if (id === 'packages') {
+    if (id === 'ffmpeg') {
+      await api.installFfmpeg();
+      await waitJob(() => api.ffmpegInstallProgress(Number.MAX_SAFE_INTEGER));
+    } else if (id === 'packages') {
       const s = await api.packagesStatus();
       await api.installPackages(s.torch_index);
       await waitJob(() => api.packagesInstallProgress(Number.MAX_SAFE_INTEGER));

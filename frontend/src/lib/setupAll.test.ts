@@ -34,3 +34,16 @@ describe('neededSteps', () => {
     expect(t).toContain('non-commercial CausVid LoRA is not');
   });
 });
+
+describe('FFmpeg step', () => {
+  const plan = { argv: ['brew', 'install', 'ffmpeg-full'], command: 'brew install ffmpeg-full', note: '' };
+  const job = { status: 'idle' } as never;
+  it('comes first when FFmpeg is missing or cannot draw captions, and only where the app can install it', () => {
+    const base = { packages: null, comfy: null, pack: null, audioModelsDone: true };
+    const noCaptions = { plan, found: { path: '/opt/homebrew/bin/ffmpeg', captions: false }, job };
+    expect(neededSteps({ ...base, ffmpeg: noCaptions })[0].id).toBe('ffmpeg');
+    expect(neededSteps({ ...base, ffmpeg: { ...noCaptions, found: { path: '/x', captions: true } } })).toEqual([]);
+    expect(neededSteps({ ...base, ffmpeg: { ...noCaptions, plan: { ...plan, argv: null } } })).toEqual([]);
+    expect(neededSteps(base)).toEqual([]);
+  });
+});

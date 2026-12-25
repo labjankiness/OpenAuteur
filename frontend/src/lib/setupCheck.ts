@@ -92,8 +92,16 @@ export function setupItems(status: EngineStatus, system?: string): SetupItem[] {
 
   if (setup) {
     items.push(
-      setup.ffmpeg.found
-        ? { id: 'ffmpeg', label: 'FFmpeg (export)', state: 'ok', detail: `Found at ${setup.ffmpeg.path}.` }
+      setup.ffmpeg.found && setup.ffmpeg.captions === false
+        ? {
+            id: 'ffmpeg',
+            label: 'FFmpeg (export)',
+            state: 'missing',
+            detail: `Found at ${setup.ffmpeg.path}, but this build can't burn in captions, so exports fail.`,
+            fix: ffmpegInstallHint(system),
+          }
+        : setup.ffmpeg.found
+        ? { id: 'ffmpeg', label: 'FFmpeg (export)', state: 'ok', detail: `Found at ${setup.ffmpeg.path}${setup.ffmpeg.captions ? ', captions supported' : ''}.` }
         : {
             id: 'ffmpeg',
             label: 'FFmpeg (export)',
