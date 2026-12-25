@@ -5,16 +5,13 @@ Everything only the owner can do, step by step. Click a line to open it. Claude 
 ## Do now
 
 <details open>
-<summary><b>▶ Resume here next time: Mac test round 2 (updated 2026-12-25)</b></summary>
+<summary><b>▶ Resume here next time (updated 2026-12-25)</b></summary>
 
-Done since the first test (all merged): Kokoro/Whisper fix, ⌘Q quit fix, 6 h clip limit, Mac memory detection (M1 Max shown as 32 GB, Mac model defaults, no false "No GPU" / "--lowvram" warnings), real progress with time left.
-
-1. Note how the overnight render ended (finished? any error text?).
-2. Run a **new Mac build**: Actions → **Mac build** → Run workflow (master). Replace the app, Open Anyway.
-3. Check: Settings → Models shows "Apple M1 Max (32 GB unified memory)" and no "--lowvram" warning.
-4. Make the same 10 s video. Watch the progress card ("clip 1/x · step n/m · about N min left") and note the total time.
-5. Press ⌘Q: the app should ask (if there are unsaved changes) and close fully; fans should calm down.
-6. Tell Claude the results and timings. Then: Mac plan step 3 (faster settings), and the 0.3.3 release ([draft](release-notes/v0.3.3-draft.md)).
+1. **Publish 0.3.3 as a pre-release** (Mac beta): steps 1–5 in [release-notes/v0.3.3.md](release-notes/v0.3.3.md). Then install the DMG from the release on the Mac.
+2. **Windows test** (same prompt, same setup, same models as the Mac): tell Claude first so it can check everything is intact. Also try the winget / terminal install and record the screen for the website demo video.
+3. On the 0.3.3 Mac build, check: Settings → FFmpeg path empty and the app finds `ffmpeg-full` itself; Show in Finder after export; length from the message; the plan card's length check.
+4. If Windows passes: make 0.3.3 the full release ("Make it a full release" in the notes).
+5. Claude next: Mac in-app updates, regenerate all failed clips, ComfyUI auto-restart.
 </details>
 
 <details>
