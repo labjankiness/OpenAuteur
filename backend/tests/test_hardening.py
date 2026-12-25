@@ -183,3 +183,14 @@ def test_comfyui_error_shows_the_exception_not_the_start_events():
                                  "exception_message": "MPS backend out of memory (MPS allocated: 18 GB)"}]]
     assert comfy_error_text(msgs) == "[KSampler] RuntimeError: MPS backend out of memory (MPS allocated: 18 GB)"
     assert comfy_error_text([]) == "[]"
+
+
+def test_lengths_up_to_ten_hours_and_scene_counts():
+    from api.showrunner import GeneratePlanRequest, scene_count_for
+
+    assert GeneratePlanRequest(concept="x", target_duration_sec=36_000).target_duration_sec == 36_000
+    import pytest
+    with pytest.raises(Exception):
+        GeneratePlanRequest(concept="x", target_duration_sec=36_001)
+    assert scene_count_for(5) == 1 and scene_count_for(16) == 4 and scene_count_for(60) == 8
+    assert scene_count_for(600) == 10 and scene_count_for(36_000) == 40

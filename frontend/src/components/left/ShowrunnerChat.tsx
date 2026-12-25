@@ -10,7 +10,9 @@ import { etaText } from '../../lib/jobMessages';
 import { formatLength, lengthFromText } from '../../lib/lengthFromText';
 
 /** Longest video a plan can ask for (backend PlanRequest.target_duration_sec). */
-const MAX_LENGTH_SEC = 600;
+const MAX_LENGTH_SEC = 36_000; // 10 hours: the user's own hardware decides
+/** One plan holds at most 40 scenes of up to 60 s (backend MAX_PLAN_SCENES). */
+const MAX_PLAN_SEC = 40 * 60;
 import { placeholder, sendLabel, splitBold } from '../../lib/showrunnerMode';
 import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -162,7 +164,7 @@ export function ShowrunnerChat() {
             <NumberInput
               value={length}
               min={2}
-              max={600}
+              max={MAX_LENGTH_SEC}
               step={1}
               onChange={(n) => {
                 setDuration(Math.max(2, n));
@@ -221,6 +223,12 @@ export function ShowrunnerChat() {
             <button type="button" className="underline" onClick={() => setBoxTouched(false)}>
               Use {formatLength(spoken)}
             </button>
+          </div>
+        )}
+        {length > MAX_PLAN_SEC && (
+          <div className="mt-1 text-[11px] text-amber-400" data-testid="length-long">
+            {formatLength(length)} is a very long render on most machines. One plan holds up to {formatLength(MAX_PLAN_SEC)} today
+            (40 scenes of up to 60 s); planning longer videos in parts is coming.
           </div>
         )}
         {maxDuration !== null && length > maxDuration && (
