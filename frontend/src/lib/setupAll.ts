@@ -1,7 +1,7 @@
 /** Pure helpers for the Setup check's "Set up everything" button: which steps are still needed and the one confirm text. */
-import type { ComfyUiStatus, PackagesStatus, StarterPack } from '../types/api';
+import type { ComfyUiStatus, FfmpegStatus, PackagesStatus, StarterPack } from '../types/api';
 
-export type StepId = 'packages' | 'comfyui' | 'models' | 'chat' | 'audio';
+export type StepId = 'ffmpeg' | 'packages' | 'comfyui' | 'models' | 'chat' | 'audio';
 
 export interface SetupStep {
   id: StepId;
@@ -15,6 +15,13 @@ export interface SetupFacts {
   comfy: ComfyUiStatus | null;
   pack: StarterPack | null;
   audioModelsDone: boolean;
+  /** Optional: missing for callers that don't check FFmpeg. */
+  ffmpeg?: FfmpegStatus | null;
+}
+
+/** FFmpeg is missing or can't burn in captions, and this OS can install it from the app. */
+export function ffmpegNeeded(f: FfmpegStatus | null | undefined): boolean {
+  return !!f && !!f.plan.argv && (!f.found.path || f.found.captions === false);
 }
 
 export function audioPackagesMissing(p: PackagesStatus | null): boolean {
@@ -24,6 +31,7 @@ export function audioPackagesMissing(p: PackagesStatus | null): boolean {
 /** The steps still needed, in the order they must run (packages -> ComfyUI -> its models -> chat model -> voice weights). */
 export function neededSteps(f: SetupFacts): SetupStep[] {
   const steps: SetupStep[] = [];
+  if (ffmpegNeeded(f.ffmpeg)) steps.push({ id: 'ffmpeg', label: `FFmpeg for export with captions (${f.ffmpeg!.plan.command})`, gb: 0.3 });
   const audioMissing = audioPackagesMissing(f.packages);
   if (audioMissing) steps.push({ id: 'packages', label: 'Voice and caption packages (PyTorch, Kokoro, Whisper)', gb: f.packages?.torch_version ? 0.5 : 3 });
   if (f.comfy && !f.comfy.installed_folder && !f.comfy.running) steps.push({ id: 'comfyui', label: 'ComfyUI (video and image engine, with its own PyTorch)', gb: 3 });

@@ -1,4 +1,5 @@
 import type {
+  FfmpegStatus,
   UpdateDownloadState,
   AiProvidersResponse,
   AiTestResult,
@@ -139,6 +140,10 @@ export const api = {
     post<PackageInstallJob>('/api/setup/packages/install', { confirm: true, torch_index: torchIndex ?? null }),
   packagesInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/packages/install?after=${after}`),
   cancelPackagesInstall: () => post<PackageInstallJob>('/api/setup/packages/install/cancel', {}),
+  /** FFmpeg that can export with captions, installed after one confirm (macOS / Windows). */
+  ffmpegStatus: () => request<FfmpegStatus>('/api/setup/ffmpeg'),
+  installFfmpeg: () => post<PackageInstallJob>('/api/setup/ffmpeg/install', { confirm: true }),
+  ffmpegInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/ffmpeg/install?after=${after}`),
   /** B13: find, install (click-only) and start ComfyUI. */
   comfyuiStatus: () => request<ComfyUiStatus>('/api/setup/comfyui'),
   installComfyui: (body: { folder?: string; torch_index?: string }) =>

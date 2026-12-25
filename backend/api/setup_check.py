@@ -225,10 +225,17 @@ async def setup_check(settings: AppSettings, comfy_reachable: bool, client: Opti
         if own:
             await client.aclose()
     ffmpeg = resolve_ffmpeg(settings).path
+    from core.binaries import ffmpeg_has_filter
+
+    from . import ffmpeg_install
+
     return {
         "ollama": ollama,
         "comfyui_models": comfy,
-        "ffmpeg": {"found": bool(ffmpeg), "path": ffmpeg},
+        "ffmpeg": {"found": bool(ffmpeg), "path": ffmpeg,
+                   # False = this build can't burn in captions (Homebrew's plain ffmpeg); None = not checked
+                   "captions": ffmpeg_has_filter(ffmpeg) if ffmpeg else None,
+                   "install": ffmpeg_install.install_plan()},
         "packages": {name: importlib.util.find_spec(name) is not None for name in AUDIO_PACKAGES},
         "packages_install": packages_install_command(),
     }

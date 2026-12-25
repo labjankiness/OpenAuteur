@@ -74,6 +74,9 @@ describe('first-run setup check', () => {
     );
     expect(byId(own, 'audio')?.fix).toBe('"C:/env/python.exe" -m pip …');
     expect(ffmpegInstallHint('Windows')).toContain('winget');
+    const plain = setupItems(status({}, { ffmpeg: { found: true, path: '/opt/homebrew/bin/ffmpeg', captions: false } }), 'Darwin');
+    expect(byId(plain, 'ffmpeg')?.state).toBe('missing');
+    expect(byId(plain, 'ffmpeg')?.detail).toContain("can't burn in captions");
   });
 
   it('passes on backend warnings', () => {

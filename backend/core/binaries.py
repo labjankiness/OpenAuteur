@@ -126,6 +126,18 @@ def ffmpeg_version(ffmpeg_path: str) -> Optional[tuple[int, int]]:
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
+@functools.lru_cache(maxsize=8)
+def ffmpeg_has_filter(ffmpeg_path: str, name: str = "drawtext") -> Optional[bool]:
+    """Whether this FFmpeg build has a filter (``drawtext`` burns in the captions); None if it could not be run."""
+    try:
+        proc = subprocess.run([ffmpeg_path, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return any(len(parts) > 1 and parts[1] == name for parts in (line.split() for line in proc.stdout.splitlines()))
+
+
 def filter_script_flag(ffmpeg_path: str) -> str:
     """``-/filter_complex <file>`` since FFmpeg 7.1; ``-filter_complex_script`` (removed in 8.x) before."""
     version = ffmpeg_version(ffmpeg_path)

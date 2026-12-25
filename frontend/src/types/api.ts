@@ -393,7 +393,14 @@ export interface SetupCheck {
   ollama: { url: string; reachable: boolean; model: string; model_installed: boolean; models: string[]; error?: string };
   /** `checked` is false when ComfyUI is unreachable or too old to list its model folders. */
   comfyui_models: { checked: boolean; missing: MissingModel[]; error?: string };
-  ffmpeg: { found: boolean; path: string | null };
+  ffmpeg: {
+    found: boolean;
+    path: string | null;
+    /** false = this build can't burn in captions (e.g. Homebrew's plain ffmpeg); null = not checked. */
+    captions?: boolean | null;
+    /** How the Setup check can install it here (argv null = by hand, see note). */
+    install?: FfmpegInstallPlan;
+  };
   /** Python packages of the local audio workers in the backend's environment. */
   packages: Record<string, boolean>;
   /** Exact command(s) that install the missing packages into the backend's own Python environment. */
@@ -715,4 +722,17 @@ export interface GgufStartResult {
   openai_compat_url: string;
   model: string;
   note: string;
+}
+
+/** ``/api/setup/ffmpeg``: one-click FFmpeg install (brew ffmpeg-full on macOS, winget Gyan.FFmpeg on Windows). */
+export interface FfmpegInstallPlan {
+  argv: string[] | null;
+  command: string;
+  note: string;
+}
+
+export interface FfmpegStatus {
+  plan: FfmpegInstallPlan;
+  found: { path: string | null; captions: boolean | null };
+  job: PackageInstallJob;
 }
