@@ -93,3 +93,24 @@ jobs:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
     permissions:
       contents: write
+
+  winget:
+    # Sends the new version to Microsoft's winget list (a PR to microsoft/winget-pkgs from the owner's fork).
+    # Needs the WINGET_TOKEN secret (classic token, public_repo) and the first version already accepted;
+    # without the secret this job does nothing. See packaging/README.md.
+    needs: windows-installer
+    runs-on: windows-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Update the winget package
+        if: ${{ env.WINGET_TOKEN != '' }}
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: OpenAuteur.OpenAuteur
+          installers-regex: 'OpenAuteur-Setup-[0-9][0-9.]*\.exe$'
+          release-tag: ${{ github.event.inputs.tag || github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+      - name: Skipped
+        if: ${{ env.WINGET_TOKEN == '' }}
+        run: echo "WINGET_TOKEN is not set; winget not updated."

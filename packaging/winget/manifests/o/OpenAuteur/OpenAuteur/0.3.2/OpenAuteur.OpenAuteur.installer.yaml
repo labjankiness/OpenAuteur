@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+PackageIdentifier: OpenAuteur.OpenAuteur
+PackageVersion: 0.3.2
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+ReleaseDate: 2026-12-24
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/labjankiness/OpenAuteur/releases/download/v0.3.2/OpenAuteur-Setup-0.3.2.exe
+    InstallerSha256: 64D39C2BC91509641ACF5E20552E0B7AA9170BADCA1255E462B86948080E4190
+    ProductCode: '{9F3C2A71-5E84-4B6D-A1C9-7D2E8F4B0C63}_is1'
+ManifestType: installer
+ManifestVersion: 1.9.0
