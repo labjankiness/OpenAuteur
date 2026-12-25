@@ -47,4 +47,5 @@ Claude owns the whole repository, organised into two lanes:
 
 ## Working Rules
 - Ask the user before downloading anything into their environment (model weights, pip/npm packages, installers).
+- Keep the landing page (`landing/index.html`, GitHub Pages) current: when a slice changes what users see or can install (platforms, install steps, features), update its text and the "journey so far" roadmap section in the same PR.
 - Never commit secrets; never stop the user's running app (ports 8000/5173/8188) without their OK; parallel sessions use their own ports.
