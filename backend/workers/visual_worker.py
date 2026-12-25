@@ -190,6 +190,19 @@ def wan_length(duration_sec: float, fps: int = VIDEO_FPS, step: int = 4) -> int:
 
 
 # --------------------------------------------------------------------------- ComfyUI client
+def comfy_error_text(messages: Any) -> str:
+    """The useful part of a failed ComfyUI prompt: ``[node type] ExceptionType: message`` from its
+    ``execution_error`` entry (the raw message list starts with start/cached events and hid the cause)."""
+    for item in messages or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] == "execution_error" and isinstance(item[1], dict):
+            err = item[1]
+            node = err.get("node_type") or err.get("node_id") or "?"
+            kind = err.get("exception_type") or "Error"
+            text = str(err.get("exception_message") or "").strip()
+            return f"[{node}] {kind}: {text}"[:500]
+    return json.dumps(messages)[-500:]
+
+
 class ComfyUIClient:
     def __init__(self, base_url: str, client: Optional[httpx.AsyncClient] = None, timeout: float = 30.0) -> None:
         self.base_url = base_url.rstrip("/")
@@ -300,7 +313,7 @@ class ComfyUIClient:
             if entry:
                 status = entry.get("status", {})
                 if status.get("status_str") == "error":
-                    raise RuntimeError(f"ComfyUI execution failed: {json.dumps(status.get('messages', []))[:500]}")
+                    raise RuntimeError(f"ComfyUI execution failed: {comfy_error_text(status.get('messages', []))}")
                 if status.get("completed", True) and entry.get("outputs"):
                     return entry["outputs"]
             await asyncio.sleep(poll_sec)

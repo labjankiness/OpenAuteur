@@ -77,6 +77,14 @@
 
 ---
 
+### 2026-12-25 — Batch regenerate failed clips (Lane A + scheduler)
+Owner request after a Mac render where 17 clips failed. Add bulk regenerate:
+1. After a render with failures, show **Regenerate failed (N)** in the render summary (chat) and in the timeline toolbar.
+2. **Regenerate scene**: re-run every clip of one scene (video, voice, SFX); also allow Regenerate on a multi-selection.
+3. Run it as ONE render job of only those clips (`scheduler.run_timeline(..., clip_ids=[...])`) through the existing regenerate route, so the approval gate (rule 2) still holds and progress/ETA work as usual.
+4. Before starting, group failures by cause. Clips whose cause the app can see is not fixed (AudioCraft not installed, model file missing) are skipped, with the fix shown ("Install AudioCraft in the Setup check"), instead of failing again.
+5. Tests: store/UI tests for the button and counts; a backend test that only the listed clip ids run. Update the landing page and PROGRESS.md.
+
 ## Claude Prompts — Lane B (Multi-GPU Scheduler, Workers & FFmpeg)
 *Claude: Append Lane B follow-up prompts inside this section.*
 
