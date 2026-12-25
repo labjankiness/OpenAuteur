@@ -24,7 +24,7 @@ A Mac build of the desktop app for M1-M4 Macs. **Status: built in the cloud, not
 ## Before testing, install (Terminal)
 
 - Homebrew: see https://brew.sh
-- `brew install ffmpeg python@3.12`
+- `brew install ffmpeg-full python@3.12` (plain `ffmpeg` from Homebrew has no `drawtext`, so captions fail to export)
 - Ollama for the chat model: https://ollama.com/download (open it once so it runs)
 
 ## Known limits

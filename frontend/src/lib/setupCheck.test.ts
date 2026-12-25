@@ -67,7 +67,7 @@ describe('first-run setup check', () => {
       status({}, { ffmpeg: { found: false, path: null }, packages: { torch: true, kokoro: false, faster_whisper: false } }),
       'Darwin',
     );
-    expect(byId(items, 'ffmpeg')?.fix).toBe('brew install ffmpeg');
+    expect(byId(items, 'ffmpeg')?.fix).toBe('brew install ffmpeg-full');
     expect(byId(items, 'audio')?.detail).toContain('kokoro, faster_whisper');
     const own = setupItems(
       status({}, { packages: { torch: false, kokoro: true, faster_whisper: true }, packages_install: '"C:/env/python.exe" -m pip …' }),

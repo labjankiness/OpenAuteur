@@ -14,7 +14,7 @@ export interface SetupItem {
 }
 
 export function ffmpegInstallHint(system: string | undefined): string {
-  if (system === 'Darwin') return 'brew install ffmpeg';
+  if (system === 'Darwin') return 'brew install ffmpeg-full';
   if (system === 'Linux') return 'sudo apt install ffmpeg   (or your distro’s package manager)';
   return 'winget install Gyan.FFmpeg   (then restart OpenAuteur)';
 }

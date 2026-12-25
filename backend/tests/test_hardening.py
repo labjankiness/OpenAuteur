@@ -145,3 +145,20 @@ def test_comfyui_progress_websocket_is_forwarded(monkeypatch):
             return c.client_id
     cid = asyncio.run(run())
     assert got == [(3, 30)] and seen["url"] == f"ws://127.0.0.1:8188/ws?clientId={cid}" and seen["kw"]["proxy"] is None
+
+
+def test_mac_prefers_ffmpeg_full_and_explains_missing_drawtext(monkeypatch, tmp_path):
+    from core import binaries
+    from renderer import ffmpeg_compiler
+
+    full = tmp_path / "ffmpeg-full" / "bin"
+    full.mkdir(parents=True)
+    (full / "ffmpeg").write_text("")
+    monkeypatch.setattr(binaries.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(binaries, "MAC_FFMPEG_FULL_DIRS", (full,))
+    assert binaries.resolve_ffmpeg().path == (full / "ffmpeg").as_posix()
+
+    monkeypatch.setattr(ffmpeg_compiler.sys, "platform", "darwin")
+    hint = ffmpeg_compiler.missing_filter_hint("[AVFilterGraph @ 0x1] No such filter: 'drawtext'")
+    assert "brew install ffmpeg-full" in hint
+    assert ffmpeg_compiler.missing_filter_hint("other error") == ""

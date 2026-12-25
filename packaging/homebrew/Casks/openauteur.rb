@@ -15,7 +15,7 @@ cask "openauteur" do
 
   depends_on arch: :arm64
   depends_on macos: ">= :monterey"
-  depends_on formula: "ffmpeg"
+  depends_on formula: "ffmpeg-full"  # plain ffmpeg has no drawtext (captions)
   depends_on formula: "python@3.12"
 
   app "OpenAuteur.app"
