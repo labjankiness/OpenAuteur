@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: OpenAuteur.OpenAuteur
+PackageVersion: 0.3.2
+PackageLocale: en-US
+Publisher: OpenAuteur contributors
+PublisherUrl: https://github.com/labjankiness/OpenAuteur
+PublisherSupportUrl: https://github.com/labjankiness/OpenAuteur/issues
+PackageName: OpenAuteur
+PackageUrl: https://github.com/labjankiness/OpenAuteur
+License: Apache-2.0
+LicenseUrl: https://github.com/labjankiness/OpenAuteur/blob/master/LICENSE
+ShortDescription: Open-source AI video studio that runs on your own GPU.
+Description: OpenAuteur turns an idea into an edited video with local AI models (ComfyUI, Kokoro, Whisper, Ollama) and a timeline editor. Every render waits for your approval of the plan.
+Moniker: openauteur
+Tags:
+  - video-editor
+  - ai
+  - comfyui
+  - text-to-video
+ReleaseNotesUrl: https://github.com/labjankiness/OpenAuteur/releases/tag/v0.3.2
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
