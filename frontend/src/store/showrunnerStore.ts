@@ -23,6 +23,9 @@ export interface JobState {
   /** Seconds left for the whole job (scheduler estimate), and whether it is only a default guess. */
   etaSec?: number | null;
   etaGuess?: boolean;
+  /** Render: clips that failed so far (the bar never counts them), and why the render stopped early, if it did. */
+  failedCount?: number;
+  stoppedMessage?: string | null;
   events: ProgressEvent[];
   outputUrl: string | null;
   /** Export: path relative to the media folder (for "Show in folder") and the full path on disk (to display). */
@@ -223,12 +226,17 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       set((s) => {
         const prev = s.jobs[job_id];
         if (!prev) return s;
+        const failedCount = kind === 'render' ? failedClips([...prev.events, event]).length : 0;
+        // With failures the bar stays where the work stopped instead of jumping to 100 % on "done".
+        const progress = done && failedCount > 0 ? prev.progress : event.progress;
         return {
           jobs: {
             ...s.jobs,
             [job_id]: {
               ...prev,
-              progress: event.progress,
+              progress,
+              failedCount,
+              stoppedMessage: event.stopped ? event.message : prev.stoppedMessage,
               lastMessage: event.message || prev.lastMessage,
               etaSec: event.eta_sec !== undefined ? event.eta_sec : prev.etaSec,
               etaGuess: event.eta_source ? event.eta_source === 'default' : prev.etaGuess,
@@ -251,7 +259,9 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
           const failures = failedClips([...(get().jobs[job_id]?.events ?? []), event]);
           if (event.status === 'completed') {
             const { content, note } = renderSummary(failures);
-            pushMessage(msg('assistant', content, note)); // partial failures: amber note, not a red alarm
+            const stopped = get().jobs[job_id]?.stoppedMessage;
+            if (stopped) pushMessage(msg('system', 'Render stopped early', stopped));
+            else pushMessage(msg('assistant', content, note)); // partial failures: amber note, not a red alarm
           } else {
             pushMessage(msg('system', 'Render failed', friendlyClipReason(event.message)));
           }

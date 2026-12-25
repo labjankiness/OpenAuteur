@@ -33,6 +33,7 @@ import importlib.util
 import logging
 import os
 import platform
+import re
 import sys
 import time
 import uuid
@@ -766,6 +767,8 @@ class GPUScheduler:
     async def _run_task(self, task: Task, device: str, state: "_RunState") -> None:
         tl = state.timeline
         failed_dep = next((d for d in task.deps if d in state.failed), None)
+        if failed_dep is None and state.stop_reason and task.stage in ("visual", "thumbnail"):
+            failed_dep = "the render stopped"  # the same video error twice: don't spend hours on more failures
         clip_ids = self._clip_ids(task, tl)
         base = {"stage": task.stage, "task_id": task.id, "clip_id": task.clip_id if task.stage != "captions" else None,
                 "device": device}
@@ -796,7 +799,13 @@ class GPUScheduler:
                 self._set_status(tl, cid, "failed")
             if task.stage == "thumbnail":
                 tl.thumbnail.status = "failed"
-            await state.finish(task, {**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
+            message = f"{type(exc).__name__}: {exc}"[:500]
+            await state.finish(task, {**base, "status": "failed", "message": message})
+            if task.stage == "visual" and state.note_visual_failure(message):
+                await state.emit({**base, "status": "failed", "progress": state.progress(),
+                                  "message": f"Render stopped: the same error on {state.STOP_AFTER} video clips in a row "
+                                             f"({message[:200]}). Fix it, then regenerate the red clips.",
+                                  "stopped": True})
             return
         finally:
             if token is not None:
@@ -805,6 +814,8 @@ class GPUScheduler:
                 visual_worker.progress_callback.reset(token)
         if ctx.timing_key:
             state.rekey(task, ctx.timing_key)
+        if task.stage == "visual":
+            state.visual_failures.clear()
         await state.finish(task, {**base, "status": "completed", "message": f"{task.id} done",
                                   "result": self._clip_result(task, tl)}, record=True)
 
@@ -918,6 +929,12 @@ class _RunState:
     finished: set[str] = field(default_factory=set)
     totals: dict[str, float] = field(default_factory=dict)
     from_history: bool = True
+    # finished without error: the bar counts only these, so failures never push it towards 100 %
+    succeeded: int = 0
+    # causes of the latest video failures in a row; the same one STOP_AFTER times stops the remaining video clips
+    visual_failures: list[str] = field(default_factory=list)
+    stop_reason: Optional[str] = None
+    STOP_AFTER = 2
     # task id -> fraction done of a running task (ComfyUI sampler steps), so the bar moves inside a long clip
     partial: dict[str, float] = field(default_factory=dict)
     # task id -> (time, fraction) of its first reported step: the model load before it is not "step time"
@@ -925,7 +942,17 @@ class _RunState:
 
     def progress(self) -> float:
         running = sum(f for t, f in self.partial.items() if t not in self.finished)
-        return min(1.0, (self.done + running) / max(self.total, 1))
+        return min(1.0, (self.succeeded + running) / max(self.total, 1))
+
+    def note_visual_failure(self, message: str) -> bool:
+        """Record a failed video clip; True (once) when the last STOP_AFTER failures had the same cause."""
+        key = re.sub(r"\d+", "#", message)[:160]  # node ids, sizes and seeds differ between clips
+        self.visual_failures.append(key)
+        recent = self.visual_failures[-self.STOP_AFTER:]
+        if self.stop_reason is None and len(recent) == self.STOP_AFTER and len(set(recent)) == 1:
+            self.stop_reason = message
+            return True
+        return False
 
     def set_partial(self, task_id: str, fraction: float) -> None:
         # Monotonic and below 1: a second sampler (Wan 2.2 experts) or the VAE decode still follows the last step.
@@ -975,6 +1002,8 @@ class _RunState:
 
     async def finish(self, task: Task, event: dict[str, Any], record: bool = False) -> None:
         self.done += 1
+        if event.get("status") == "completed":
+            self.succeeded += 1
         self.finished.add(task.id)
         elapsed = None
         if task.id in self.started:

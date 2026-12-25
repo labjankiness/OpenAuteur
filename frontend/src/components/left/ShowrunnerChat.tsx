@@ -113,7 +113,14 @@ export function ShowrunnerChat() {
                   : ''}
               </span>
             </div>
-            <ProgressBar value={renderJob.progress} failed={renderJob.status === 'failed'} />
+            <ProgressBar value={renderJob.progress} failed={renderJob.status === 'failed' || !!renderJob.failedCount} />
+            {!!renderJob.failedCount && (
+              <div className="mt-1 text-rose-400" data-testid="render-failures">
+                {renderJob.stoppedMessage
+                  ? renderJob.stoppedMessage
+                  : `${renderJob.failedCount} clip${renderJob.failedCount === 1 ? '' : 's'} failed${renderJob.status === 'running' ? ' so far' : ''}. Red clips on the timeline show which.`}
+              </div>
+            )}
             <div className="mt-1 truncate text-zinc-500" title={renderJob.lastMessage}>
               {renderJob.lastMessage}
             </div>

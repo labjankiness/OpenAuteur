@@ -1087,3 +1087,28 @@ def test_torch_device_falls_back_to_cpu_without_cuda(monkeypatch):
     assert torch_device("mps") == "cpu"
     fake.cuda.is_available = lambda: True
     assert torch_device("cuda:0") == "cuda:0"
+
+
+def test_failures_never_move_the_bar_and_the_same_video_error_twice_stops_the_rest():
+    from models.timeline import Clip
+
+    class SameError(FakeWorkers):
+        async def visual(self, clip, ctx, condition_dir):
+            self.calls.append(("visual", clip.id, ctx.device))
+            raise RuntimeError("ComfyUI execution failed: [KSampler] OSError: [Errno 32] Broken pipe")
+
+    tl = make_timeline()
+    tl.tracks.video_main = [Clip(id=f"v{i}", type="ai_video", start_sec=4 * (i - 1), duration_sec=4, prompt=f"shot {i}") for i in range(1, 5)]
+    workers = SameError()
+    sched = GPUScheduler(mock_mode=False, workers=workers, compute=CPU)
+    rec = Recorder()
+    out = Timeline.model_validate(asyncio.run(sched.run_timeline(tl.model_dump(mode="json"), rec)))
+    assert len([c for c in workers.calls if c[0] == "visual"]) == 2  # then the other two are not started
+    assert all(out.find_clip(f"v{i}")[1].status == "failed" for i in range(1, 5))
+    stops = [e for e in rec.events if e.get("stopped")]
+    assert len(stops) == 1 and "Broken pipe" in stops[0]["message"]
+    assert sum(1 for e in rec.events if str(e.get("task_id", "")).startswith("visual_") and "render stopped" in e.get("message", "")) == 2
+    # The bar only counts clips that worked: after all those failures it is still where the successes left it.
+    failed_progress = [e["progress"] for e in rec.events if e.get("status") == "failed" and "progress" in e]
+    ok = [e["progress"] for e in rec.events if e.get("status") == "completed" and "progress" in e]
+    assert max(failed_progress) <= max(ok + [0.0]) + 1e-9
