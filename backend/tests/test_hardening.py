@@ -173,3 +173,13 @@ def test_mac_always_unloads_the_chat_model_before_rendering():
     for gb in (21.4, 36.0, 96.0):
         p = model_catalog.build_profile(S(), {"backend": "mps", "devices": [{"id": "mps", "memory_gb": gb}]})
         assert p["unload_llm_before_render"] is True and p["unload_between_stages"] is True
+
+
+def test_comfyui_error_shows_the_exception_not_the_start_events():
+    from workers.visual_worker import comfy_error_text
+
+    msgs = [["execution_start", {"prompt_id": "x", "timestamp": 1}], ["execution_cached", {"nodes": ["1", "2"] * 50}],
+            ["execution_error", {"node_id": "3", "node_type": "KSampler", "exception_type": "RuntimeError",
+                                 "exception_message": "MPS backend out of memory (MPS allocated: 18 GB)"}]]
+    assert comfy_error_text(msgs) == "[KSampler] RuntimeError: MPS backend out of memory (MPS allocated: 18 GB)"
+    assert comfy_error_text([]) == "[]"
