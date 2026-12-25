@@ -5,15 +5,16 @@ Everything only the owner can do, step by step. Click a line to open it. Claude 
 ## Do now
 
 <details open>
-<summary><b>▶ Resume here next time: Mac test + 0.3.3 release (paused 2026-12-24)</b></summary>
+<summary><b>▶ Resume here next time: Mac test round 2 (updated 2026-12-25)</b></summary>
 
-Where we stopped: the Mac app installs and runs; ComfyUI and the starter models were set up; Kokoro/Whisper failed (fixed in the newest Mac build); Ollama is running via `brew services start ollama`, but Setup check still showed it as not running; the app needed a force-quit.
+Done since the first test (all merged): Kokoro/Whisper fix, ⌘Q quit fix, 6 h clip limit, Mac memory detection (M1 Max shown as 32 GB, Mac model defaults, no false "No GPU" / "--lowvram" warnings), real progress with time left.
 
-1. Download the newest Mac build: Actions → **Mac build** → newest green run → Artifacts → **OpenAuteur-mac**. Replace the app, Open Anyway.
-2. Setup check: Ollama row. If it says the model is missing: `ollama pull qwen2.5:7b`. If "not running", tell Claude.
-3. **Set up everything** again → Kokoro/Whisper should pass.
-4. Make one short video. Note anything odd, and whether ⌘Q quits the app.
-5. Tell Claude the results. Then follow [release-notes/v0.3.3-draft.md](release-notes/v0.3.3-draft.md).
+1. Note how the overnight render ended (finished? any error text?).
+2. Run a **new Mac build**: Actions → **Mac build** → Run workflow (master). Replace the app, Open Anyway.
+3. Check: Settings → Models shows "Apple M1 Max (32 GB unified memory)" and no "--lowvram" warning.
+4. Make the same 10 s video. Watch the progress card ("clip 1/x · step n/m · about N min left") and note the total time.
+5. Press ⌘Q: the app should ask (if there are unsaved changes) and close fully; fans should calm down.
+6. Tell Claude the results and timings. Then: Mac plan step 3 (faster settings), and the 0.3.3 release ([draft](release-notes/v0.3.3-draft.md)).
 </details>
 
 <details>
