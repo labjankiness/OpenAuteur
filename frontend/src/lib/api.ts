@@ -1,5 +1,6 @@
 import type {
   FfmpegStatus,
+  OllamaStatus,
   UpdateDownloadState,
   AiProvidersResponse,
   AiTestResult,
@@ -141,6 +142,9 @@ export const api = {
   packagesInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/packages/install?after=${after}`),
   cancelPackagesInstall: () => post<PackageInstallJob>('/api/setup/packages/install/cancel', {}),
   /** FFmpeg that can export with captions, installed after one confirm (macOS / Windows). */
+  ollamaStatus: () => request<OllamaStatus>('/api/setup/ollama'),
+  installOllama: () => post<PackageInstallJob>('/api/setup/ollama/install', { confirm: true }),
+  ollamaInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/ollama/install?after=${after}`),
   ffmpegStatus: () => request<FfmpegStatus>('/api/setup/ffmpeg'),
   installFfmpeg: () => post<PackageInstallJob>('/api/setup/ffmpeg/install', { confirm: true }),
   ffmpegInstallProgress: (after = 0) => request<PackageInstallJob>(`/api/setup/ffmpeg/install?after=${after}`),

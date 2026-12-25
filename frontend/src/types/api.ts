@@ -733,6 +733,12 @@ export interface FfmpegInstallPlan {
   note: string;
 }
 
+export interface OllamaStatus {
+  plan: { steps: { label: string; argv: string[] }[] | null; command: string; note: string };
+  running: boolean;
+  job: PackageInstallJob;
+}
+
 export interface FfmpegStatus {
   plan: FfmpegInstallPlan;
   found: { path: string | null; captions: boolean | null };
