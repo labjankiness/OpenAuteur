@@ -128,4 +128,40 @@ function repoRootFrom(desktopDir) {
   return fs.existsSync(path.join(root, 'launch.py')) ? root : desktopDir;
 }
 
-module.exports = { readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
+/**
+ * macOS/Linux: end the engine's whole process group (the engine was spawned detached, so it leads a group that
+ * holds launch.py, the backend, ComfyUI and the audio worker). SIGTERM first, then SIGKILL after `graceMs` (the engine itself stays a zombie until Node reaps it, so this usually waits the full grace).
+ * Synchronous, so it finishes before the app exits. Killing only the engine left the rest running (fans on).
+ */
+function killProcessGroup(pid, { kill = process.kill, graceMs = 2500, sleep = sleepSync, now = Date.now } = {}) {
+  const alive = () => {
+    try {
+      kill(-pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    kill(-pid, 'SIGTERM');
+  } catch {
+    return 'gone';
+  }
+  const deadline = now() + graceMs;
+  while (now() < deadline) {
+    if (!alive()) return 'terminated';
+    sleep(100);
+  }
+  try {
+    kill(-pid, 'SIGKILL');
+  } catch {
+    /* already gone */
+  }
+  return 'killed';
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+module.exports = { killProcessGroup, readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };

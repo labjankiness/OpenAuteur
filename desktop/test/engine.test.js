@@ -99,3 +99,19 @@ test('Linux keeps ComfyUI out of the read-only AppImage', () => {
   const cmd = engine.engineCommand({ packaged: true, resourcesPath: '/tmp/.mount_OpenAu/resources', userData: '/home/me/.config/OpenAuteur', port: 8000, platform: 'linux', env: {}, home: '/home/me' });
   assert.equal(cmd.env.OPENAUTEUR_COMFYUI_DEFAULT_DIR, path.join('/home/me', 'OpenAuteur', 'ComfyUI'));
 });
+
+test('quitting ends the whole engine process group, then forces it', () => {
+  const calls = [];
+  let t = 0;
+  const kill = (pid, sig) => {
+    calls.push([pid, sig]);
+    if (sig === 0 && calls.length > 3) throw new Error('ESRCH');
+  };
+  assert.equal(engine.killProcessGroup(42, { kill, sleep: () => { t += 100; }, now: () => t }), 'terminated');
+  assert.deepEqual(calls[0], [-42, 'SIGTERM']);
+  const stubborn = [];
+  t = 0;
+  assert.equal(engine.killProcessGroup(7, { kill: (p, s) => stubborn.push([p, s]), graceMs: 300, sleep: () => { t += 100; }, now: () => t }), 'killed');
+  assert.deepEqual(stubborn.at(-1), [-7, 'SIGKILL']);
+  assert.equal(engine.killProcessGroup(9, { kill: () => { throw new Error('ESRCH'); } }), 'gone');
+});
