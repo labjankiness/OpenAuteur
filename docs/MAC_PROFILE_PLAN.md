@@ -39,7 +39,7 @@ New tiers `mac_16`, `mac_32`, `mac_64` (picked by memory) with Mac-tested defaul
 
 ## Order of work
 1. ✅ Detection + Mac tiers (done 2026-12-25: `gpu_detect.apple_silicon_info`, per-tier `mac` overrides in the catalog, `model_catalog.mac_tier`).
-2. Real progress display (needed on every platform).
+2. ✅ Real progress display (done 2026-12-25: ComfyUI websocket steps, measured ETA, "clip 1/3 · step 12/30 · about 8 min left").
 3. fp16 Wan files + ComfyUI flags for Mac, measured on the M1 Max (owner runs a timing test).
 4. Draft preview.
 5. ACE-Step music + CC0 SFX (shared with Windows).

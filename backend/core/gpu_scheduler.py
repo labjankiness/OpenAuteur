@@ -782,6 +782,11 @@ class GPUScheduler:
         await state.emit({**base, "status": "running", "progress": state.progress(), "eta_sec": state.eta(),
                           "message": self._describe(task, tl)})
         ctx = TaskContext(tl, device, state.out_dir, state.pass_dirs)
+        token = None
+        if task.stage in ("visual", "thumbnail"):
+            from workers import visual_worker
+
+            token = visual_worker.progress_callback.set(self._step_reporter(task, tl, base, state))
         try:
             await self._execute(task, ctx, state)
         except Exception as exc:  # noqa: BLE001 - one failed clip must not stop the render
@@ -793,6 +798,11 @@ class GPUScheduler:
                 tl.thumbnail.status = "failed"
             await state.finish(task, {**base, "status": "failed", "message": f"{type(exc).__name__}: {exc}"[:500]})
             return
+        finally:
+            if token is not None:
+                from workers import visual_worker
+
+                visual_worker.progress_callback.reset(token)
         if ctx.timing_key:
             state.rekey(task, ctx.timing_key)
         await state.finish(task, {**base, "status": "completed", "message": f"{task.id} done",
@@ -809,6 +819,25 @@ class GPUScheduler:
         clip = found[1]
         return {"clip": {"id": clip.id, "source_path": clip.source_path, "source_in_sec": clip.source_in_sec,
                          "duration_sec": clip.duration_sec, "source_original_path": clip.source_original_path}}
+
+    def _step_reporter(self, task: Task, tl: Timeline, base: dict[str, Any], state: "_RunState") -> Callable[[int, int], Awaitable[None]]:
+        """Sampler steps from ComfyUI -> a running event ("clip 2/5 · step 12/30"), at most every 1.5 s."""
+        visual_ids = [t for t, (_k, _c, _l, stage) in state.planned.items() if stage in ("visual", "thumbnail")]
+        position = f"clip {visual_ids.index(task.id) + 1}/{len(visual_ids)} · " if task.id in visual_ids else ""
+        describe = self._describe(task, tl)
+        last = [0.0]
+
+        async def report(step: int, total: int) -> None:
+            state.set_partial(task.id, step / total if total else 0.0)
+            now = _now()
+            if now - last[0] < 1.5 and step < total:
+                return
+            last[0] = now
+            await state.emit({**base, "status": "running", "progress": state.progress(), "eta_sec": state.eta(),
+                              "eta_source": "history" if state.from_history else "default",
+                              "message": f"{position}step {step}/{total} · {describe}"[:200]})
+
+        return report
 
     def _describe(self, task: Task, tl: Timeline) -> str:
         found = tl.find_clip(task.clip_id) if task.clip_id else None
@@ -889,9 +918,19 @@ class _RunState:
     finished: set[str] = field(default_factory=set)
     totals: dict[str, float] = field(default_factory=dict)
     from_history: bool = True
+    # task id -> fraction done of a running task (ComfyUI sampler steps), so the bar moves inside a long clip
+    partial: dict[str, float] = field(default_factory=dict)
+    # task id -> (time, fraction) of its first reported step: the model load before it is not "step time"
+    partial_start: dict[str, tuple[float, float]] = field(default_factory=dict)
 
     def progress(self) -> float:
-        return min(1.0, self.done / max(self.total, 1))
+        running = sum(f for t, f in self.partial.items() if t not in self.finished)
+        return min(1.0, (self.done + running) / max(self.total, 1))
+
+    def set_partial(self, task_id: str, fraction: float) -> None:
+        # Monotonic and below 1: a second sampler (Wan 2.2 experts) or the VAE decode still follows the last step.
+        self.partial_start.setdefault(task_id, (_now(), min(fraction, 0.95)))
+        self.partial[task_id] = max(self.partial.get(task_id, 0.0), min(fraction, 0.95))
 
     # ------------------------------------------------------------------ timings / ETA
     def plan(self, task: Task, key: str, clip_sec: Optional[float]) -> None:
@@ -918,7 +957,15 @@ class _RunState:
             est, known = self.history.estimate(key, stage, clip_sec)
             uses_defaults |= not known
             if task_id in self.started:
-                est = max(est - (now - self.started[task_id]), 0.0)
+                spent = now - self.started[task_id]
+                frac = self.partial.get(task_id, 0.0)
+                t0, f0 = self.partial_start.get(task_id, (now, frac))
+                if frac - f0 >= 0.05:
+                    # Measured on this run (steps since the first one): far better than a default guess on a
+                    # first render, e.g. a new Mac. Plus ~5 % for the VAE decode after the last step.
+                    est = (now - t0) * (1 - frac) / (frac - f0) * 1.05
+                else:
+                    est = max(est - spent, 0.0)
             lanes[lane] = lanes.get(lane, 0.0) + est
         self.from_history = not uses_defaults
         return round(max(lanes.values()), 1) if lanes else 0.0

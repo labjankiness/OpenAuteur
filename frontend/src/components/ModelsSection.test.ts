@@ -66,3 +66,11 @@ describe('modelTags', () => {
     expect(formatGb(17.24e9)).toBe('17 GB');
   });
 });
+
+describe('Mac profile (mirrors core/model_catalog.mac_tier)', () => {
+  it('uses the tier Mac overrides when the backend applied them', () => {
+    const mac = { tiers, models, profile: { tier: '24gb', platform: 'mac' } as HardwareProfile };
+    expect(effectiveModelId('video', {}, mac)).toBe('wan21_1_3b');
+    expect(effectiveModelId('video', {}, data('24gb'))).toBe('wan21_14b_fp8');
+  });
+});

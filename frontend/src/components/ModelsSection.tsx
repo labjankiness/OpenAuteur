@@ -12,7 +12,16 @@ type Data = Pick<ModelsResponse, 'tiers' | 'profile' | 'models'>;
 
 /** VRAM group recommended for this GPU (supplies the defaults; any model can still be picked). */
 export function recommendedTier(data: Pick<ModelsResponse, 'tiers' | 'profile'>) {
-  return data.tiers.find((t) => t.id === data.profile.tier) ?? data.tiers[0];
+  const tier = data.tiers.find((t) => t.id === data.profile.tier) ?? data.tiers[0];
+  // Apple Silicon: the backend applied the tier's Mac overrides (core/model_catalog.mac_tier); show the same.
+  if (data.profile.platform !== 'mac' || !tier.mac) return tier;
+  return {
+    ...tier,
+    defaults: { ...tier.defaults, ...tier.mac.defaults },
+    video_resolution: tier.mac.video_resolution ?? tier.video_resolution,
+    comfyui_flags: tier.mac.comfyui_flags ?? tier.comfyui_flags,
+    notes: tier.mac.notes ?? tier.notes,
+  };
 }
 
 /** Same rule as the backend (core/model_catalog.choose_model): a wired model of that task, else the recommendation. */
