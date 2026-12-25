@@ -25,6 +25,9 @@ export interface JobState {
   etaGuess?: boolean;
   events: ProgressEvent[];
   outputUrl: string | null;
+  /** Export: path relative to the media folder (for "Show in folder") and the full path on disk (to display). */
+  outputPath?: string | null;
+  savedTo?: string | null;
   /** Project the job was started from (undefined for jobs stored by an older version). */
   projectId?: string;
 }
@@ -232,6 +235,8 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
               events: [...prev.events, event].slice(-MAX_EVENTS),
               status: done ? (event.status === 'completed' ? 'completed' : 'failed') : 'running',
               outputUrl: event.result?.output_url ?? prev.outputUrl,
+              outputPath: event.result?.output_path ?? prev.outputPath,
+              savedTo: event.result?.saved_to ?? prev.savedTo,
             },
           },
         };
@@ -239,6 +244,9 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
       if (done) {
         sub.close();
         forgetJob(job_id);
+        if (kind === 'export' && event.status === 'completed' && event.result?.saved_to) {
+          pushMessage(msg('assistant', 'Your video is exported.', `Saved to: ${event.result.saved_to}`));
+        }
         if (kind === 'render' && !elsewhere) {
           const failures = failedClips([...(get().jobs[job_id]?.events ?? []), event]);
           if (event.status === 'completed') {

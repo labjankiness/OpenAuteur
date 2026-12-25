@@ -24,6 +24,8 @@ export interface ProgressEvent {
     timeline?: Timeline;
     output_url?: string | null;
     output_path?: string | null;
+    /** Export only: the file's full path on this computer (OS-native separators), for "Saved to …". */
+    saved_to?: string | null;
     engine?: string;
     /** A finished clip's media, sent with its task's `completed` event. */
     clip?: { id: string; source_path: string; source_in_sec: number; duration_sec: number };

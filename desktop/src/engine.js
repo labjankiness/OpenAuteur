@@ -174,5 +174,14 @@ function isDownloadUrl(url) {
   }
 }
 
+/** Absolute path of a file inside the projects folder, or null (outside it, missing, or not a string). */
+function mediaFile(mediaRoot, relativePath, exists = fs.existsSync) {
+  if (typeof relativePath !== 'string' || !relativePath) return null;
+  const root = path.resolve(mediaRoot);
+  const file = path.resolve(root, relativePath);
+  if (file !== root && !file.startsWith(root + path.sep)) return null;
+  return exists(file) ? file : null;
+}
+
 module.exports = {
-  isDownloadUrl, killProcessGroup, readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
+  isDownloadUrl, mediaFile, killProcessGroup, readEdition, HOST, DEFAULT_PORT, userDataEnv, engineCommand, isQuestion, questionText, choosePort, portFree, lineSplitter, repoRootFrom };
