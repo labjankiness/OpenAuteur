@@ -7,7 +7,10 @@ import type { PlatformPreset } from '../../types/timeline';
 import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
 import { etaText } from '../../lib/jobMessages';
-import { lengthFromText } from '../../lib/lengthFromText';
+import { formatLength, lengthFromText } from '../../lib/lengthFromText';
+
+/** Longest video a plan can ask for (backend PlanRequest.target_duration_sec). */
+const MAX_LENGTH_SEC = 600;
 import { placeholder, sendLabel, splitBold } from '../../lib/showrunnerMode';
 import { ModePicker } from './ModePicker';
 import { PlanApprovalCard } from './PlanApprovalCard';
@@ -50,7 +53,8 @@ export function ShowrunnerChat() {
   const [duration, setDuration] = useState(target ?? 16);
   // The box was changed by hand while this message was being written: it wins over a length in the text.
   const [boxTouched, setBoxTouched] = useState(false);
-  const spoken = mode === 'chat' ? null : lengthFromText(concept);
+  const asked = mode === 'chat' ? null : lengthFromText(concept);
+  const spoken = asked == null ? null : Math.min(asked, MAX_LENGTH_SEC);
   const length = spoken != null && !boxTouched ? spoken : duration;
   const [scenes, setScenes] = useState<number | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -199,14 +203,16 @@ export function ShowrunnerChat() {
         {voiceError && <div className="mt-1 text-[11px] text-amber-400">{voiceError}</div>}
         {spoken != null && !boxTouched && spoken !== duration && (
           <div className="mt-1 text-[11px] text-sky-300" data-testid="length-from-text">
-            {spoken} s, from your message.
+            {asked != null && asked > MAX_LENGTH_SEC
+              ? `Your message asks for ${formatLength(asked)}; the longest video is ${formatLength(MAX_LENGTH_SEC)}, so it is set to that.`
+              : `${formatLength(spoken)}, from your message.`}
           </div>
         )}
         {spoken != null && boxTouched && spoken !== duration && (
           <div className="mt-1 text-[11px] text-amber-400" data-testid="length-mismatch">
-            Your message says {spoken} s; the box ({duration} s) will be used.{' '}
+            Your message says {formatLength(spoken)}; the box ({duration} s) will be used.{' '}
             <button type="button" className="underline" onClick={() => setBoxTouched(false)}>
-              Use {spoken} s
+              Use {formatLength(spoken)}
             </button>
           </div>
         )}

@@ -11,8 +11,30 @@ import { useMockMode } from '../ModeBar';
 import { Button, Field, NumberInput, inputClass } from '../ui';
 import { PolishButton, SOURCE_LABEL } from './PolishButton';
 
+/** Plan and Auto: "Length: 5 s · right?" with a box to change it. A new total scales every scene's length
+ * (changing it counts as an edit, so it also stops the Auto countdown). Bypass never shows the card. */
+function LengthCheck({ plan }: { plan: ProductionPlan }) {
+  const total = plan.scenes.reduce((sum, s) => sum + s.duration_sec, 0);
+  const setTotal = (n: number) => {
+    if (!total || n <= 0) return;
+    const factor = n / total;
+    useShowrunnerStore.getState().updatePlan({
+      scenes: plan.scenes.map((s) => ({ ...s, duration_sec: Math.min(60, Math.max(1, Math.round(s.duration_sec * factor * 10) / 10)) })),
+    });
+  };
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded border border-sky-800/60 bg-sky-950/30 px-2 py-1 text-[11px] text-sky-100" data-testid="length-check">
+      <span>Length:</span>
+      <div className="w-14">
+        <NumberInput value={Math.round(total)} min={1} max={600} step={1} onChange={(n) => setTotal(n)} />
+      </div>
+      <span>s · Is that the length you want?</span>
+    </div>
+  );
+}
+
 /** Auto mode: "Starting in 8 s" with Stop; editing the plan also stops it (the store cancels on edits). */
-function AutoCountdown() {
+function AutoCountdown({ length }: { length?: number }) {
   const dueAt = useShowrunnerStore((s) => s.autoApproveAt);
   const cancel = useShowrunnerStore((s) => s.cancelAutoApprove);
   const [now, setNow] = useState(() => Date.now());
@@ -27,7 +49,7 @@ function AutoCountdown() {
   return (
     <div className="mt-2 rounded border border-indigo-700/60 bg-indigo-950/40 p-1.5 text-[11px] text-indigo-100">
       <div className="flex items-center justify-between">
-        <span>Auto: starting in {left} s. Edit anything to review it first.</span>
+        <span>Auto: starting {length ? `a ${length} s video ` : ''}in {left} s. Edit anything (or the length) to review it first.</span>
         <Button variant="ghost" onClick={cancel}>
           Stop
         </Button>
@@ -209,6 +231,8 @@ export function PlanApprovalCard() {
         </span>
       </div>
 
+      <LengthCheck plan={plan} />
+
       {mock && (
         <div className="mb-2 rounded border border-amber-600 bg-amber-950/70 p-2 text-[11px] text-amber-100" data-testid="plan-mock-warning">
           <b>Mock mode is on:</b> approving makes placeholder colour bars and noise, not real video or voices.{' '}
@@ -330,7 +354,7 @@ export function PlanApprovalCard() {
       )}
 
       {!mock && <LicenceWarning plan={plan} />}
-      <AutoCountdown />
+      <AutoCountdown length={Math.round(total)} />
       <div className="mt-2 flex gap-2">
         <Button variant="primary" className="flex-1 py-1.5" disabled={isApproving} onClick={() => void approvePlan()}>
           {isApproving ? 'Approving…' : pro ? 'Approve & Render' : mock ? 'Approve & make placeholder video' : 'Approve & make video'}
