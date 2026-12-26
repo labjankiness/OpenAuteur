@@ -11,7 +11,7 @@ Bundled defaults live in ``comfy_workflows/``; point ``comfy_video_workflow`` /
 ``comfy_image_workflow`` in Settings at your own exports to use LTX, other Wan sizes, ControlNets, etc.
 If ComfyUI is unreachable and ``cloud_provider`` is set, the cloud adapter is used instead.
 
-Video presets (``video_preset`` setting): **fast** (default) loads a step-distillation LoRA for Wan 2.1 1.3B
+Video presets (``video_preset`` setting): **quality** is the default (safe to monetise); **fast** (opt-in) loads a step-distillation LoRA for Wan 2.1 1.3B
 (CausVid) and samples ~8 steps at cfg 1 (one model pass per step instead of two); **quality** is the
 original 30-step, cfg 6 graph. If the LoRA file is missing from ComfyUI, fast falls back to quality.
 Thumbnails come from a frame of the rendered video by default (:func:`extract_thumbnail_frame`);
@@ -128,7 +128,7 @@ def video_options_from_settings(settings: Any, profile: Optional[dict[str, Any]]
     resolution; an explicit ``video_resolution`` setting still wins."""
     from core.model_catalog import find_model
 
-    preset = getattr(settings, "video_preset", None) or "fast"
+    preset = getattr(settings, "video_preset", None) or "quality"
     model = find_model(profile["models"]["video"]["id"], settings) if profile else None
     return VideoOptions(
         preset=preset if preset in PRESET_DEFAULTS else "fast",

@@ -736,7 +736,7 @@ class GPUScheduler:
                 return "image", None
             if self.settings.comfy_video_workflow:
                 return "visual:custom", clip_sec
-            preset = getattr(self.settings, 'video_preset', 'fast')
+            preset = getattr(self.settings, 'video_preset', 'quality')
             profile = getattr(self.workers, "_profile", None)
             model_id = profile["models"]["video"]["id"] if profile else None
             if model_id and model_id != "wan21_1_3b":  # same key as the variant visual_worker reports

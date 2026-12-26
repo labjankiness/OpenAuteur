@@ -78,7 +78,7 @@ def _alternatives(task: str, current: dict[str, Any], preset: str, settings: Any
 def check_plan(plan: ProductionPlan, settings: Any, profile: dict[str, Any]) -> dict[str, Any]:
     """The licence report for a plan: ``warn`` is true when ``offending`` is non-empty and the platform is monetisable."""
     catalog = model_catalog.catalog_for(settings)
-    preset = getattr(settings, "video_preset", "fast") or "fast"
+    preset = getattr(settings, "video_preset", "quality") or "quality"
     monetisable = plan.platform_preset in MONETISABLE_PRESETS
     vram = profile.get("vram_gb")
     offending: list[dict[str, Any]] = []

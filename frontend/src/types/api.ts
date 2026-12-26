@@ -66,7 +66,7 @@ export interface AppSettings {
   /** AudioCraft checkpoints (HF id or folder); null = musicgen-small / audiogen-medium. */
   musicgen_model: string | null;
   audiogen_model: string | null;
-  /** "fast" = step-distillation LoRA (~8 steps, cfg 1); "quality" = 30 steps, cfg 6. */
+  /** "quality" (default, safe to monetise) = 30 steps, cfg 6; "fast" = CausVid step-distillation LoRA (~8 steps, cfg 1; non-commercial, not for monetised videos). */
   video_preset?: 'fast' | 'quality';
   /** Pro overrides; null = the preset's value. */
   video_steps?: number | null;

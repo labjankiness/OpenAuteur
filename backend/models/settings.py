@@ -37,7 +37,8 @@ class AppSettings(BaseModel):
     musicgen_model: Optional[str] = None
     audiogen_model: Optional[str] = None
     # Render speed (Prompt B7). "fast" = step-distillation LoRA, ~8 steps at cfg 1; "quality" = 30 steps, cfg 6
-    video_preset: Literal["fast", "quality"] = "fast"
+    # "quality" by default: safe to monetise. "fast" needs the CausVid LoRA (CC BY-NC-SA, not for monetised videos).
+    video_preset: Literal["fast", "quality"] = "quality"
     # Pro overrides; null = the preset's value. Resolution: "360p" | "480p" | "720p" (Wan 2.1 1.3B is trained at 480p)
     video_steps: Optional[int] = None
     video_cfg: Optional[float] = None

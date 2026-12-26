@@ -7,7 +7,12 @@ from api import licence_check, scheduler_bridge
 from core import model_catalog
 from main import app
 from models import ProductionPlan
-from models.settings import AppSettings
+from functools import partial
+
+from models.settings import AppSettings as _AppSettings
+
+# These tests cover the fast (CausVid) preset; the app default is quality since 0.3.5.
+AppSettings = partial(_AppSettings, video_preset="fast")
 
 
 def gpu(vram):

@@ -15,7 +15,7 @@
   "audiocraft_python": null,
   "musicgen_model": null,
   "audiogen_model": null,
-  "video_preset": "fast",
+  "video_preset": "quality",
   "video_steps": null,
   "video_cfg": null,
   "video_resolution": null,

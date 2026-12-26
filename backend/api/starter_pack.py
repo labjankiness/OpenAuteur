@@ -133,7 +133,7 @@ async def build_plan(settings: AppSettings, compute: dict[str, Any], client: Opt
         "comfyui_models_dir": models_dir.as_posix() if models_dir else None,
         "items": items,
         "optional": optional,
-        "video_preset": getattr(settings, "video_preset", "fast"),
+        "video_preset": getattr(settings, "video_preset", "quality"),
         "quality_preset_needed": bool(optional) and not lora_present,
         "total_missing_gb": round(sum(i["missing_gb"] for i in items), 2),
         "first_use_gb": round(sum(float(i["size_gb"] or 0) for i in items if i["kind"] == "first_use"), 2),
@@ -178,6 +178,11 @@ async def download_starter_pack(body: StarterDownloadRequest) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     preset: Optional[str] = None
+    if body.include_causvid and settings.video_preset != "fast" and not edition.is_amd():
+        # The user opted in to the non-commercial LoRA for speed: use it (the card warns not to monetise).
+        settings.video_preset = "fast"
+        save_settings(settings)
+        preset = "fast"
     if body.set_quality_preset and not body.include_causvid and settings.video_preset == "fast" and not edition.is_amd():
         lora_there = any((models_dir / f["folder"] / f["file"]).is_file() for f in video["files"] if f.get("preset"))
         if not lora_there:
