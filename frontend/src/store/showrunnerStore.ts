@@ -160,11 +160,16 @@ export function friendlyClipReason(reason: string): string {
 }
 
 /** "Rendered · 1 clip failed" with a short note per clip (the full reason stays in the clip's Inspector). */
-export function renderSummary(failures: { clipId: string; reason: string }[]): { content: string; note?: string } {
-  if (failures.length === 0) return { content: 'Rendered · clips are on the timeline' };
+const SKIPPED_NOTE = (n: number) =>
+  `${n} music/sound-effect clip${n === 1 ? ' was' : 's were'} skipped: no sound model is installed. Add one in Settings → Models, then regenerate them.`;
+
+export function renderSummary(failures: { clipId: string; reason: string }[], skipped = 0): { content: string; note?: string } {
+  if (failures.length === 0)
+    return skipped ? { content: 'Rendered · clips are on the timeline', note: SKIPPED_NOTE(skipped) } : { content: 'Rendered · clips are on the timeline' };
   const n = failures.length;
   const why = failures.map((f) => `${f.clipId}: ${friendlyClipReason(f.reason)}`).join(' · ');
-  return { content: `Rendered · ${n} clip${n === 1 ? '' : 's'} failed`, note: `${why}. Select the red clip and click ↻ Regenerate.` };
+  const skippedNote = skipped ? ` ${SKIPPED_NOTE(skipped)}` : '';
+  return { content: `Rendered · ${n} clip${n === 1 ? '' : 's'} failed`, note: `${why}. Select the red clip and click ↻ Regenerate.${skippedNote}` };
 }
 
 /** The newest job of `kind` started from `projectId`, so its progress and download link follow the project. */
@@ -256,9 +261,11 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
           pushMessage(msg('assistant', 'Your video is exported.', `Saved to: ${event.result.saved_to}`));
         }
         if (kind === 'render' && !elsewhere) {
-          const failures = failedClips([...(get().jobs[job_id]?.events ?? []), event]);
+          const all = [...(get().jobs[job_id]?.events ?? []), event];
+          const failures = failedClips(all);
           if (event.status === 'completed') {
-            const { content, note } = renderSummary(failures);
+            const skipped = new Set(all.filter((e) => e.skipped && e.clip_id).map((e) => e.clip_id)).size;
+            const { content, note } = renderSummary(failures, skipped);
             const stopped = get().jobs[job_id]?.stoppedMessage;
             if (stopped) pushMessage(msg('system', 'Render stopped early', stopped));
             else pushMessage(msg('assistant', content, note)); // partial failures: amber note, not a red alarm
@@ -359,7 +366,8 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
             : res.warning
               ? `Fallback: ${friendlyReason(res.warning.replace(/^Used .*? because /, ''))}`
               : undefined;
-        pushMessage(msg('assistant', planReadyText(res.plan), note));
+        const notes = [note, res.sound_note ? `${res.sound_note} Add a sound model later in Settings → Models.` : undefined].filter(Boolean);
+        pushMessage(msg('assistant', planReadyText(res.plan), notes.length ? notes.join(' ') : undefined));
         const { mode } = get();
         if (mode === 'bypass') {
           void get().approvePlan();

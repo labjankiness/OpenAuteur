@@ -169,6 +169,21 @@ def _export_encoder(ffmpeg_path: Optional[str], compute: ComputeInfo, settings: 
     return choose_encoder(ffmpeg_path, compute.model_dump(), settings)
 
 
+def encoder_note(ffmpeg_path: Optional[str], available: tuple[str, ...], preferred: str) -> Optional[str]:
+    """Why exports don't use NVENC when FFmpeg has it (usually an NVIDIA driver older than this FFmpeg needs)."""
+    if not ffmpeg_path or "h264_nvenc" not in available or preferred == "h264_nvenc":
+        return None
+    error = binaries.encoder_test_error(ffmpeg_path, "h264_nvenc")
+    if error is None:
+        return None  # NVENC works; another encoder was picked on purpose (mixed-GPU mode)
+    driver = binaries.nvenc_driver_hint(error)
+    if driver:
+        return (f"Exports can't use NVENC on your NVIDIA GPU: the driver is too old for this FFmpeg (needs {driver} or "
+                f"newer). Update the NVIDIA driver, restart OpenAuteur and click Re-scan. Using {preferred} until then.")
+    last = error.strip().splitlines()[-1] if error.strip() else "unknown error"
+    return f"NVENC failed its test encode ({last[:160]}), so exports use {preferred}."
+
+
 # --------------------------------------------------------------------------- binaries
 def resolve_ffmpeg(settings: AppSettings) -> binaries.ResolvedBinary:
     return binaries.resolve_ffmpeg(settings.ffmpeg_path)
@@ -189,6 +204,7 @@ def get_hardware(refresh: bool = False) -> dict[str, Any]:
     ffmpeg = resolve_ffmpeg(settings)
     blender = resolve_blender(settings)
     encoders = binaries.compiled_h264_encoders(ffmpeg.path) if ffmpeg.path else ()
+    preferred = _export_encoder(ffmpeg.path, compute, settings)
     return {
         "platform": {
             "system": platform.system(),
@@ -199,7 +215,7 @@ def get_hardware(refresh: bool = False) -> dict[str, Any]:
         "compute": compute.model_dump(),
         "effective_gpu_config": effective_gpu_config(settings, compute),
         "binaries": {"ffmpeg": ffmpeg.model_dump(), "blender": blender.model_dump()},
-        "encoders": {"available": list(encoders), "preferred": _export_encoder(ffmpeg.path, compute, settings)},
+        "encoders": {"available": list(encoders), "preferred": preferred, "note": encoder_note(ffmpeg.path, encoders, preferred)},
         "settings": settings.model_dump(mode="json"),
     }
 

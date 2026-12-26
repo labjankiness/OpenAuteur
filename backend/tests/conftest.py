@@ -1,3 +1,4 @@
+import pytest
 import os
 import sys
 import tempfile
@@ -17,3 +18,11 @@ os.environ.setdefault("OPENAUTEUR_ALLOWED_HOSTS", "testserver")
 
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
+
+
+@pytest.fixture(autouse=True)
+def _sound_model_installed(monkeypatch):
+    """Most tests use fake audio workers: treat music/SFX as available unless a test says otherwise."""
+    from workers import audio_client
+
+    monkeypatch.setattr(audio_client, "sound_model_available", lambda settings: True)

@@ -1112,3 +1112,60 @@ def test_failures_never_move_the_bar_and_the_same_video_error_twice_stops_the_re
     failed_progress = [e["progress"] for e in rec.events if e.get("status") == "failed" and "progress" in e]
     ok = [e["progress"] for e in rec.events if e.get("status") == "completed" and "progress" in e]
     assert max(failed_progress) <= max(ok + [0.0]) + 1e-9
+
+
+def test_sound_clips_without_a_sound_model_are_skipped_not_failed(monkeypatch, tmp_path):
+    from workers import audio_client
+
+    monkeypatch.setattr(audio_client, "sound_model_available", lambda settings: False)
+    sched = GPUScheduler(mock_mode=False, compute=CPU)
+    sched.workers = gpu_scheduler.LocalWorkers(gpu_scheduler.AppSettings())
+
+    async def fake_execute(task, ctx, state):
+        clip = ctx.timeline.find_clip(task.clip_id)[1] if task.clip_id else None
+        if clip is not None and clip.type in ("music", "sfx"):
+            await sched.workers.audio(clip, ctx)
+
+    monkeypatch.setattr(sched, "_execute", fake_execute)
+    rec = Recorder()
+    out = Timeline.model_validate(asyncio.run(sched.run_timeline(make_timeline().model_dump(mode="json"), rec)))
+    assert out.find_clip("m1")[1].status == "planned"
+    music = [e for e in rec.events if e.get("clip_id") == "m1" and e.get("status") in ("completed", "failed")]
+    assert music and all(e["status"] == "completed" and e.get("skipped") for e in music)
+    assert not any(e.get("status") == "failed" for e in rec.events)
+
+
+def test_hardware_explains_an_nvenc_driver_too_old(monkeypatch):
+    from api import hardware
+    from core import binaries
+
+    err = ("[h264_nvenc @ 0x1] Driver does not support the required nvenc API version. Required: 13.1 Found: 12.2\n"
+           "[h264_nvenc @ 0x1] The minimum required Nvidia driver for nvenc is 610.00 or newer")
+    monkeypatch.setattr(binaries, "encoder_test_error", lambda f, e: err)
+    note = hardware.encoder_note("ffmpeg", ("h264_nvenc", "h264_qsv"), "h264_qsv")
+    assert "610.00 or newer" in note and "h264_qsv" in note
+    assert hardware.encoder_note("ffmpeg", ("h264_nvenc",), "h264_nvenc") is None
+    assert hardware.encoder_note("ffmpeg", ("h264_qsv",), "h264_qsv") is None
+
+
+def test_video_settings_are_stripped_from_sound_prompts():
+    from api.showrunner import clean_sound_prompt
+
+    assert clean_sound_prompt("Uplifting and motivational music, 1920x1080, 9:16 aspect ratio") == "Uplifting and motivational music"
+    assert clean_sound_prompt("gentle rain, 4K, 30 fps") == "gentle rain"
+    assert clean_sound_prompt("clock ticking") == "clock ticking"
+
+
+def test_plans_leave_out_sound_when_no_sound_model(monkeypatch):
+    from api import showrunner
+    from workers import audio_client
+
+    req = showrunner.GeneratePlanRequest(concept="a cat on a windowsill", target_duration_sec=8)
+    plan = showrunner.mock_plan(req)
+    plan = plan.model_copy(update={"scenes": [s.model_copy(update={"sfx": ["purring"]}) for s in plan.scenes]})
+    resp = showrunner.GeneratePlanResponse(plan=plan, source="mock")
+    assert showrunner.without_sound(resp).sound_note is None  # conftest: a sound model is installed
+    monkeypatch.setattr(audio_client, "sound_model_available", lambda settings: False)
+    out = showrunner.without_sound(resp)
+    assert out.sound_note and not out.plan.audio.music_prompt and all(not s.sfx for s in out.plan.scenes)
+    assert out.plan.scenes[0].narration == plan.scenes[0].narration

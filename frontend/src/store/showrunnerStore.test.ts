@@ -30,6 +30,7 @@ describe('render summary', () => {
     expect(failures).toEqual([{ clipId: 'vo1', reason: 'AssertionError: n' }]);
     expect(renderSummary(failures).content).toBe('Rendered · 1 clip failed');
     expect(renderSummary([])).toEqual({ content: 'Rendered · clips are on the timeline' });
+    expect(renderSummary([], 3).note).toMatch(/^3 music\/sound-effect clips were skipped: no sound model/);
   });
 
   it('reports failed caption tasks, which carry no clip id', async () => {
