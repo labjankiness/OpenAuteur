@@ -9,7 +9,12 @@ import pytest
 
 from api import models_api, setup_check
 from core import gpu_scheduler, model_catalog
-from models.settings import AppSettings
+from functools import partial
+
+from models.settings import AppSettings as _AppSettings
+
+# These tests cover the fast (CausVid) preset; the app default is quality since 0.3.5.
+AppSettings = partial(_AppSettings, video_preset="fast")
 from workers import visual_worker
 
 REPO = Path(__file__).resolve().parents[2]

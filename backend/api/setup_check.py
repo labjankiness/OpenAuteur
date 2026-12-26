@@ -112,7 +112,7 @@ def chosen_workflow_paths(settings: AppSettings, profile: Optional[dict[str, Any
     from workers.visual_worker import DEFAULT_IMAGE_WORKFLOW, DEFAULT_VIDEO_WORKFLOW, WORKFLOW_DIR, upscale_model_file
 
     profile = profile or profile_for_settings(settings)
-    preset = getattr(settings, "video_preset", "fast") or "fast"
+    preset = getattr(settings, "video_preset", "quality") or "quality"
     out: list[tuple[str, Path, Optional[dict[str, Any]]]] = []
     for task, configured, default, want in (
         ("video", settings.comfy_video_workflow, DEFAULT_VIDEO_WORKFLOW, preset),

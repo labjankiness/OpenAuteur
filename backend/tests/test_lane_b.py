@@ -1053,7 +1053,7 @@ def test_events_carry_elapsed_eta_and_stage_timings(tmp_path):
     assert done[-1]["eta_sec"] == 0.0
     assert set(sched.last_timings) >= {"audio", "visual", "thumbnail", "captions", "sim"}
     saved = json.loads((tmp_path / "t.json").read_text(encoding="utf-8"))
-    assert "visual:fast" in saved and "thumbnail:frame" in saved
+    assert "visual:quality" in saved and "thumbnail:frame" in saved
     # Second run: ETA comes from this machine's history.
     rec2 = Recorder()
     sched2 = GPUScheduler(mock_mode=False, workers=FakeWorkers(delay=0.01), compute=CPU)

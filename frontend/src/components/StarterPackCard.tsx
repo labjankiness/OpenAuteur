@@ -66,7 +66,12 @@ export function StarterPackCard({ onChanged }: { onChanged: () => void }) {
       if (comfyNeeded) {
         const res = await api.downloadStarterPack({ include_causvid: causvid, set_quality_preset: quality && !causvid });
         setDownload(res.download);
-        if (res.preset_changed) setMessage('Video preset switched to Quality (the fast preset needs the non-commercial CausVid LoRA).');
+        if (res.preset_changed)
+          setMessage(
+            res.video_preset === 'fast'
+              ? 'Video speed set to Fast (CausVid). Do not monetise videos made with it: switch to Quality in Settings → Models for those.'
+              : 'Video preset switched to Quality (the fast preset needs the non-commercial CausVid LoRA).',
+          );
         watch(res.download.id);
       }
       if (ollama?.ollama_tag) {

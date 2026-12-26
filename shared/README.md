@@ -132,7 +132,8 @@ to ComfyUI workflows exported via *Save (API Format)*; `null` uses the bundled t
 captions. `cloud_provider` names an adapter in `backend/providers/` that is tried when local ComfyUI is
 unreachable (`null` = local only). `audiocraft_python` is the Python executable of a separate venv with
 AudioCraft (it pins an old torch); music/SFX run in a worker process started with it (`null` = the
-backend's own Python). Render speed (B7): `video_preset` `"fast"` (default) adds a step-distillation LoRA
+backend's own Python). Render speed (B7): `video_preset` `"quality"` (default since 0.3.5: commercially licensed, safe to monetise) runs
+30 steps at cfg 6; `"fast"` (opt-in, **not for monetised videos**: the LoRA is CC BY-NC-SA 4.0) adds a step-distillation LoRA
 (`video_fast_lora`, null = `Wan21_CausVid_bidirect2_T2V_1_3B_lora_rank32.safetensors` in ComfyUI `models/loras`)
 and samples ~8 steps at cfg 1, falling back to `"quality"` (30 steps, cfg 6) when the LoRA is missing;
 `video_steps` / `video_cfg` / `video_resolution` (`"360p" | "480p" | "720p"`) override the preset (null = preset

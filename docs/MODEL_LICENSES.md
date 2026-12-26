@@ -28,6 +28,6 @@ Last checked: 2026-12-24. Licences change, so read the linked licence before you
 
 ## Quick rule for monetised videos
 
-Use **Wan 2.2** (or Wan 2.1 / Flux Schnell for images), keep the **CausVid** box unticked, and use the *quality* video preset. Check the licence of any model you add yourself.
+Use **Wan 2.2** (or Wan 2.1 / Flux Schnell for images), keep the **CausVid** box unticked, and use the *quality* video preset. From 0.3.5 **Quality is the default** (Settings → Models → Video speed); ticking CausVid switches to Fast, which is not for monetised videos. Check the licence of any model you add yourself.
 
 Only Wan and LTX were checked against their licence files; the others are from their model pages and licence summaries.

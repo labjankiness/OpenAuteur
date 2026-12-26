@@ -232,6 +232,23 @@ export function ModelsSection({ draft, set }: { draft: AppSettings; set: (patch:
         {!data.comfyui.reachable && <div className="text-zinc-500">ComfyUI is not running, so installed models can't be checked.</div>}
       </div>
 
+      <Field label="Video speed">
+        <select
+          className={inputClass}
+          value={draft.video_preset ?? 'quality'}
+          onChange={(e) => set({ video_preset: e.target.value as 'fast' | 'quality' })}
+          aria-label="Video speed"
+        >
+          <option value="quality">Quality · about 30 steps · safe to monetise (default)</option>
+          <option value="fast">Fast · about 8 steps with CausVid · not for monetised videos</option>
+        </select>
+        <div className={`mt-0.5 text-[10px] ${draft.video_preset === 'fast' ? 'text-amber-300' : 'text-zinc-500'}`} data-testid="video-speed-note">
+          {draft.video_preset === 'fast'
+            ? '* Fast uses the CausVid LoRA (CC BY-NC-SA 4.0, non-commercial): do not use videos made with it on monetised channels. Needs the LoRA from the starter pack; without it, Quality runs.'
+            : 'Quality uses only commercially licensed weights. Fast (CausVid) is about 4x quicker but non-commercial: fine for tests and personal videos, not for monetised ones.'}
+        </div>
+      </Field>
+
       <Field label={`ComfyUI folder (where downloads go) · ${data.comfyui.models_dir ?? 'not set'}`}>
         <input
           className={inputClass}
