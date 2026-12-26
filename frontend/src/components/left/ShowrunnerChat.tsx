@@ -116,6 +116,11 @@ export function ShowrunnerChat() {
               </span>
             </div>
             <ProgressBar value={renderJob.progress} failed={renderJob.status === 'failed' || !!renderJob.failedCount} />
+            {(renderJob.notices ?? []).map((n) => (
+              <div key={n} className="mt-1 text-amber-300" data-testid="render-notice">
+                {n}
+              </div>
+            ))}
             {!!renderJob.failedCount && (
               <div className="mt-1 text-rose-400" data-testid="render-failures">
                 {renderJob.stoppedMessage

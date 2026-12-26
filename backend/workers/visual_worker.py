@@ -76,6 +76,27 @@ ProgressCallback = Callable[[int, int], Awaitable[None]]
 progress_callback: contextvars.ContextVar[Optional[ProgressCallback]] = contextvars.ContextVar(
     "comfyui_progress", default=None)
 
+# Set by the scheduler: tells the user something that changes the render (shown once per render), e.g. the fast
+# preset falling back to the slower quality steps.
+NoticeCallback = Callable[[str], Awaitable[None]]
+notice_callback: contextvars.ContextVar[Optional[NoticeCallback]] = contextvars.ContextVar("render_notice", default=None)
+
+FAST_FALLBACK_NOTE = (
+    "Fast preset needs the CausVid LoRA, which isn't installed (it is non-commercial, so the starter pack only adds it "
+    "if you opt in). Using the Quality preset instead: about 30 steps per clip, roughly 4x slower. Add CausVid in "
+    "Setup check -> starter pack (optional), or choose Quality in Settings to make this the expected speed."
+)
+
+
+async def _notice(text: str) -> None:
+    callback = notice_callback.get()
+    if callback is not None:
+        try:
+            await callback(text)
+        except Exception:  # noqa: BLE001 - a notice must never fail a clip
+            log.debug("render notice failed", exc_info=True)
+
+
 # One ComfyUI prompt (one clip) may run this long before the render gives up.
 CLIP_TIMEOUT_SEC = float(os.environ.get("OPENAUTEUR_CLIP_TIMEOUT_SEC") or 6 * 3600)
 
@@ -527,6 +548,7 @@ async def _pick_video_workflow(
             if loras is None or options.lora not in loras:
                 log.warning("Fast video preset needs %s in ComfyUI models/loras; using the 30-step quality "
                             "workflow instead", options.lora)
+                await _notice(FAST_FALLBACK_NOTE)
                 preset = "quality"
         workflow = load_workflow(None, FAST_VIDEO_WORKFLOW if preset == "fast" else DEFAULT_VIDEO_WORKFLOW)
         variant = preset
@@ -548,6 +570,7 @@ async def _pick_catalog_workflow(
             if loras is None or not all(name in loras for name in fast_only):
                 log.warning("%s fast preset needs %s in ComfyUI models/loras; using its quality workflow",
                             model.get("name"), ", ".join(fast_only))
+                await _notice(FAST_FALLBACK_NOTE)
                 preset = "quality"
     name, variant = workflow_for(model, preset)
     if name is None:
