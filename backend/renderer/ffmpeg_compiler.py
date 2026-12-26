@@ -478,8 +478,9 @@ SECONDARY_ENCODER = {"amd": "h264_amf", "intel": "h264_qsv"}
 
 
 def choose_encoder(ffmpeg: str, compute: dict[str, Any], settings: AppSettings) -> str:
-    """In mixed-vendor dual-GPU mode, encode on the secondary (non-NVIDIA) GPU so the CUDA card stays
-    free for generation; otherwise the best working encoder for this OS/GPU."""
+    """The best working encoder for this OS/GPU (NVENC first on an NVIDIA PC). Only when the user picked GPU mode
+    "multi" on a mixed-vendor rig, encode on the secondary (non-NVIDIA) GPU instead. In "auto", an iGPU that can't
+    run models must not take the export from a working NVENC (owner's RTX 4070 + UHD 770 exported on QSV)."""
     from core.binaries import encoder_works
     from core.gpu_scheduler import resolve_lanes
 
@@ -488,7 +489,7 @@ def choose_encoder(ffmpeg: str, compute: dict[str, Any], settings: AppSettings) 
          "secondary_audio_llm_device": settings.secondary_audio_llm_device},
         compute,
     )
-    if mode == "multi" and audio.startswith("dml"):
+    if settings.gpu_mode == "multi" and mode == "multi" and audio.startswith("dml"):
         vendor = next((d.get("vendor") for d in compute.get("devices", []) if d.get("id") == audio), None)
         candidate = SECONDARY_ENCODER.get(str(vendor))
         if candidate and encoder_works(ffmpeg, candidate):

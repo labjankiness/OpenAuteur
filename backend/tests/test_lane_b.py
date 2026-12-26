@@ -399,8 +399,10 @@ def test_export_encodes_on_secondary_amd_gpu(monkeypatch):
 
     monkeypatch.setattr(b, "encoder_works", lambda ffmpeg, enc: enc in {"h264_amf", "h264_nvenc"})
     monkeypatch.setattr(ffmpeg_compiler, "select_working_encoder", lambda ffmpeg, backend: "h264_nvenc")
-    assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings()) == "h264_amf"
+    assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings(gpu_mode="multi")) == "h264_amf"
     assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings(gpu_mode="single")) == "h264_nvenc"
+    # auto: a working NVENC wins over the iGPU / second card (owner: RTX 4070 + UHD 770 exported on QSV)
+    assert ffmpeg_compiler.choose_encoder("ffmpeg", MIXED, AppSettings(gpu_mode="auto")) == "h264_nvenc"
 
 
 def test_hardware_api_reports_mixed_rig(monkeypatch):

@@ -152,8 +152,7 @@ def effective_gpu_config(settings: AppSettings, compute: ComputeInfo) -> dict[st
         order = "after" if getattr(settings, "single_lane_audio", "after_visual") == "after_visual" else "before"
         warnings.append(
             f"{skipped.name} can't run models (torch-directml isn't installed), so audio runs on {primary} "
-            f"{order} the video instead of on the CPU. Set GPU mode to multi to run it on the CPU in parallel. "
-            "Exports still use that GPU's hardware encoder."
+            f"{order} the video instead of on the CPU. Set GPU mode to multi to run it on the CPU in parallel."
         )
     if compute.backend == "cuda" and not compute.torch_available:
         warnings.append("PyTorch isn't installed: GPUs were found via nvidia-smi, but local models can't use them yet.")
