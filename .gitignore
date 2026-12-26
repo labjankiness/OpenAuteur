@@ -43,3 +43,6 @@ nsecure-result.json
 !landing/assets/*.mp4
 !landing/assets/*.webm
 output/
+
+# TypeScript incremental build cache (tsc -b rewrites it on every run)
+*.tsbuildinfo
