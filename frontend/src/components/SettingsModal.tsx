@@ -129,6 +129,11 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
               <div>
                 Encoders: {hardware.encoders.available.join(', ') || 'none detected'} → export uses <b>{hardware.encoders.preferred}</b>
               </div>
+              {hardware.encoders.note && (
+                <div className="text-amber-300" data-testid="encoder-note">
+                  ⚠ {hardware.encoders.note}
+                </div>
+              )}
             </div>
           </Section>
         )}

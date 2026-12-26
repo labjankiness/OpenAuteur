@@ -197,6 +197,19 @@ _processes: dict[str, AudioProcess] = {}
 _registry_lock = threading.Lock()
 
 
+def sound_model_available(settings: Any) -> bool:
+    """Can music/SFX be generated? AudioCraft in its own venv (``audiocraft_python``) or in the backend's Python."""
+    import importlib.util
+
+    configured = getattr(settings, "audiocraft_python", None)
+    if configured:
+        return Path(configured).is_file()
+    return importlib.util.find_spec("audiocraft") is not None
+
+
+SOUND_SKIPPED = "Skipped: no sound model installed (music and sound effects need AudioCraft)."
+
+
 def get_process(python: Optional[str] = None) -> AudioProcess:
     """The worker for ``python`` (default: this backend's interpreter), created on first use."""
     exe = python or sys.executable

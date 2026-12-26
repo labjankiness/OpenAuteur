@@ -38,6 +38,8 @@ export interface ProgressEvent {
   eta_source?: 'history' | 'default' | null;
   /** Render: the same video error twice in a row stopped the remaining video clips (message says why). */
   stopped?: boolean;
+  /** Render: a music/SFX clip skipped because no sound model is installed (not a failure). */
+  skipped?: boolean;
   /** Seconds spent per stage so far in this job. */
   stage_timings?: Record<string, number> | null;
   timestamp: string;
@@ -230,7 +232,8 @@ export interface HardwareInfo {
     warnings: string[];
   };
   binaries: { ffmpeg: BinaryInfo; blender: BinaryInfo };
-  encoders: { available: string[]; preferred: string };
+  /** note: why exports don't use NVENC (e.g. the NVIDIA driver is too old for this FFmpeg). */
+  encoders: { available: string[]; preferred: string; note?: string | null };
   settings: AppSettings;
 }
 
@@ -550,6 +553,8 @@ export interface GeneratePlanResponse {
   warning: string | null;
   /** Providers tried before the one that answered, with why each failed. */
   attempts?: { provider: string; error: string }[];
+  /** Music and SFX were left out because no sound model is installed. */
+  sound_note?: string | null;
 }
 
 export interface JobStarted {

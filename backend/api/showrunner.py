@@ -122,6 +122,27 @@ class GeneratePlanResponse(BaseModel):
     warning: Optional[str] = None
     # Provider ids tried before the one that answered, with why each failed
     attempts: list[dict[str, str]] = Field(default_factory=list)
+    # Set when sound effects and music were left out because no sound model is installed
+    sound_note: Optional[str] = None
+
+
+SOUND_NOTE = "No sound model is installed, so this plan has no music or sound effects (voice and captions are kept)."
+
+
+def without_sound(response: "GeneratePlanResponse") -> "GeneratePlanResponse":
+    """Leave out music and SFX the app can't make: they would only show up as red failed clips."""
+    from workers.audio_client import sound_model_available
+
+    if sound_model_available(load_settings()):
+        return response
+    plan = response.plan
+    if not plan.audio.music_prompt and not any(s.sfx for s in plan.scenes):
+        return response
+    stripped = plan.model_copy(update={
+        "scenes": [s.model_copy(update={"sfx": []}) for s in plan.scenes],
+        "audio": plan.audio.model_copy(update={"music_prompt": ""}),
+    })
+    return response.model_copy(update={"plan": stripped, "sound_note": SOUND_NOTE})
 
 
 def _new_plan_id() -> str:
@@ -196,6 +217,19 @@ def strip_drawn_text(visual_prompt: str) -> tuple[str, list[str]]:
     return text, [r.strip() for r in removed if r.strip()]
 
 
+# Video settings small models copy into sound prompts ("Uplifting music, 1920x1080, 9:16 aspect ratio").
+_VIDEO_SPECS = re.compile(
+    r"\s*,?\s*(?:\b\d{3,4}\s*[x×]\s*\d{3,4}\b|\b\d{1,2}\s*:\s*\d{1,2}\b(?:\s*aspect\s*ratio)?|\baspect\s*ratio\b"
+    r"|\b(?:4k|8k|2160p|1440p|1080p|720p|480p|360p)\b|\b\d{2,3}\s*fps\b)",
+    re.I,
+)
+
+
+def clean_sound_prompt(text: str) -> str:
+    cleaned = _VIDEO_SPECS.sub("", text)
+    return re.sub(r"\s*,\s*(?:,\s*)+", ", ", cleaned).strip(" ,.")
+
+
 def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSource) -> ProductionPlan:
     """Fill server-owned fields (ids, ordering, status) and validate."""
     scenes = []
@@ -213,7 +247,7 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
                 "id": f"scene_{index:02d}",
                 "order": index,
                 "duration_sec": min(max(float(duration), 1.0), 60.0),
-                "sfx": [str(s) for s in scene.get("sfx") or []][:MAX_SFX_PER_SCENE],
+                "sfx": [c for c in (clean_sound_prompt(str(s)) for s in scene.get("sfx") or []) if c][:MAX_SFX_PER_SCENE],
             }
         )
     if req.scene_count and len(scenes) > req.scene_count:
@@ -224,6 +258,9 @@ def normalize_plan(raw: dict[str, Any], req: GeneratePlanRequest, source: PlanSo
     if isinstance(audio, dict) and "voice" in audio:
         # Providers without structured output may still answer free text ("calm narrator"): fall back to the default.
         raw = {**raw, "audio": {**audio, "voice": kokoro_voice(str(audio["voice"] or ""))}}
+    audio = raw.get("audio")
+    if isinstance(audio, dict) and audio.get("music_prompt"):
+        raw = {**raw, "audio": {**audio, "music_prompt": clean_sound_prompt(str(audio["music_prompt"]))}}
     return ProductionPlan.model_validate(
         {
             **raw,
@@ -368,7 +405,7 @@ def _prewarm(plan: ProductionPlan, settings: Any) -> None:
 
 @router.post("/generate", response_model=GeneratePlanResponse)
 async def generate_plan(req: GeneratePlanRequest) -> GeneratePlanResponse:
-    response = await _generate(req)
+    response = without_sound(await _generate(req))
     _prewarm(response.plan, load_settings())
     return response
 

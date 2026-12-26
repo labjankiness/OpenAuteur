@@ -276,6 +276,10 @@ class Workers(Protocol):
     async def release(self, lane: Lane, device: str) -> None: ...
 
 
+class SoundNotInstalled(Exception):
+    """Music/SFX clip without a sound model: skipped (grey), not a failure, and the render carries on."""
+
+
 class LocalWorkers:
     """Real inference via backend/workers/* (imports are lazy so missing packages only fail their task).
 
@@ -307,6 +311,9 @@ class LocalWorkers:
 
     async def audio(self, clip: Clip, ctx: TaskContext) -> tuple[Optional[Path], Optional[float]]:
         from workers import audio_client
+
+        if clip.type in ("music", "sfx") and not audio_client.sound_model_available(self.settings):
+            raise SoundNotInstalled(audio_client.SOUND_SKIPPED)
 
         stem = ctx.out_dir / f"{clip.id}_{uuid.uuid4().hex[:6]}"
         stem.parent.mkdir(parents=True, exist_ok=True)
@@ -792,6 +799,11 @@ class GPUScheduler:
             token = visual_worker.progress_callback.set(self._step_reporter(task, tl, base, state))
         try:
             await self._execute(task, ctx, state)
+        except SoundNotInstalled as exc:
+            for cid in clip_ids:
+                self._set_status(tl, cid, "planned")
+            await state.finish(task, {**base, "status": "completed", "skipped": True, "message": str(exc)})
+            return
         except Exception as exc:  # noqa: BLE001 - one failed clip must not stop the render
             log.exception("Task %s failed", task.id)
             state.failed.add(task.id)

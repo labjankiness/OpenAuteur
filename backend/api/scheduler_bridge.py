@@ -298,8 +298,8 @@ def audio_warnings(settings: AppSettings, timeline: Optional[Timeline]) -> list[
     kinds = sorted({c.type for name, clips in timeline.tracks.by_name() for c in clips if c.type in {"music", "sfx"}})
     if kinds and importlib.util.find_spec("audiocraft") is None:
         warnings.append(
-            f"The timeline has {' and '.join(kinds)} clips but `audiocraft_python` is not set and AudioCraft isn't "
-            "installed in the backend's Python, so they will fail. Set it to the Python of your AudioCraft venv."
+            f"The timeline has {' and '.join(kinds)} clips but no sound model is installed (AudioCraft), so they are "
+            "skipped when rendering. Install AudioCraft, or set `audiocraft_python` to the Python of an AudioCraft venv."
         )
     return warnings
 

@@ -179,8 +179,20 @@ def preferred_encoder(available: tuple[str, ...] | list[str], compute_backend: s
 @functools.lru_cache(maxsize=16)
 def encoder_works(ffmpeg_path: str, encoder: str) -> bool:
     """Encode 0.2s of black frames to null to prove a hardware encoder actually runs on this machine."""
+    return encoder_test_error(ffmpeg_path, encoder) is None
+
+
+def nvenc_driver_hint(error: Optional[str]) -> Optional[str]:
+    """``"610.00"`` style minimum driver from FFmpeg's NVENC error, or None if it failed for another reason."""
+    match = re.search(r"minimum required Nvidia driver for nvenc is ([\d.]+)", error or "", re.I)
+    return match.group(1) if match else None
+
+
+@functools.lru_cache(maxsize=16)
+def encoder_test_error(ffmpeg_path: str, encoder: str) -> Optional[str]:
+    """None when the test encode works, else FFmpeg's error text (last lines)."""
     if encoder == "libx264":
-        return True
+        return None
     args = [ffmpeg_path, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:r=25:d=0.2"]
     if encoder == "h264_vaapi":
         args = [ffmpeg_path, "-hide_banner", "-loglevel", "error", "-vaapi_device", "/dev/dri/renderD128",
@@ -190,9 +202,11 @@ def encoder_works(ffmpeg_path: str, encoder: str) -> bool:
     args += ["-f", "null", "-"]
     try:
         proc = subprocess.run(args, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+    if proc.returncode == 0:
+        return None
+    return "\n".join((proc.stderr or "").strip().splitlines()[-6:]) or f"exit code {proc.returncode}"
 
 
 def select_working_encoder(ffmpeg_path: str, compute_backend: str, system: str | None = None) -> str:
@@ -208,3 +222,4 @@ def clear_caches() -> None:
     ffmpeg_version.cache_clear()
     compiled_h264_encoders.cache_clear()
     encoder_works.cache_clear()
+    encoder_test_error.cache_clear()
