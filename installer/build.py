@@ -1,6 +1,6 @@
 """Build the Windows installer.
 
-    backend/.venv/Scripts/python installer/build.py [--target desktop|inno] [--version 0.3.4] [--skip-frontend]
+    backend/.venv/Scripts/python installer/build.py [--target desktop|inno] [--version 0.3.5] [--skip-frontend]
                                                     [--sign auto|require|off]
 
 Steps: ``npm run build`` (the editor) -> PyInstaller freezes ``installer/bootstrap.py`` (first-start Python
