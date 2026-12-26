@@ -8,6 +8,8 @@ import { Button, NumberInput, ProgressBar, inputClass } from '../ui';
 import { appendTranscript } from '../../lib/voice';
 import { etaText } from '../../lib/jobMessages';
 import { formatLength, lengthFromText } from '../../lib/lengthFromText';
+import { platformFromText } from '../../lib/platformFromText';
+import { presetById } from '../../lib/presets';
 
 /** Longest video a plan can ask for (backend PlanRequest.target_duration_sec). */
 const MAX_LENGTH_SEC = 36_000; // 10 hours: the user's own hardware decides
@@ -57,7 +59,11 @@ export function ShowrunnerChat() {
   const [boxTouched, setBoxTouched] = useState(false);
   const asked = mode === 'chat' ? null : lengthFromText(concept);
   const spoken = asked == null ? null : Math.min(asked, MAX_LENGTH_SEC);
-  const length = spoken != null && !boxTouched ? spoken : duration;
+  // A platform named in the message ("a YouTube Short") sets "Made for" when none is picked yet (Custom).
+  const named = mode === 'chat' ? null : platformFromText(concept);
+  const autoPlatform = named && preset === 'custom' ? named : null;
+  const platformTarget = autoPlatform ? presetById(autoPlatform)?.target_duration_sec ?? null : null;
+  const length = spoken != null && !boxTouched ? spoken : !boxTouched && platformTarget ? platformTarget : duration;
   const [scenes, setScenes] = useState<number | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -74,7 +80,10 @@ export function ShowrunnerChat() {
   const submit = () => {
     if (!concept.trim() || busy) return;
     if (mode === 'chat') void sendChat(concept);
-    else void sendConcept(concept, { targetDuration: length, sceneCount: pro ? scenes : null });
+    else {
+      if (autoPlatform) setPlatformPreset(autoPlatform);
+      void sendConcept(concept, { targetDuration: length, sceneCount: pro ? scenes : null });
+    }
     if (length !== duration) setDuration(length);
     setBoxTouched(false);
     setConcept('');
@@ -215,6 +224,19 @@ export function ShowrunnerChat() {
           </div>
         </div>
         {voiceError && <div className="mt-1 text-[11px] text-amber-400">{voiceError}</div>}
+        {autoPlatform && (
+          <div className="mt-1 text-[11px] text-sky-300" data-testid="platform-from-text">
+            {PRESET_LABELS[autoPlatform]} ({presetById(autoPlatform)?.aspect_ratio}), from your message.
+          </div>
+        )}
+        {named && preset !== 'custom' && named !== preset && (
+          <div className="mt-1 text-[11px] text-amber-400" data-testid="platform-mismatch">
+            Your message says {PRESET_LABELS[named]}; Made for is {PRESET_LABELS[preset]}.{' '}
+            <button type="button" className="underline" onClick={() => setPlatformPreset(named)}>
+              Use {PRESET_LABELS[named]}
+            </button>
+          </div>
+        )}
         {spoken != null && !boxTouched && spoken !== duration && (
           <div className="mt-1 text-[11px] text-sky-300" data-testid="length-from-text">
             {asked != null && asked > MAX_LENGTH_SEC

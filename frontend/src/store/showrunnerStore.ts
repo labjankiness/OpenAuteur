@@ -371,7 +371,9 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
             : res.warning
               ? `Fallback: ${friendlyReason(res.warning.replace(/^Used .*? because /, ''))}`
               : undefined;
-        const notes = [note, res.sound_note ? `${res.sound_note} Add a sound model later in Settings → Models.` : undefined].filter(Boolean);
+        const notes = [note, res.sound_note ? `${res.sound_note} Add a sound model later in Settings → Models.` : undefined]
+          .filter((n): n is string => !!n)
+          .map((n) => (/[.!?]$/.test(n.trim()) ? n.trim() : `${n.trim()}.`));
         pushMessage(msg('assistant', planReadyText(res.plan), notes.length ? notes.join(' ') : undefined));
         const { mode } = get();
         if (mode === 'bypass') {
