@@ -26,6 +26,7 @@ export interface JobState {
   /** Render: clips that failed so far (the bar never counts them), and why the render stopped early, if it did. */
   failedCount?: number;
   stoppedMessage?: string | null;
+  notices?: string[];
   events: ProgressEvent[];
   outputUrl: string | null;
   /** Export: path relative to the media folder (for "Show in folder") and the full path on disk (to display). */
@@ -242,6 +243,7 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
               progress,
               failedCount,
               stoppedMessage: event.stopped ? event.message : prev.stoppedMessage,
+              notices: event.notice && !(prev.notices ?? []).includes(event.notice) ? [...(prev.notices ?? []), event.notice] : prev.notices,
               lastMessage: event.message || prev.lastMessage,
               etaSec: event.eta_sec !== undefined ? event.eta_sec : prev.etaSec,
               etaGuess: event.eta_source ? event.eta_source === 'default' : prev.etaGuess,
@@ -265,7 +267,10 @@ export const useShowrunnerStore = create<ShowrunnerStore>((set, get) => {
           const failures = failedClips(all);
           if (event.status === 'completed') {
             const skipped = new Set(all.filter((e) => e.skipped && e.clip_id).map((e) => e.clip_id)).size;
-            const { content, note } = renderSummary(failures, skipped);
+            const summary = renderSummary(failures, skipped);
+            const { content } = summary;
+            const notices = get().jobs[job_id]?.notices ?? [];
+            const note = [summary.note, ...notices].filter(Boolean).join(' ') || undefined;
             const stopped = get().jobs[job_id]?.stoppedMessage;
             if (stopped) pushMessage(msg('system', 'Render stopped early', stopped));
             else pushMessage(msg('assistant', content, note)); // partial failures: amber note, not a red alarm

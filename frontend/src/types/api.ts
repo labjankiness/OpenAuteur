@@ -40,6 +40,8 @@ export interface ProgressEvent {
   stopped?: boolean;
   /** Render: a music/SFX clip skipped because no sound model is installed (not a failure). */
   skipped?: boolean;
+  /** Render: something the user should know (shown once), e.g. the fast preset fell back to Quality. */
+  notice?: string;
   /** Seconds spent per stage so far in this job. */
   stage_timings?: Record<string, number> | null;
   timestamp: string;

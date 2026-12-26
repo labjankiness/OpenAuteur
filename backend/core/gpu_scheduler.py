@@ -797,6 +797,14 @@ class GPUScheduler:
             from workers import visual_worker
 
             token = visual_worker.progress_callback.set(self._step_reporter(task, tl, base, state))
+
+            async def notice(text: str) -> None:
+                if text not in state.notices:  # once per render, not once per clip
+                    state.notices.append(text)
+                    await state.emit({**base, "status": "running", "progress": state.progress(), "notice": text,
+                                      "message": text})
+
+            notice_token = visual_worker.notice_callback.set(notice)
         try:
             await self._execute(task, ctx, state)
         except SoundNotInstalled as exc:
@@ -824,6 +832,7 @@ class GPUScheduler:
                 from workers import visual_worker
 
                 visual_worker.progress_callback.reset(token)
+                visual_worker.notice_callback.reset(notice_token)
         if ctx.timing_key:
             state.rekey(task, ctx.timing_key)
         if task.stage == "visual":
@@ -947,6 +956,8 @@ class _RunState:
     visual_failures: list[str] = field(default_factory=list)
     stop_reason: Optional[str] = None
     STOP_AFTER = 2
+    # things the user should know about this render (each shown once), e.g. the fast preset falling back
+    notices: list[str] = field(default_factory=list)
     # task id -> fraction done of a running task (ComfyUI sampler steps), so the bar moves inside a long clip
     partial: dict[str, float] = field(default_factory=dict)
     # task id -> (time, fraction) of its first reported step: the model load before it is not "step time"

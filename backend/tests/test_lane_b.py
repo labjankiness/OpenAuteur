@@ -1171,3 +1171,25 @@ def test_plans_leave_out_sound_when_no_sound_model(monkeypatch):
     out = showrunner.without_sound(resp)
     assert out.sound_note and not out.plan.audio.music_prompt and all(not s.sfx for s in out.plan.scenes)
     assert out.plan.scenes[0].narration == plan.scenes[0].narration
+
+
+def test_fast_preset_without_causvid_tells_the_user():
+    class NoLoras:
+        async def list_models(self, folder):
+            return []
+
+    heard = []
+
+    async def notice(text):
+        heard.append(text)
+
+    async def run():
+        token = visual_worker.notice_callback.set(notice)
+        try:
+            return await visual_worker._pick_video_workflow(NoLoras(), None, {}, visual_worker.VideoOptions(preset="fast"))
+        finally:
+            visual_worker.notice_callback.reset(token)
+
+    _wf, values, variant = asyncio.run(run())
+    assert variant == "quality" and values["STEPS"] == 30
+    assert heard and "CausVid" in heard[0] and "Quality" in heard[0]
