@@ -12,9 +12,8 @@ The short version is in the [README](../README.md).
   * transitions: fade, crossfade, wipe, with adjustable length
   * playback: waveforms, safe zones, undo/redo
 * **Any model, grouped by GPU memory:** Every model picker (chat, video, image, voice, captions, music, SFX, upscale) lists all models under VRAM headings (≤ 6 GB, 8–12, 16, 24, 48 GB+). Your detected GPU only marks the recommended ones, and nothing is locked. Models can be added from Hugging Face. Licences are listed in `shared/MODEL_CATALOG.md`; some weights are non-commercial.
-* **Chat models, local or cloud:**
+* **Chat models, all on your machine (no cloud API keys):**
   * Local: Ollama, any OpenAI-compatible server (LM Studio, llama-server, vLLM), and GGUF files from Hugging Face run with llama.cpp `llama-server`.
-  * Cloud, by API key: Anthropic Claude, OpenAI, Google Gemini, OpenRouter. Keys are stored only in the OS keychain.
   * Through the OpenAI Codex CLI, using your own ChatGPT plan.
 * **Drive OpenAuteur from LM Studio (MCP):** `backend/mcp_server.py` is an MCP server, so LM Studio, Claude Desktop or any MCP client can draft plans and start approved renders.
 * **Local-first pipeline:**

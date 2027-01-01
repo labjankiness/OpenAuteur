@@ -7,9 +7,13 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .timeline import GpuMode
+
+# Cloud API-key providers (and the CLI rows that pointed to them) that earlier versions offered. They were
+# removed; a saved settings.json that still names one is cleaned up on load so plans fall back to Ollama.
+RETIRED_LLM_PROVIDERS = frozenset({"anthropic", "openai", "gemini", "openrouter", "claude_cli", "gemini_cli"})
 
 
 class AppSettings(BaseModel):
@@ -51,7 +55,7 @@ class AppSettings(BaseModel):
     # shows the picture sooner) or before it ("before_visual")
     single_lane_audio: Literal["after_visual", "before_visual"] = "after_visual"
     # --- Showrunner LLM providers (backend/providers/llm.py). API keys live in the OS keychain, never here.
-    # Provider for plan drafting: ollama | openai_compat | anthropic | openai | gemini | openrouter | codex_cli
+    # Provider for plan drafting: ollama | openai_compat | codex_cli (cloud API-key providers were removed)
     llm_provider: str = "ollama"
     # Provider for prompt polishing; null = same as llm_provider
     llm_polish_provider: Optional[str] = None
@@ -80,3 +84,16 @@ class AppSettings(BaseModel):
     # Update check (B13): GET /api/updates asks GitHub Releases whether a newer OpenAuteur exists (cached ~6 h). It never
     # downloads or installs anything; false = opt out, no request is made.
     check_updates: bool = True
+
+    @model_validator(mode="after")
+    def _drop_retired_llm_providers(self) -> "AppSettings":
+        """Point settings saved by older versions away from the removed cloud providers."""
+        if self.llm_provider in RETIRED_LLM_PROVIDERS:
+            self.llm_provider = "ollama"
+        if self.llm_polish_provider in RETIRED_LLM_PROVIDERS:
+            self.llm_polish_provider = None
+        if any(p in RETIRED_LLM_PROVIDERS for p in self.llm_fallbacks):
+            self.llm_fallbacks = [p for p in self.llm_fallbacks if p not in RETIRED_LLM_PROVIDERS] or ["ollama"]
+        if any(p in RETIRED_LLM_PROVIDERS for p in self.llm_models):
+            self.llm_models = {k: v for k, v in self.llm_models.items() if k not in RETIRED_LLM_PROVIDERS}
+        return self

@@ -10,6 +10,7 @@ from .timeline import AspectRatio, PlatformPreset
 
 PlanStatus = Literal["draft", "approved", "rendering", "complete", "failed"]
 # Which Showrunner provider drafted the plan (backend/providers/llm*.py); "mock" = template plan
+# anthropic/openai/gemini/openrouter: removed providers, kept so plans saved by older versions still load
 PlanSource = Literal["ollama", "openai_compat", "anthropic", "openai", "gemini", "openrouter", "codex_cli", "mock"]
 
 

@@ -117,7 +117,7 @@ export function friendlyReason(raw: string): string {
       : /connect|refused|unreachable|not running/.test(why)
         ? 'is not running'
         : /key/.test(why)
-          ? 'has no API key'
+          ? 'needs its API key'
           : /not found|pull/.test(why)
             ? 'is missing the model'
             : 'did not answer';

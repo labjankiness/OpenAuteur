@@ -9,13 +9,9 @@ the provider's terms don't rule out another app driving its CLI with a consumer 
 
 * OpenAI Codex CLI: offered. ``codex exec`` is the CLI's documented non-interactive mode and
   ChatGPT plans include Codex CLI use; nothing in OpenAI's terms bars a local app from
-  starting the user's own CLI. OpenAI recommends API keys for CI-style automation, so the UI
-  says this uses the user's own plan limits and that an API key is the steadier option.
-* Claude Code: not offered. Anthropic's Claude Code legal page says products built on
-  Claude must use API keys and must not route requests through Free/Pro/Max credentials.
-* Gemini CLI: not offered. Google's Gemini CLI terms call third-party software reaching the
-  services behind Gemini CLI with its Google-account sign-in a violation, and accounts have
-  been suspended for it.
+  starting the user's own CLI. The UI says this uses the user's own plan limits.
+* Claude Code and Gemini CLI: not offered (their terms rule it out), and no longer listed since
+  the cloud API-key providers they pointed to were removed.
 """
 
 from __future__ import annotations
@@ -44,7 +40,6 @@ class CliInfo:
     subscription_allowed: bool
     terms_note: str
     terms_url: str
-    api_key_provider: str
 
 
 def _run(args: list[str], *, stdin: Optional[str] = None, cwd: Optional[Path] = None, timeout: float) -> subprocess.CompletedProcess[str]:
@@ -104,7 +99,6 @@ class CliProvider(LLMProvider):
                 "subscription_allowed": info.subscription_allowed,
                 "terms_note": info.terms_note,
                 "terms_url": info.terms_url,
-                "api_key_provider": info.api_key_provider,
             },
         }
 
@@ -146,11 +140,10 @@ class CodexCliProvider(CliProvider):
         sign_in_command="codex login",
         subscription_allowed=True,
         terms_note=(
-            "Uses your own ChatGPT plan's Codex limits. OpenAI recommends an API key for automated use, "
-            "so the OpenAI API-key option is the steadier choice for heavy use."
+            "Uses your own ChatGPT plan's Codex limits. OpenAI recommends API keys for heavy automated use, "
+            "so a local model (Ollama, LM Studio) is the steadier choice for long sessions."
         ),
         terms_url="https://developers.openai.com/codex/auth",
-        api_key_provider="openai",
     )
 
     async def signed_in(self, exe: str) -> tuple[bool, str]:
@@ -197,55 +190,5 @@ class CodexCliProvider(CliProvider):
             return text
 
 
-class BlockedCliProvider(CliProvider):
-    """Detected and explained, but never run: the provider's terms don't allow this path."""
-
-    async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        self.require_ready_exe()
-        raise ProviderError("unreachable")
-
-
-class ClaudeCliProvider(BlockedCliProvider):
-    id = "claude_cli"
-    label = "Claude plan via Claude Code"
-    description = "Not offered: Anthropic doesn't allow other apps to use a Claude Free/Pro/Max subscription."
-    info = CliInfo(
-        binary="claude",
-        app_name="Claude Code",
-        install_url="https://code.claude.com/docs/en/setup",
-        install_command="npm install -g @anthropic-ai/claude-code",
-        sign_in_command="claude",
-        subscription_allowed=False,
-        terms_note=(
-            "Anthropic's terms say apps built on Claude must use API keys and may not route requests "
-            "through a Claude Free, Pro or Max plan, so OpenAuteur doesn't drive Claude Code. Use an "
-            "Anthropic API key instead."
-        ),
-        terms_url="https://code.claude.com/docs/en/legal-and-compliance",
-        api_key_provider="anthropic",
-    )
-
-
-class GeminiCliProvider(BlockedCliProvider):
-    id = "gemini_cli"
-    label = "Google account via Gemini CLI"
-    description = "Not offered: Google's Gemini CLI terms forbid third-party software using its Google sign-in."
-    info = CliInfo(
-        binary="gemini",
-        app_name="Gemini CLI",
-        install_url="https://geminicli.com",
-        install_command="npm install -g @google/gemini-cli",
-        sign_in_command="gemini",
-        subscription_allowed=False,
-        terms_note=(
-            "Google's Gemini CLI terms call third-party software using the services behind Gemini CLI "
-            "with its Google-account sign-in a violation, and accounts have been suspended for it. "
-            "Use a Gemini API key from Google AI Studio instead."
-        ),
-        terms_url="https://geminicli.com/docs/resources/tos-privacy",
-        api_key_provider="gemini",
-    )
-
-
-for _p in (CodexCliProvider(), ClaudeCliProvider(), GeminiCliProvider()):
+for _p in (CodexCliProvider(),):
     register(_p)

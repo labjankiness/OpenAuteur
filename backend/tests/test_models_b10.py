@@ -229,7 +229,7 @@ def test_unload_ollama_model_asks_for_keep_alive_zero(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     assert asyncio.run(gpu_scheduler.unload_ollama_model(AppSettings(ollama_model="llama3.2:3b")))
     assert sent == {"path": "/api/generate", "body": {"model": "llama3.2:3b", "keep_alive": 0}}
-    assert not asyncio.run(gpu_scheduler.unload_ollama_model(AppSettings(llm_provider="anthropic")))
+    assert not asyncio.run(gpu_scheduler.unload_ollama_model(AppSettings(llm_provider="codex_cli")))
 
 
 # --------------------------------------------------------------------------- setup check knows the chosen models

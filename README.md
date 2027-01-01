@@ -93,7 +93,7 @@ After **Export MP4** finishes, the bar under the preview shows **✓ Saved**, **
 
 ## Status
 
-In active development. **Windows + NVIDIA is the tested setup**, Linux should work, and macOS (Apple Silicon) is listed but untested. Some model weights are non-commercial (for example the CausVid speed-up, MusicGen and AudioGen): the plan card warns you before a monetised video uses one. API keys are kept only in your OS keychain.
+In active development. **Windows + NVIDIA is the tested setup**, Linux should work, and macOS (Apple Silicon) is listed but untested. Some model weights are non-commercial (for example the CausVid speed-up, MusicGen and AudioGen): the plan card warns you before a monetised video uses one. Plans are drafted by a local model (Ollama, LM Studio or GGUF), so no cloud API keys are needed.
 
 ## License
 

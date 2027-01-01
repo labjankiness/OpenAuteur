@@ -46,8 +46,8 @@ describe('short chat messages', () => {
   it('turns provider errors into a few plain words', async () => {
     const { friendlyReason } = await import('./showrunnerStore');
     expect(friendlyReason('No AI provider answered (ollama: Ollama: ReadTimeout: ); using a template plan.')).toBe('Ollama timed out');
-    expect(friendlyReason('ollama: ConnectError: refused; anthropic: No Anthropic API key saved')).toBe(
-      'Ollama is not running, Anthropic has no API key',
+    expect(friendlyReason('ollama: ConnectError: refused; openai_compat: HTTP 401: Incorrect API key provided')).toBe(
+      'Ollama is not running, Openai_compat needs its API key',
     );
   });
 
