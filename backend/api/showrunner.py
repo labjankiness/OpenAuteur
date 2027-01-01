@@ -1,7 +1,7 @@
 """Showrunner LLM: ``POST /api/plan/generate`` and ``POST /api/prompt/polish``.
 
 Asks the chosen LLM provider (``backend/providers/llm.py``: local Ollama by default, or an
-OpenAI-compatible local server, a cloud API or the user's signed-in Codex CLI) for JSON that
+OpenAI-compatible local server or the user's signed-in Codex CLI) for JSON that
 matches ``LLM_PLAN_SCHEMA`` and returns a *draft* ``ProductionPlan``. An invalid answer is
 retried once, then the next provider in ``settings.llm_fallbacks`` is tried, then the
 template plan. This endpoint NEVER schedules rendering (CLAUDE.md rule 2) — the user must

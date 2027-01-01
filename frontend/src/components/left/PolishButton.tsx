@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import type { PlanSource } from '../../types/plan';
 
-/** Short names for the plan card badge. */
+/** Short names for the plan card badge. anthropic/openai/gemini/openrouter: removed providers, for plans saved by older versions. */
 export const SOURCE_LABEL: Record<PlanSource, string> = {
   ollama: 'ollama',
   openai_compat: 'local server',

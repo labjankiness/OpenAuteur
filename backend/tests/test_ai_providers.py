@@ -100,21 +100,21 @@ def _body(request: httpx.Request) -> dict[str, Any]:
     return json.loads(request.content.decode("utf-8"))
 
 
-# --------------------------------------------------------------------------- keys
+# --------------------------------------------------------------------------- keys (only the optional OpenAI-compatible key is left)
+COMPAT = {"openai_compat_url": "http://127.0.0.1:1234/v1", "llm_models": {"openai_compat": "qwen2.5-14b-instruct"}}
+
+
 def test_key_goes_to_keychain_and_is_never_returned(client: TestClient, fake_keyring: FakeKeyring) -> None:
-    res = client.put("/api/ai/providers/anthropic/key", json={"key": FAKE_KEY})
+    res = client.put("/api/ai/providers/openai_compat/key", json={"key": FAKE_KEY})
     assert res.status_code == 200 and res.json() == {"set": True, "last4": "WXYZ"}
-    assert fake_keyring.store[("OpenAuteur", "llm:anthropic")] == FAKE_KEY
+    assert fake_keyring.store[("OpenAuteur", "llm:openai_compat")] == FAKE_KEY
 
     listing = client.get("/api/ai/providers").text
     assert FAKE_KEY not in listing and "WXYZ" in listing
     assert FAKE_KEY not in client.get("/api/settings").text
     if SETTINGS_PATH.is_file():
         assert FAKE_KEY not in SETTINGS_PATH.read_text(encoding="utf-8")
-
-    entry = next(p for p in client.get("/api/ai/providers").json()["providers"] if p["id"] == "anthropic")
-    assert entry["status"]["state"] == "ready"
-    assert client.delete("/api/ai/providers/anthropic/key").json() == {"set": False, "last4": None}
+    assert client.delete("/api/ai/providers/openai_compat/key").json() == {"set": False, "last4": None}
 
 
 def test_key_save_fails_without_a_keychain(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +122,7 @@ def test_key_save_fails_without_a_keychain(client: TestClient, monkeypatch: pyte
         raise keystore.KeystoreError("No OS keychain is available to keyring on this system.")
 
     monkeypatch.setattr(keystore, "_keyring", broken)
-    res = client.put("/api/ai/providers/openai/key", json={"key": FAKE_KEY})
+    res = client.put("/api/ai/providers/openai_compat/key", json={"key": FAKE_KEY})
     assert res.status_code == 503 and FAKE_KEY not in res.text
     assert client.get("/api/ai/providers").json()["keychain"]["available"] is False
 
@@ -133,70 +133,35 @@ def test_unknown_provider_and_keyless_provider(client: TestClient) -> None:
 
 
 def test_errors_never_leak_the_key(client: TestClient, http, caplog: pytest.LogCaptureFixture) -> None:
-    client.put("/api/ai/providers/openai/key", json={"key": FAKE_KEY})
-    http(lambda r: httpx.Response(401, json={"error": f"Incorrect API key provided: {FAKE_KEY}"}))
-    _settings(client, llm_provider="openai", llm_fallbacks=[])
+    client.put("/api/ai/providers/openai_compat/key", json={"key": FAKE_KEY})
+    seen = http(lambda r: httpx.Response(401, json={"error": f"Incorrect API key provided: {FAKE_KEY}"}))
+    _settings(client, llm_provider="openai_compat", llm_fallbacks=[], **COMPAT)
     with caplog.at_level(logging.DEBUG):
         res = client.post("/api/plan/generate", json={"concept": "a lighthouse"})
-        test = client.post("/api/ai/providers/openai/test")
+        test = client.post("/api/ai/providers/openai_compat/test")
+    assert seen[0].headers["authorization"] == f"Bearer {FAKE_KEY}"
     assert res.status_code == 200 and res.json()["source"] == "mock"
     assert FAKE_KEY not in res.text and FAKE_KEY not in test.text and test.json()["ok"] is False
     assert FAKE_KEY not in caplog.text
 
 
-# --------------------------------------------------------------------------- cloud adapters
-def test_anthropic_uses_a_forced_tool_call(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/anthropic/key", json={"key": FAKE_KEY})
-    seen = http(lambda r: httpx.Response(200, json={"content": [{"type": "tool_use", "name": "submit_plan", "input": PLAN}]}))
-    _settings(client, llm_provider="anthropic", llm_fallbacks=[])
-    body = client.post("/api/plan/generate", json={"concept": "a lighthouse"}).json()
-    assert body["source"] == "anthropic" and body["model"] == "claude-sonnet-5-5" and body["warning"] is None
-    assert body["plan"]["source"] == "anthropic" and len(body["plan"]["scenes"]) == 2
-    req = seen[0]
-    assert str(req.url) == "https://api.anthropic.com/v1/messages"
-    assert req.headers["x-api-key"] == FAKE_KEY and req.headers["anthropic-version"]
-    sent = _body(req)
-    assert sent["tool_choice"] == {"type": "tool", "name": "submit_plan"}
-    assert sent["tools"][0]["input_schema"] == showrunner.LLM_PLAN_SCHEMA
+# --------------------------------------------------------------------------- removed cloud providers
+@pytest.mark.parametrize("retired", ["anthropic", "openai", "gemini", "openrouter", "claude_cli", "gemini_cli"])
+def test_removed_cloud_providers_are_gone_and_old_settings_fall_back(client: TestClient, retired: str) -> None:
+    ids = {p["id"] for p in client.get("/api/ai/providers").json()["providers"]}
+    assert ids == {"ollama", "openai_compat", "codex_cli"}
+    assert client.put(f"/api/ai/providers/{retired}/key", json={"key": FAKE_KEY}).status_code == 404
+    _settings(client, llm_provider=retired, llm_polish_provider=retired, llm_fallbacks=[retired], llm_models={retired: "m", "openai_compat": "q"})
+    saved = client.get("/api/settings").json()
+    assert saved["llm_provider"] == "ollama" and saved["llm_polish_provider"] is None
+    assert saved["llm_fallbacks"] == ["ollama"] and saved["llm_models"] == {"openai_compat": "q"}
 
 
-def test_openai_uses_responses_structured_outputs(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/openai/key", json={"key": FAKE_KEY})
-    output = {"output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(PLAN)}]}]}
-    seen = http(lambda r: httpx.Response(200, json=output))
-    _settings(client, llm_provider="openai", llm_fallbacks=[], llm_models={"openai": "gpt-6-luna"})
-    body = client.post("/api/plan/generate", json={"concept": "a lighthouse"}).json()
-    assert body["source"] == "openai" and body["model"] == "gpt-6-luna"
-    sent = _body(seen[0])
-    assert str(seen[0].url) == "https://api.openai.com/v1/responses"
-    fmt = sent["text"]["format"]
-    assert fmt["type"] == "json_schema" and fmt["strict"] is True
-    assert fmt["schema"]["additionalProperties"] is False
+def test_old_settings_file_with_a_cloud_provider_still_loads() -> None:
+    from models.settings import AppSettings
 
-
-def test_gemini_sends_the_key_in_a_header_not_the_url(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/gemini/key", json={"key": FAKE_KEY})
-    reply = {"candidates": [{"content": {"parts": [{"text": json.dumps(PLAN)}]}}]}
-    seen = http(lambda r: httpx.Response(200, json=reply))
-    _settings(client, llm_provider="gemini", llm_fallbacks=[])
-    body = client.post("/api/plan/generate", json={"concept": "a lighthouse"}).json()
-    assert body["source"] == "gemini"
-    req = seen[0]
-    assert FAKE_KEY not in str(req.url) and req.headers["x-goog-api-key"] == FAKE_KEY
-    assert str(req.url).endswith("/models/gemini-4-hydrogen:generateContent")
-    config = _body(req)["generationConfig"]
-    assert config["responseMimeType"] == "application/json" and config["responseJsonSchema"]
-
-
-def test_openrouter_chat_completions_json_schema(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/openrouter/key", json={"key": FAKE_KEY})
-    seen = http(lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "```json\n" + json.dumps(PLAN) + "\n```"}}]}))
-    _settings(client, llm_provider="openrouter", llm_fallbacks=[], llm_models={"openrouter": "moonshotai/kimi-k2"})
-    body = client.post("/api/plan/generate", json={"concept": "a lighthouse"}).json()
-    assert body["source"] == "openrouter" and body["model"] == "moonshotai/kimi-k2"
-    sent = _body(seen[0])
-    assert str(seen[0].url) == "https://openrouter.ai/api/v1/chat/completions"
-    assert sent["response_format"]["type"] == "json_schema" and sent["model"] == "moonshotai/kimi-k2"
+    s = AppSettings.model_validate({"llm_provider": "anthropic", "llm_fallbacks": ["gemini", "codex_cli", "ollama"]})
+    assert s.llm_provider == "ollama" and s.llm_fallbacks == ["codex_cli", "ollama"]
 
 
 def test_local_openai_compatible_server_falls_back_to_json_mode(client: TestClient, http) -> None:
@@ -216,38 +181,36 @@ def test_local_openai_compatible_server_falls_back_to_json_mode(client: TestClie
 
 # --------------------------------------------------------------------------- chain
 def test_invalid_json_is_retried_once_then_the_next_provider_is_used(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/anthropic/key", json={"key": FAKE_KEY})
-
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "api.anthropic.com":
-            return httpx.Response(200, json={"content": [{"type": "tool_use", "input": {"title": "no scenes", "scenes": []}}]})
+        if request.url.port == 1234:
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"title": "no scenes", "scenes": []})}}]})
         assert request.url.path == "/api/chat"
         return httpx.Response(200, json={"message": {"content": json.dumps(PLAN)}})
 
     seen = http(handler)
-    _settings(client, llm_provider="anthropic", llm_fallbacks=["ollama"], ollama_url="http://127.0.0.1:11434")
+    _settings(client, llm_provider="openai_compat", llm_fallbacks=["ollama"], ollama_url="http://127.0.0.1:11434", **COMPAT)
     body = client.post("/api/plan/generate", json={"concept": "a lighthouse"}).json()
-    assert [r.url.host for r in seen] == ["api.anthropic.com", "api.anthropic.com", "127.0.0.1"]
-    assert body["source"] == "ollama" and body["attempts"][0]["provider"] == "anthropic"
-    assert "anthropic failed" in body["warning"]
+    assert [r.url.port for r in seen] == [1234, 1234, 11434]
+    assert body["source"] == "ollama" and body["attempts"][0]["provider"] == "openai_compat"
+    assert "openai_compat failed" in body["warning"]
 
 
-def test_missing_key_skips_to_fallback_and_all_failing_returns_502(client: TestClient, http) -> None:
+def test_failing_provider_skips_to_fallback_and_all_failing_returns_502(client: TestClient, http) -> None:
     http(lambda r: httpx.Response(503, text="down"))
-    _settings(client, llm_provider="gemini", llm_fallbacks=["ollama"])
+    _settings(client, llm_provider="openai_compat", llm_fallbacks=["ollama"], **COMPAT)
     res = client.post("/api/plan/generate", json={"concept": "x", "allow_mock": False})
     assert res.status_code == 502
-    assert "No Google Gemini API key saved" in res.json()["detail"] and "ollama" in res.json()["detail"]
+    assert "openai_compat" in res.json()["detail"] and "ollama" in res.json()["detail"]
     mock = client.post("/api/plan/generate", json={"concept": "x", "scene_count": 2}).json()
-    assert mock["source"] == "mock" and [a["provider"] for a in mock["attempts"]] == ["gemini", "ollama"]
+    assert mock["source"] == "mock" and [a["provider"] for a in mock["attempts"]] == ["openai_compat", "ollama"]
 
 
 def test_provider_chain_dedupes() -> None:
     from models.settings import AppSettings
 
-    s = AppSettings(llm_provider="openai", llm_fallbacks=["openai", "ollama", "mock", "ollama"])
-    assert showrunner.provider_chain(None, s) == ["openai", "ollama"]
-    assert showrunner.provider_chain("gemini", s) == ["gemini", "openai", "ollama"]
+    s = AppSettings(llm_provider="openai_compat", llm_fallbacks=["openai_compat", "ollama", "mock", "ollama"])
+    assert showrunner.provider_chain(None, s) == ["openai_compat", "ollama"]
+    assert showrunner.provider_chain("codex_cli", s) == ["codex_cli", "openai_compat", "ollama"]
 
 
 def test_strict_schema_makes_every_field_required() -> None:
@@ -260,13 +223,12 @@ def test_strict_schema_makes_every_field_required() -> None:
 
 
 def test_polish_uses_its_own_provider(client: TestClient, http) -> None:
-    client.put("/api/ai/providers/openrouter/key", json={"key": FAKE_KEY})
     seen = http(lambda r: httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"prompt": "A weathered lighthouse at golden hour, 35mm"})}}]}))
-    _settings(client, llm_provider="ollama", llm_polish_provider="openrouter", llm_fallbacks=[])
+    _settings(client, llm_provider="ollama", llm_polish_provider="openai_compat", llm_fallbacks=[], **COMPAT)
     body = client.post("/api/prompt/polish", json={"prompt": "lighthouse"}).json()
-    assert body == {"prompt": "A weathered lighthouse at golden hour, 35mm", "source": "openrouter",
-                    "model": "openai/gpt-6.2-sol", "attempts": []}
-    assert seen[0].url.host == "openrouter.ai"
+    assert body == {"prompt": "A weathered lighthouse at golden hour, 35mm", "source": "openai_compat",
+                    "model": "qwen2.5-14b-instruct", "attempts": []}
+    assert seen[0].url.port == 1234
 
 
 # --------------------------------------------------------------------------- test connection / models
@@ -294,12 +256,11 @@ def test_ollama_unreachable(client: TestClient, http) -> None:
     assert body["reachable"] is False and body["suggested"]
 
 
-def test_cloud_test_connection(client: TestClient, http) -> None:
-    assert client.post("/api/ai/providers/anthropic/test").json() == {"ok": False, "message": "No API key saved.", "latency_ms": 0, "models": []}
-    client.put("/api/ai/providers/anthropic/key", json={"key": FAKE_KEY})
-    seen = http(lambda r: httpx.Response(200, json={"data": [{"id": "claude-sonnet-5-5"}]}))
-    res = client.post("/api/ai/providers/anthropic/test").json()
-    assert res["ok"] and res["models"] == ["claude-sonnet-5-5"] and seen[0].method == "GET"
+def test_openai_compatible_test_connection(client: TestClient, http) -> None:
+    seen = http(lambda r: httpx.Response(200, json={"data": [{"id": "qwen2.5-14b-instruct"}]}))
+    _settings(client, **COMPAT)
+    res = client.post("/api/ai/providers/openai_compat/test").json()
+    assert res["ok"] and res["models"] == ["qwen2.5-14b-instruct"] and seen[0].method == "GET"
 
 
 def test_large_open_models_are_listed_as_server_only(client: TestClient) -> None:
@@ -327,7 +288,7 @@ class FakeRunner:
         return subprocess.CompletedProcess(args, self.exec_rc, "", "error: boom" if self.exec_rc else "")
 
 
-def _install_cli(monkeypatch: pytest.MonkeyPatch, runner: FakeRunner, installed: set[str] = {"codex", "claude", "gemini"}) -> None:
+def _install_cli(monkeypatch: pytest.MonkeyPatch, runner: FakeRunner, installed: set[str] = {"codex"}) -> None:
     monkeypatch.setattr(llm_cli, "which", lambda name: f"/opt/bin/{name}" if name in installed else None)
     monkeypatch.setattr(llm_cli, "runner", runner)
 
@@ -337,14 +298,13 @@ def _cli_status(c: TestClient) -> dict[str, str]:
 
 
 def test_cli_statuses(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _cli_status(client) == {"codex_cli": "not_installed", "claude_cli": "not_installed", "gemini_cli": "not_installed"}
+    assert _cli_status(client) == {"codex_cli": "not_installed"}
     _install_cli(monkeypatch, FakeRunner(logged_in=False))
-    assert _cli_status(client) == {"codex_cli": "not_signed_in", "claude_cli": "not_offered", "gemini_cli": "not_offered"}
+    assert _cli_status(client) == {"codex_cli": "not_signed_in"}
     _install_cli(monkeypatch, FakeRunner(logged_in=True))
     assert _cli_status(client)["codex_cli"] == "ready"
-    entry = next(p for p in client.get("/api/ai/providers").json()["providers"] if p["id"] == "claude_cli")
-    assert entry["cli"]["subscription_allowed"] is False and entry["cli"]["api_key_provider"] == "anthropic"
-    assert "API key" in entry["status"]["detail"]
+    entry = next(p for p in client.get("/api/ai/providers").json()["providers"] if p["id"] == "codex_cli")
+    assert entry["cli"]["subscription_allowed"] is True and "api_key_provider" not in entry["cli"]
 
 
 def test_codex_exec_drafts_the_plan(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -377,22 +337,6 @@ def test_codex_failures_fall_back(client: TestClient, monkeypatch: pytest.Monkey
     _install_cli(monkeypatch, FakeRunner(exec_rc=1, plan=None))
     body = client.post("/api/plan/generate", json={"concept": "x"}).json()
     assert body["source"] == "ollama" and "exited with 1" in body["attempts"][0]["error"]
-
-
-def test_blocked_clis_are_never_run(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = FakeRunner()
-    _install_cli(monkeypatch, runner)
-    _settings(client, llm_provider="claude_cli", llm_fallbacks=["gemini_cli"])
-    body = client.post("/api/plan/generate", json={"concept": "x"}).json()
-    assert body["source"] == "mock" and [a["provider"] for a in body["attempts"]] == ["claude_cli", "gemini_cli"]
-    assert "API key" in body["attempts"][0]["error"]
-    assert runner.calls == []
-
-
-def test_alternating_history() -> None:
-    msgs = [{"role": "assistant", "content": "hi"}, {"role": "user", "content": "a"}, {"role": "user", "content": "b"},
-            {"role": "assistant", "content": "c"}, {"role": "user", "content": "d"}]
-    assert llm.alternating(msgs) == [{"role": "user", "content": "a\n\nb"}, {"role": "assistant", "content": "c"}, {"role": "user", "content": "d"}]
 
 
 def test_complete_limits_concurrency_and_allows_plain_text(monkeypatch: pytest.MonkeyPatch) -> None:

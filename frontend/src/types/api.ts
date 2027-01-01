@@ -142,6 +142,7 @@ export interface CustomModel {
   size_gb: number;
 }
 
+/** 'cloud' is no longer sent: the cloud API-key providers were removed. */
 export type AiProviderKind = 'local' | 'cloud' | 'cli';
 export type AiProviderState =
   | 'configured'
@@ -175,7 +176,6 @@ export interface AiProviderInfo {
     subscription_allowed: boolean;
     terms_note: string;
     terms_url: string;
-    api_key_provider: string;
   };
 }
 

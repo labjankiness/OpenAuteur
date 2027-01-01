@@ -17,8 +17,8 @@
   - [ ] Optional music/SFX model (e.g., AudioCraft / MusicGen)
 - [ ] **Blender (Optional / Phase 3):** Blender **3.2 or newer** installed (`blender --version`; verified on 5.3) and executable path noted for headless `bpy` 3D/simulation passes
 
-## 3. Optional Cloud API Keys (Fallback Only)
-- [ ] Add optional API keys only if/when you want cloud fallback alongside local GPU execution
+## 3. No Cloud API Keys
+- [x] Plans are drafted by a local model (Ollama, LM Studio, GGUF) or your own Codex CLI; the cloud API-key providers were removed
 
 ## 4. Kickoff Sequence (Dec 7/8)
 1. Run `git init && git add . && git commit -m "chore: initial OpenAuteur contract and docs"`

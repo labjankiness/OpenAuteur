@@ -197,16 +197,6 @@ export function AiProvidersSection({ draft, set }: Props) {
         )}
       </Group>
 
-      <Group title="Cloud, by API key (billed by the provider)">
-        {providers
-          .filter((p) => p.kind === 'cloud')
-          .map((p) => (
-            <ProviderCard key={p.id} provider={p} draft={draft} onKeyChange={refresh}>
-              <ModelPicker provider={p} value={draft.llm_models[p.id] ?? ''} onChange={(m) => setModel(p.id, m)} />
-            </ProviderCard>
-          ))}
-      </Group>
-
       <Group title="Your subscription, through the provider's own app">
         <p className="mb-2 text-[11px] text-zinc-500">
           Install the provider's official command-line app and sign in there; OpenAuteur never sees your password or token. This uses
@@ -458,8 +448,7 @@ function CliCard({
           {cli.terms_note}{' '}
           <a className="text-indigo-300 hover:underline" href={cli.terms_url} target="_blank" rel="noreferrer">
             Terms ↗
-          </a>{' '}
-          · Use <b>{labelOf(cli.api_key_provider)}</b> under Cloud instead.
+          </a>
         </p>
       ) : (
         <>

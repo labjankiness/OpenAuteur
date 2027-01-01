@@ -1,4 +1,4 @@
-"""Showrunner LLM providers (CLAUDE.md rule 4: local first, cloud optional).
+"""Showrunner LLM providers (CLAUDE.md rule 4: local first).
 
 Every provider turns ``(system prompt, chat messages, JSON schema)`` into JSON text through the
 provider's own structured-output feature. The Showrunner validates the result with
@@ -6,9 +6,9 @@ provider's own structured-output feature. The Showrunner validates the result wi
 
 * Local: Ollama (``format`` = JSON schema) and any OpenAI-compatible server (LM Studio,
   llama.cpp ``llama-server``, vLLM) by base URL.
-* Cloud, by API key from the OS keychain (``keystore``): Anthropic (forced tool call), OpenAI
-  (Responses API ``text.format`` json_schema), Google Gemini (``responseJsonSchema``) and
-  OpenRouter (Chat Completions ``response_format`` json_schema).
+* No cloud API-key providers: Anthropic, OpenAI, Gemini and OpenRouter were removed
+  (``RETIRED_LLM_PROVIDERS``); saved settings that name one fall back to Ollama (``models/settings.py``).
+  The optional key for an OpenAI-compatible server still lives in the OS keychain (``keystore``).
 * Subscription CLIs (``llm_cli``): the user's own signed-in command-line app.
 """
 
@@ -102,19 +102,6 @@ def extract_json_text(text: str) -> str:
         text = text.rsplit("```", 1)[0]
     start, end = text.find("{"), text.rfind("}")
     return text[start : end + 1] if start != -1 and end > start else text
-
-
-def alternating(messages: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Start with a user turn and merge repeated roles (APIs such as Anthropic's require it)."""
-    out: list[dict[str, str]] = []
-    for m in messages:
-        if not out and m["role"] != "user":
-            continue
-        if out and out[-1]["role"] == m["role"]:
-            out[-1] = {"role": m["role"], "content": out[-1]["content"] + "\n\n" + m["content"]}
-        else:
-            out.append(dict(m))
-    return out
 
 
 def _http_error(provider: str, exc: Exception, *secrets: Optional[str]) -> ProviderError:
@@ -400,236 +387,6 @@ class OpenAICompatibleProvider(LLMProvider):
 
 
 # --------------------------------------------------------------------------- cloud
-class AnthropicProvider(LLMProvider):
-    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
-    id = "anthropic"
-    label = "Anthropic (Claude)"
-    kind = "cloud"
-    needs_key = True
-    key_url = "https://console.anthropic.com/settings/keys"
-    default_model = "claude-sonnet-5-5"
-    description = "Claude by API key (billed by Anthropic per token). Uses a forced tool call for the plan JSON."
-    models = [
-        ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5", "balanced"),
-        ModelOption("claude-opus-5-5", "Claude Opus 5.5", "most capable"),
-        ModelOption("claude-haiku-5-5", "Claude Haiku 5.5", "fastest, cheapest"),
-    ]
-    base = "https://api.anthropic.com/v1"
-    version = "2023-06-01"
-
-    def _headers(self, key: str) -> dict[str, str]:
-        return {"x-api-key": key, "anthropic-version": self.version, "content-type": "application/json"}
-
-    async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        key = self.require_key()
-        payload: dict[str, Any] = {
-            "model": self.resolve_model(req, settings),
-            "max_tokens": req.max_tokens,
-            "messages": alternating(req.messages),
-        }
-        if req.system:
-            payload["system"] = req.system
-        if req.schema is not None:
-            tool = {"name": "submit_plan", "description": "Submit the result as structured JSON.", "input_schema": req.schema}
-            payload["tools"] = [tool]
-            payload["tool_choice"] = {"type": "tool", "name": "submit_plan"}
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(f"{self.base}/messages", json=payload, headers=self._headers(key))
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise _http_error(self.label, exc, key) from exc
-        blocks = response.json().get("content") or []
-        if req.schema is None:
-            return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-        for block in blocks:
-            if block.get("type") == "tool_use":
-                return json.dumps(block.get("input") or {})
-            if block.get("type") == "text" and block.get("text", "").strip().startswith("{"):
-                return block["text"]
-        raise ProviderError(f"{self.label} returned no structured output.")
-
-    async def test(self, settings: Any) -> TestResult:
-        key = self.api_key()
-        if not key:
-            return TestResult(False, "No API key saved.")
-        try:
-            response, ms = await _timed_get(f"{self.base}/models", self._headers(key))
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            return TestResult(False, str(_http_error(self.label, exc, key)))
-        names = [str(m.get("id")) for m in response.json().get("data") or []]
-        return TestResult(True, f"Key accepted ({len(names)} models available).", ms, names)
-
-
-class OpenAIProvider(LLMProvider):
-    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
-    id = "openai"
-    label = "OpenAI (ChatGPT models)"
-    kind = "cloud"
-    needs_key = True
-    key_url = "https://platform.openai.com/api-keys"
-    default_model = "gpt-6.2-sol"
-    description = "OpenAI API by key (billed per token, separate from a ChatGPT subscription). Uses Structured Outputs."
-    models = [
-        ModelOption("gpt-6.2-sol", "GPT-6.2 Sol", "balanced"),
-        ModelOption("gpt-6.2-astra", "GPT-6.2 Astra", "flagship"),
-        ModelOption("gpt-6-luna", "GPT-6 Luna", "fastest, cheapest"),
-    ]
-    base = "https://api.openai.com/v1"
-
-    async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        key = self.require_key()
-        payload: dict[str, Any] = {
-            "model": self.resolve_model(req, settings),
-            "input": req.messages,
-            "max_output_tokens": req.max_tokens,
-        }
-        if req.system:
-            payload["instructions"] = req.system
-        if req.schema is not None:
-            payload["text"] = {
-                "format": {"type": "json_schema", "name": req.schema_name, "schema": strict_schema(req.schema), "strict": True}
-            }
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(f"{self.base}/responses", json=payload, headers={"Authorization": f"Bearer {key}"})
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise _http_error(self.label, exc, key) from exc
-        data = response.json()
-        if isinstance(data.get("output_text"), str):
-            return data["output_text"]
-        parts = [
-            part.get("text", "")
-            for item in data.get("output") or []
-            if item.get("type") == "message"
-            for part in item.get("content") or []
-            if part.get("type") == "output_text"
-        ]
-        if not parts:
-            raise ProviderError(f"{self.label} returned no text (refusal or empty output).")
-        return "".join(parts)
-
-    async def test(self, settings: Any) -> TestResult:
-        key = self.api_key()
-        if not key:
-            return TestResult(False, "No API key saved.")
-        try:
-            response, ms = await _timed_get(f"{self.base}/models", {"Authorization": f"Bearer {key}"})
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            return TestResult(False, str(_http_error(self.label, exc, key)))
-        names = [str(m.get("id")) for m in response.json().get("data") or []]
-        return TestResult(True, f"Key accepted ({len(names)} models available).", ms, names)
-
-
-class GeminiProvider(LLMProvider):
-    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
-    id = "gemini"
-    label = "Google Gemini"
-    kind = "cloud"
-    needs_key = True
-    key_url = "https://aistudio.google.com/apikey"
-    default_model = "gemini-4-hydrogen"
-    description = "Gemini API by key from Google AI Studio. Uses JSON mode with a response schema."
-    models = [
-        ModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen", "recommended"),
-        ModelOption("gemini-4-carbon", "Gemini 4 Carbon", "strongest reasoning"),
-        ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "fastest, cheapest"),
-    ]
-    base = "https://generativelanguage.googleapis.com/v1beta"
-
-    async def generate_json(self, req: LLMRequest, settings: Any, timeout: float) -> str:
-        key = self.require_key()
-        contents = [
-            {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in req.messages
-        ]
-        config: dict[str, Any] = {"temperature": req.temperature, "maxOutputTokens": req.max_tokens}
-        if req.schema is not None:
-            config.update({"responseMimeType": "application/json", "responseJsonSchema": req.schema})
-        payload: dict[str, Any] = {"contents": contents, "generationConfig": config}
-        if req.system:
-            payload["systemInstruction"] = {"parts": [{"text": req.system}]}
-        url = f"{self.base}/models/{self.resolve_model(req, settings)}:generateContent"
-        headers = {"x-goog-api-key": key}
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(url, json=payload, headers=headers)
-                if response.status_code == 400 and "responseJsonSchema" in response.text:
-                    config.pop("responseJsonSchema")  # older model: JSON mode only, the schema is in the prompt
-                    response = await client.post(url, json=payload, headers=headers)
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise _http_error(self.label, exc, key) from exc
-        candidates = response.json().get("candidates") or []
-        parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-        text = "".join(p.get("text", "") for p in parts)
-        if not text:
-            raise ProviderError(f"{self.label} returned no text (blocked or empty).")
-        return text
-
-    async def test(self, settings: Any) -> TestResult:
-        key = self.api_key()
-        if not key:
-            return TestResult(False, "No API key saved.")
-        try:
-            response, ms = await _timed_get(f"{self.base}/models", {"x-goog-api-key": key})
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            return TestResult(False, str(_http_error(self.label, exc, key)))
-        names = [str(m.get("name", "")).removeprefix("models/") for m in response.json().get("models") or []]
-        return TestResult(True, f"Key accepted ({len(names)} models available).", ms, names)
-
-
-class OpenRouterProvider(OpenAICompatibleProvider):
-    default_concurrency = 4  # hosted: limited by rate limits, not a local GPU
-    id = "openrouter"
-    label = "OpenRouter"
-    kind = "cloud"
-    needs_key = True
-    key_url = "https://openrouter.ai/keys"
-    default_model = "openai/gpt-6.2-sol"
-    description = "One key for many hosted models, including open ones too large for a home GPU (Kimi, DeepSeek, large Qwen)."
-    models = [
-        ModelOption("openai/gpt-6.2-sol", "OpenAI GPT-6.2 Sol"),
-        ModelOption("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5"),
-        ModelOption("google/gemini-4-neon", "Gemini 4 Neon"),
-        ModelOption("moonshotai/kimi-k2", "Kimi K2", "1T-parameter open model: server/API only"),
-        ModelOption("qwen/qwen3-235b-a22b", "Qwen3 235B", "too large for a 16 GB card"),
-        ModelOption("deepseek/deepseek-chat", "DeepSeek V3", "too large for a 16 GB card"),
-    ]
-
-    def base_url(self, settings: Any) -> str:
-        return "https://openrouter.ai/api/v1"
-
-    def api_key(self) -> Optional[str]:
-        return keystore.get_key(self.id)
-
-    def headers(self) -> dict[str, str]:
-        key = self.require_key()
-        return {"Authorization": f"Bearer {key}", "X-Title": "OpenAuteur"}
-
-    def response_formats(self, req: LLMRequest) -> list[Optional[dict[str, Any]]]:
-        if req.schema is None:
-            return [None]
-        return [{"type": "json_schema", "json_schema": {"name": req.schema_name, "schema": req.schema, "strict": False}}, None]
-
-    async def test(self, settings: Any) -> TestResult:
-        key = self.api_key()
-        if not key:
-            return TestResult(False, "No API key saved.")
-        try:
-            response, ms = await _timed_get(f"{self.base_url(settings)}/key", {"Authorization": f"Bearer {key}"})
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            return TestResult(False, str(_http_error(self.label, exc, key)))
-        return TestResult(True, "Key accepted.", ms)
-
-    async def status(self, settings: Any) -> dict[str, Any]:
-        return await LLMProvider.status(self, settings)
-
-
 # --------------------------------------------------------------------------- registry
 _PROVIDERS: dict[str, LLMProvider] = {}
 
@@ -639,7 +396,7 @@ def register(provider: LLMProvider) -> LLMProvider:
     return provider
 
 
-for _p in (OllamaProvider(), OpenAICompatibleProvider(), AnthropicProvider(), OpenAIProvider(), GeminiProvider(), OpenRouterProvider()):
+for _p in (OllamaProvider(), OpenAICompatibleProvider()):
     register(_p)
 
 
@@ -654,10 +411,10 @@ def all_providers() -> list[LLMProvider]:
     return list(_PROVIDERS.values())
 
 
-# Open models people ask for that don't fit a 16 GB card: shown in the picker as "server or API".
+# Open models people ask for that don't fit a 16 GB card: shown in the picker as "needs a server".
 LARGE_OPEN_MODELS = [
-    {"name": "Kimi K2", "params": "1T (32B active)", "via": "OpenRouter (moonshotai/kimi-k2) or Moonshot's API"},
-    {"name": "DeepSeek V3 / R1", "params": "671B", "via": "OpenRouter or a multi-GPU vLLM server"},
-    {"name": "Qwen3 235B-A22B", "params": "235B", "via": "OpenRouter or a multi-GPU vLLM server"},
-    {"name": "Llama 3.1 405B", "params": "405B", "via": "OpenRouter or a hosted server"},
+    {"name": "Kimi K2", "params": "1T (32B active)", "via": "a multi-GPU vLLM server (OpenAI-compatible)"},
+    {"name": "DeepSeek V3 / R1", "params": "671B", "via": "a multi-GPU vLLM server (OpenAI-compatible)"},
+    {"name": "Qwen3 235B-A22B", "params": "235B", "via": "a multi-GPU vLLM server (OpenAI-compatible)"},
+    {"name": "Llama 3.1 405B", "params": "405B", "via": "a multi-GPU vLLM server (OpenAI-compatible)"},
 ]
